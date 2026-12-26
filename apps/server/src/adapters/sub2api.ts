@@ -90,10 +90,11 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
     messages: ChatMessage[],
     opts?: { temperature?: number; maxTokens?: number; jsonMode?: boolean; timeoutMs?: number }
   ): Promise<string> {
+    // 兼容带 reasoning_content 思考链的模型（如 deepseek-v4.1-flash-1017），确保 max_tokens 足以容纳思考+正文
     const payload: Record<string, unknown> = {
       model: this.cfg.llmModel,
       temperature: opts?.temperature ?? 0.3,
-      max_tokens: opts?.maxTokens ?? 1200,
+      max_tokens: Math.max(opts?.maxTokens ?? 2048, 1536),
       messages,
     };
     if (opts?.jsonMode) {
@@ -107,7 +108,7 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
         Authorization: `Bearer ${this.cfg.apiKey}`,
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(opts?.timeoutMs ?? 35_000),
+      signal: AbortSignal.timeout(opts?.timeoutMs ?? 45_000),
     });
 
     if (!resp.ok) {
@@ -168,14 +169,14 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
           {
             role: 'system',
             content:
-              '你是儿童普通话语音转写轻纠偏助手。仅修正明显的同音错别字（如星师→醒狮、马莲→马年、深正弯→深圳湾、橘帽→橘猫、恐容→恐龙、白鹿→白鹭）并去除开头口头禅“嗯那个/就是”，绝不改变孩子原意，绝不替孩子扩写新创意。严格输出 JSON：{"correctedText":"...","corrections":[{"from":"...","to":"..."}]}',
+              '你是儿童普通话语音转写轻纠偏助手。仅修正明显的同音错别字（如：星师→醒狮、马莲→马年、深正弯→深圳湾、橘帽→橘猫、恐容→恐龙、白鹿→白鹭）并去除开头口头禅“嗯/那个/就是”。铁律：绝不改动原本正确的动词或名词（如“画”不要改成“和”），绝不改变孩子原意，绝不替孩子扩写新创意。严格输出 JSON：{"correctedText":"...","corrections":[{"from":"...","to":"..."}]}',
           },
           {
             role: 'user',
             content: `当前课堂主题：${tpl?.title ?? templateCode}\n原始转写：${rawText}`,
           },
         ],
-        { temperature: 0.1, maxTokens: 400, jsonMode: true, timeoutMs: 20_000 }
+        { temperature: 0.1, maxTokens: 2048, jsonMode: true, timeoutMs: 30_000 }
       );
       const parsed = extractJsonObject<Partial<AsrCorrectionResult>>(content);
       if (parsed?.correctedText?.trim()) {
@@ -259,7 +260,7 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
               : `主题：${tpl?.title ?? input.templateCode}\n孩子创意：${input.prompt}`,
           },
         ],
-        { temperature: 0.4, maxTokens: 320, timeoutMs: 20_000 }
+        { temperature: 0.4, maxTokens: 2048, timeoutMs: 30_000 }
       );
       if (directorReply.length >= 12) {
         refinedPrompt = `${directorReply} | [儿童正向绘本护栏 · ${this.llmModel}]`;
@@ -316,7 +317,7 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
               : `总故事：${input.prompt}\n三格初稿：${JSON.stringify(defaultDrafts)}`,
           },
         ],
-        { temperature: 0.4, maxTokens: 500, jsonMode: true, timeoutMs: 25_000 }
+        { temperature: 0.4, maxTokens: 2048, jsonMode: true, timeoutMs: 35_000 }
       );
       const parsed = extractJsonObject<{ captions?: string[]; consistencyNote?: string }>(content);
       if (Array.isArray(parsed?.captions) && parsed.captions.length === 3) {
@@ -375,7 +376,7 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
               : `小朋友的产品需求：${input.prompt}`,
           },
         ],
-        { temperature: 0.45, maxTokens: 3200, timeoutMs: 35_000 }
+        { temperature: 0.45, maxTokens: 6144, timeoutMs: 55_000 }
       );
 
       const html = rawHtml
@@ -426,7 +427,7 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
             content: `小朋友代号：${name}\n课堂主题：${tpl?.title ?? input.templateCode}\n孩子现场说：${input.questionText || '请看看我的手绘草图，夸夸亮点并给我一个好问题！'}${input.sketchDataUrl ? '\n（孩子已举起纸面草图展示，画面仅实时内存推理，绝不落盘。）' : ''}`,
           },
         ],
-        { temperature: 0.5, maxTokens: 500, jsonMode: true, timeoutMs: 25_000 }
+        { temperature: 0.5, maxTokens: 2048, jsonMode: true, timeoutMs: 30_000 }
       );
 
       const parsed = extractJsonObject<Partial<LiveEasterEggResponse>>(content);
@@ -476,7 +477,7 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
             content: `题目：${input.feynmanProblem ?? '行程相遇应用题'}\n小朋友（${nickname}）说：${input.userMessage}`,
           },
         ],
-        { temperature: 0.4, maxTokens: 260, timeoutMs: 25_000 }
+        { temperature: 0.4, maxTokens: 2048, timeoutMs: 30_000 }
       );
       return {
         replyText: sanitizeFeynmanResponse(rawReply),
@@ -497,7 +498,7 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
           content: `${memHint}\n小朋友（${nickname}）说：${input.userMessage}`,
         },
       ],
-      { temperature: 0.6, maxTokens: 260, timeoutMs: 25_000 }
+      { temperature: 0.6, maxTokens: 2048, timeoutMs: 30_000 }
     );
 
     return {
