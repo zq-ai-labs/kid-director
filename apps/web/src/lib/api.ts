@@ -5,6 +5,10 @@ import type {
   CreationVersion,
   GrowthArchiveView,
   GrowthProfile,
+  HomeBootstrapState,
+  HomeCompanionMode,
+  HomeGuardrailSettings,
+  HomeJobRecord,
   LiveEasterEggResponse,
   SafeReviewMode,
   ScreenMode,
@@ -29,6 +33,12 @@ export function getWsUrl(sessionId: string): string {
   const base = getApiBase();
   const wsBase = base.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
   return `${wsBase}/ws?sessionId=${encodeURIComponent(sessionId)}`;
+}
+
+export function getHomeWsUrl(profileCode: string): string {
+  const base = getApiBase();
+  const wsBase = base.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
+  return `${wsBase}/ws/home?profile=${encodeURIComponent(profileCode)}`;
 }
 
 export function resolveMediaUrl(url?: string | null): string {
@@ -264,12 +274,77 @@ export const api = {
       body: JSON.stringify({ memories }),
     }),
 
-  checkFeynman: (message: string) =>
+  checkFeynman: (message: string, profileCode = 'SZ-028') =>
     request<{ isShortcutAsk: boolean; mentorReply: string; allowedTools: string[] }>(
       '/api/home/feynman',
       {
         method: 'POST',
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, profileCode }),
       }
     ),
+
+  getHomeBootstrap: (profileCode: string) =>
+    request<HomeBootstrapState>(`/api/home/bootstrap/${encodeURIComponent(profileCode)}`),
+
+  verifyParentPin: (profileCode: string, pin: string) =>
+    request<{ ok: boolean; parentToken: string; expiresAt: string; guardrails: HomeGuardrailSettings }>(
+      '/api/home/pin/verify',
+      {
+        method: 'POST',
+        body: JSON.stringify({ profileCode, pin }),
+      }
+    ),
+
+  updateHomeGuardrails: (
+    profileCode: string,
+    parentToken: string,
+    patch: { dailyLimitMinutes?: number; dailyCostCapCents?: number; newPin?: string }
+  ) =>
+    request<{ guardrails: HomeGuardrailSettings }>(
+      `/api/home/guardrails/${encodeURIComponent(profileCode)}`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${parentToken}` },
+        body: JSON.stringify(patch),
+      }
+    ),
+
+  clearHomeCache: (profileCode: string, parentToken: string, clearMemory = true) =>
+    request<{ ok: boolean; guardrails: HomeGuardrailSettings }>(
+      `/api/home/cache/clear/${encodeURIComponent(profileCode)}`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${parentToken}` },
+        body: JSON.stringify({ clearMemory }),
+      }
+    ),
+
+  sendHomeHeartbeat: (
+    sessionId: string,
+    payload: { durationSec: number; costCents?: number; mode?: HomeCompanionMode }
+  ) =>
+    request<{ guardrails: HomeGuardrailSettings }>(
+      `/api/home/sessions/${encodeURIComponent(sessionId)}/heartbeat`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  dispatchHomeTool: (payload: {
+    profileCode: string;
+    toolName: string;
+    prompt: string;
+    templateCode?: TemplateCode;
+  }) =>
+    request<{ job: HomeJobRecord }>('/api/home/tools/dispatch', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  interruptHomeTool: (payload: { profileCode: string; steeringText: string }) =>
+    request<{ job: HomeJobRecord }>('/api/home/tools/interrupt', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

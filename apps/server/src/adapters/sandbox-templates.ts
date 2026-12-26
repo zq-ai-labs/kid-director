@@ -144,3 +144,121 @@ export function buildDinoVocabSandboxHtml(options: {
 </body>
 </html>`;
 }
+
+/**
+ * 居家 1 对 1 伴学专用：醒狮新春猜灯谜安全互动沙箱（支持实时打断切换金色烟花版）
+ */
+export function buildLionRiddleSandboxHtml(options: {
+  goldenFireworks: boolean;
+  customRule?: string;
+}): string {
+  const themeBg = options.goldenFireworks
+    ? 'linear-gradient(160deg, #1b130a 0%, #2d1b0e 60%, #18120c 100%)'
+    : 'linear-gradient(160deg, #16181f 0%, #261b18 60%, #14161c 100%)';
+  const accent = options.goldenFireworks ? '#F59E0B' : '#E06D3B';
+  const badgeText = options.goldenFireworks
+    ? 'V2 · 已响应语音打断：金色烟花版'
+    : 'V1 · 由纸面醒狮草图异步构建';
+  const safeRule = (options.customRule || '答错绝不直接报答案，而是点亮 1 条醒狮小线索！')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>醒狮新春猜灯谜 · KidDirector Home</title>
+<style>
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+  body { margin: 0; padding: 18px; min-height: 100vh; background: ${themeBg}; color: #F4F4F6; display: flex; align-items: center; justify-content: center; }
+  .shell { width: 100%; max-width: 520px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); border-radius: 22px; padding: 20px; backdrop-filter: blur(12px); }
+  .top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-bottom: 12px; gap: 8px; flex-wrap: wrap; }
+  .pill { background: ${accent}26; color: ${accent}; border: 1px solid ${accent}66; padding: 4px 10px; border-radius: 999px; font-weight: 600; }
+  .score { font-family: ui-monospace, monospace; color: #FCD34D; font-weight: 700; }
+  .fireworks { display: flex; justify-content: center; gap: 8px; margin-bottom: 12px; }
+  .spark { width: 8px; height: 8px; border-radius: 999px; background: ${accent}; opacity: 0.85; animation: pulse 1.2s infinite ease-in-out; }
+  .spark:nth-child(2) { animation-delay: 0.2s; background: #FCD34D; }
+  .spark:nth-child(3) { animation-delay: 0.4s; background: #F97316; }
+  @keyframes pulse { 0%,100% { transform: scale(0.7); opacity: 0.4; } 50% { transform: scale(1.35); opacity: 1; } }
+  .riddle { font-size: 16px; font-weight: 600; line-height: 1.55; margin: 0 0 10px; }
+  .rule { font-size: 11px; color: rgba(255,255,255,0.68); margin: 0 0 14px; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .opt { padding: 11px 10px; border-radius: 13px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.08); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.15s; }
+  .opt:hover { border-color: ${accent}; background: ${accent}22; }
+  .clue-box { display: none; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: ${accent}1F; border: 1px dashed ${accent}; font-size: 12px; color: #FDE68A; line-height: 1.5; }
+  .msg { margin-top: 10px; font-size: 12px; min-height: 18px; color: #FDE68A; font-weight: 600; }
+  .next { display: none; margin-top: 10px; padding: 8px 16px; border: none; border-radius: 10px; background: ${accent}; color: #18181B; font-size: 12px; font-weight: 700; cursor: pointer; }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <div class="top">
+      <span class="pill">${badgeText}</span>
+      <span class="score" id="score">通关灯笼 0 / 3</span>
+    </div>
+    <div class="fireworks"><span class="spark"></span><span class="spark"></span><span class="spark"></span></div>
+    <p class="riddle" id="riddle"></p>
+    <p class="rule">小导演自定规则：${safeRule}</p>
+    <div class="opts" id="opts"></div>
+    <div class="clue-box" id="clue"></div>
+    <div class="msg" id="msg">选一个选项试试看，猜错会点亮醒狮小线索哦！</div>
+    <button class="next" id="nextBtn" type="button">下一盏灯谜</button>
+  </div>
+<script>
+  const RIDDLES = [
+    { q: '身披大红绒毛衣，手提紫砂暖茶壶，最爱在深圳湾烟花下帮爷爷控温泡茶（打一未来小帮手）', opts: ['醒狮功夫茶机器人', '扫地吸尘机器人'], ans: 0, clue: '醒狮小线索：关键词是「大红绒毛」和「紫砂茶壶」，想想爷爷最喜欢什么？' },
+    { q: '白天躲在云后面，除夕夜空开花朵，噼里啪啦金闪闪（打一新春景象）', opts: ['春节红灯笼', '金色新春烟花'], ans: 1, clue: '醒狮小线索：它会在夜空中绽放成大朵金光，还会发出清脆声响！' },
+    { q: '绿色树林长海边，洁白候鸟爱停歇，深圳湾的生态小卫士（打一自然生态）', opts: ['红树林与白鹭', '沙漠仙人掌'], ans: 0, clue: '醒狮小线索：它们生活在深圳湾海边湿地里，保护着迁徙的小白鸟。' }
+  ];
+  let idx = 0, solved = 0, locked = false;
+  const riddleEl = document.getElementById('riddle');
+  const optsEl = document.getElementById('opts');
+  const clueEl = document.getElementById('clue');
+  const msgEl = document.getElementById('msg');
+  const scoreEl = document.getElementById('score');
+  const nextBtn = document.getElementById('nextBtn');
+
+  function render() {
+    locked = false;
+    const item = RIDDLES[idx];
+    riddleEl.textContent = '第 ' + (idx + 1) + ' 题：' + item.q;
+    clueEl.style.display = 'none';
+    clueEl.textContent = item.clue;
+    msgEl.textContent = '选一个答案试试吧！';
+    nextBtn.style.display = 'none';
+    optsEl.innerHTML = '';
+    item.opts.forEach(function(label, i) {
+      const b = document.createElement('button');
+      b.className = 'opt';
+      b.type = 'button';
+      b.textContent = label;
+      b.onclick = function() { pick(i); };
+      optsEl.appendChild(b);
+    });
+  }
+  function pick(i) {
+    if (locked) return;
+    const item = RIDDLES[idx];
+    if (i === item.ans) {
+      locked = true;
+      solved = Math.min(3, solved + 1);
+      scoreEl.textContent = '通关灯笼 ' + solved + ' / 3';
+      msgEl.textContent = solved >= 3 ? '全部猜对啦！小醒狮为你点亮满屏金色烟花！' : '猜对啦！快去挑战下一盏灯笼！';
+      nextBtn.textContent = solved >= 3 ? '再猜一轮' : '下一盏灯谜';
+      nextBtn.style.display = 'inline-block';
+    } else {
+      clueEl.style.display = 'block';
+      msgEl.textContent = '差一点点！按总导演规则绝不直接报答案，先看上面的醒狮小线索再猜一次！';
+    }
+  }
+  nextBtn.onclick = function() {
+    if (solved >= 3) { solved = 0; idx = 0; scoreEl.textContent = '通关灯笼 0 / 3'; }
+    else { idx = (idx + 1) % RIDDLES.length; }
+    render();
+  };
+  render();
+</script>
+</body>
+</html>`;
+}

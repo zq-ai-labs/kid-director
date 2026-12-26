@@ -6,6 +6,9 @@ import type { ModelAdapter } from './adapters/types.js';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { KidDirectorDatabase } from './db/database.js';
+import { ParentAuthTokenStore } from './home/parent-auth.js';
+import { HomeToolEngine } from './home/tool-engine.js';
+import { HomeRealtimeGateway } from './home/ws-gateway.js';
 import { LocalMediaStorage } from './services/storage.js';
 import { ClassroomWsHub } from './ws/hub.js';
 
@@ -32,7 +35,20 @@ const adapter: ModelAdapter =
 
 const storage = new LocalMediaStorage(config.uploadsDir);
 const wsHub = new ClassroomWsHub();
-const app = createApp({ config, db, adapter, storage, wsHub });
+const parentAuth = new ParentAuthTokenStore();
+const homeToolEngine = new HomeToolEngine(db, adapter);
+const homeGateway = new HomeRealtimeGateway(config, db, homeToolEngine);
+
+const app = createApp({
+  config,
+  db,
+  adapter,
+  storage,
+  wsHub,
+  homeToolEngine,
+  homeGateway,
+  parentAuth,
+});
 
 const server = serve(
   {
@@ -42,12 +58,22 @@ const server = serve(
   },
   (info) => {
     console.log(
-      `[kid-director-server] listening on http://0.0.0.0:${info.port} (provider=${adapter.providerName}, db=${config.dbPath})`
+      `[kid-director-server] listening on http://0.0.0.0:${info.port} (provider=${adapter.providerName}, ws=/ws & /ws/home, db=${config.dbPath})`
     );
   }
 ) as HttpServer;
 
-wsHub.attach(server);
+// 统一 Upgrade 分发：干净支持 Product A (/ws) 与 Product B (/ws/home) 零冲突共存
+server.on('upgrade', (req, socket, head) => {
+  const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+  if (pathname === '/ws') {
+    wsHub.handleUpgrade(req, socket, head);
+  } else if (pathname === '/ws/home') {
+    homeGateway.handleUpgrade(req, socket, head);
+  } else {
+    socket.destroy();
+  }
+});
 
 // 每小时巡检一次 T+7 自动过期数据清理
 const cleanupTimer = setInterval(() => {
@@ -60,6 +86,7 @@ const cleanupTimer = setInterval(() => {
 function shutdown() {
   clearInterval(cleanupTimer);
   wsHub.close();
+  homeGateway.close();
   server.close();
   db.close();
   process.exit(0);

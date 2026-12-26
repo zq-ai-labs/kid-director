@@ -31,7 +31,10 @@ export interface ServerConfig {
   dashscopeImageModel: string;
   dashscopeVisionModel: string;
   dashscopeRealtimeModel: string;
+  dashscopeRealtimeUrl: string;
   defaultMaxQuota: number;
+  homeDailyLimitMinutes: number;
+  homeDailyCostCapCents: number;
 }
 
 export function loadConfig(): ServerConfig {
@@ -59,6 +62,13 @@ export function loadConfig(): ServerConfig {
     dashscopeImageModel: process.env.DASHSCOPE_IMAGE_MODEL ?? 'wanx2.1-t2i-turbo',
     dashscopeVisionModel: process.env.DASHSCOPE_VISION_MODEL ?? 'qwen-vl-plus',
     dashscopeRealtimeModel: process.env.DASHSCOPE_REALTIME_MODEL ?? 'qwen3-omni-flash-realtime',
+    dashscopeRealtimeUrl:
+      process.env.DASHSCOPE_REALTIME_URL ?? 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime',
     defaultMaxQuota: Math.max(1, Number(process.env.DEFAULT_MAX_QUOTA_PER_SEAT ?? 6)),
+    homeDailyLimitMinutes: Math.max(5, Number(process.env.HOME_DAILY_LIMIT_MINUTES ?? 30)),
+    homeDailyCostCapCents: Math.max(
+      100,
+      Math.round(Number(process.env.HOME_DAILY_COST_CAP_CNY ?? 5) * 100)
+    ),
   };
 }

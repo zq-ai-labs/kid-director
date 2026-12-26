@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   ANONYMOUS_NICKNAMES,
+  HOME_ALLOWED_TOOLS,
   HONOR_BADGES,
   getCourseTemplate,
   type AuditStatus,
@@ -13,6 +14,9 @@ import {
   type GrowthArchiveItem,
   type GrowthArchiveView,
   type GrowthProfile,
+  type HomeCompanionMode,
+  type HomeGuardrailSettings,
+  type HomeSessionSummary,
   type ProductSource,
   type Reflection,
   type SafeReviewMode,
@@ -26,6 +30,7 @@ import {
   type TeacherMetrics,
   type TemplateCode,
 } from '@kid-director/shared';
+import { hashParentPin, verifyParentPinHash } from '../home/parent-auth.js';
 
 type Row = Record<string, unknown>;
 
@@ -56,6 +61,9 @@ export class KidDirectorDatabase {
         anon_code TEXT UNIQUE NOT NULL,
         nickname TEXT NOT NULL,
         interest_memory_json TEXT NOT NULL DEFAULT '[]',
+        parent_pin_hash TEXT,
+        daily_limit_minutes INTEGER NOT NULL DEFAULT 30,
+        daily_cost_cap_cents INTEGER NOT NULL DEFAULT 500,
         created_at TEXT NOT NULL
       );
 
@@ -146,10 +154,12 @@ export class KidDirectorDatabase {
       CREATE TABLE IF NOT EXISTS home_live_sessions (
         id TEXT PRIMARY KEY,
         growth_profile_id TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'create',
         duration_sec INTEGER NOT NULL DEFAULT 0,
         daily_cost_cents INTEGER NOT NULL DEFAULT 0,
         summary_notes TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL,
+        ended_at TEXT,
         FOREIGN KEY (growth_profile_id) REFERENCES growth_profiles(id)
       );
 
@@ -163,6 +173,20 @@ export class KidDirectorDatabase {
         created_at TEXT NOT NULL
       );
     `);
+
+    // 幂等列迁移：无损兼容 Stage 1 已有本地数据库
+    this.ensureColumn('growth_profiles', 'parent_pin_hash', 'TEXT');
+    this.ensureColumn('growth_profiles', 'daily_limit_minutes', 'INTEGER NOT NULL DEFAULT 30');
+    this.ensureColumn('growth_profiles', 'daily_cost_cap_cents', 'INTEGER NOT NULL DEFAULT 500');
+    this.ensureColumn('home_live_sessions', 'mode', "TEXT NOT NULL DEFAULT 'create'");
+    this.ensureColumn('home_live_sessions', 'ended_at', 'TEXT');
+  }
+
+  private ensureColumn(table: string, column: string, definition: string): void {
+    const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as Row[];
+    if (!cols.some((c) => String(c.name) === column)) {
+      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
   }
 
   /**
@@ -225,10 +249,11 @@ export class KidDirectorDatabase {
     ];
 
     const insProf = this.db.prepare(
-      `INSERT OR IGNORE INTO growth_profiles (id, anon_code, nickname, interest_memory_json, created_at) VALUES (?, ?, ?, ?, ?)`
+      `INSERT OR IGNORE INTO growth_profiles (id, anon_code, nickname, interest_memory_json, parent_pin_hash, daily_limit_minutes, daily_cost_cap_cents, created_at) VALUES (?, ?, ?, ?, ?, 30, 500, ?)`
     );
+    const defaultPinHash = hashParentPin('1234');
     for (const p of profiles) {
-      insProf.run(p.id, p.anonCode, p.nickname, JSON.stringify(p.memories), nowIso);
+      insProf.run(p.id, p.anonCode, p.nickname, JSON.stringify(p.memories), defaultPinHash, nowIso);
     }
 
     this.db
@@ -1256,6 +1281,228 @@ export class KidDirectorDatabase {
       .run(JSON.stringify(clean), archive.profile.id);
 
     return this.getGrowthArchive(archive.profile.id)?.profile ?? null;
+  }
+
+  private getTodayIsoPrefix(): string {
+    // 使用北京时间（UTC+8）自然日统计每日伴学时长与费用封顶
+    const cnDate = new Date(Date.now() + 8 * 60 * 60 * 1000);
+    return cnDate.toISOString().slice(0, 10);
+  }
+
+  private findProfileRow(codeOrId: string): Row | undefined {
+    const key = codeOrId.trim();
+    return this.db
+      .prepare('SELECT * FROM growth_profiles WHERE id = ? OR UPPER(anon_code) = UPPER(?)')
+      .get(key, key) as Row | undefined;
+  }
+
+  ensureProfileDefaultPin(profileId: string): void {
+    const row = this.db
+      .prepare('SELECT parent_pin_hash FROM growth_profiles WHERE id = ?')
+      .get(profileId) as Row | undefined;
+    if (row && !row.parent_pin_hash) {
+      this.db
+        .prepare('UPDATE growth_profiles SET parent_pin_hash = ? WHERE id = ?')
+        .run(hashParentPin('1234'), profileId);
+    }
+  }
+
+  verifyProfilePin(codeOrId: string, pin: string): { valid: boolean; profileId?: string } {
+    const row = this.findProfileRow(codeOrId);
+    if (!row) return { valid: false };
+    const profileId = String(row.id);
+    if (!row.parent_pin_hash) {
+      this.ensureProfileDefaultPin(profileId);
+    }
+    const fresh = this.findProfileRow(profileId)!;
+    const valid = verifyParentPinHash(pin.trim(), fresh.parent_pin_hash ? String(fresh.parent_pin_hash) : null);
+    return { valid, profileId };
+  }
+
+  getHomeGuardrailSettings(codeOrId: string): HomeGuardrailSettings | null {
+    const row = this.findProfileRow(codeOrId);
+    if (!row) return null;
+
+    const profileId = String(row.id);
+    if (!row.parent_pin_hash) {
+      this.ensureProfileDefaultPin(profileId);
+    }
+
+    const dailyLimitMinutes = Math.max(5, Number(row.daily_limit_minutes ?? 30));
+    const dailyCostCapCents = Math.max(100, Number(row.daily_cost_cap_cents ?? 500));
+
+    // 聚合当日居家伴学累计时长与费用（按北京时间今日零点起算）
+    const todayPrefix = this.getTodayIsoPrefix();
+    const todayStartUtc = new Date(`${todayPrefix}T00:00:00+08:00`).toISOString();
+
+    const usageRow = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(duration_sec), 0) AS total_sec,
+                COALESCE(SUM(daily_cost_cents), 0) AS total_cost
+         FROM home_live_sessions
+         WHERE growth_profile_id = ? AND created_at >= ?`
+      )
+      .get(profileId, todayStartUtc) as Row;
+
+    const totalSec = Number(usageRow.total_sec ?? 0);
+    const usedMinutesToday = Math.round((totalSec / 60) * 10) / 10;
+    const usedCostCentsToday = Number(usageRow.total_cost ?? 0);
+
+    let limitReason: HomeGuardrailSettings['limitReason'] = 'none';
+    if (usedMinutesToday >= dailyLimitMinutes) {
+      limitReason = 'duration_exceeded';
+    } else if (usedCostCentsToday >= dailyCostCapCents) {
+      limitReason = 'cost_exceeded';
+    }
+
+    return {
+      profileId,
+      anonCode: String(row.anon_code),
+      nickname: String(row.nickname),
+      hasPin: true,
+      dailyLimitMinutes,
+      dailyCostCapCents,
+      usedMinutesToday,
+      usedCostCentsToday,
+      limitReached: limitReason !== 'none',
+      limitReason,
+      allowedTools: HOME_ALLOWED_TOOLS,
+      privacyRules: {
+        shellDisabled: true,
+        rawMediaDiskStorageDisabled: true,
+        feynmanAntiCheatLocked: true,
+      },
+    };
+  }
+
+  getOrCreateActiveHomeSession(codeOrId: string, mode: HomeCompanionMode = 'create'): HomeSessionSummary | null {
+    const row = this.findProfileRow(codeOrId);
+    if (!row) return null;
+    const profileId = String(row.id);
+
+    const todayPrefix = this.getTodayIsoPrefix();
+    const todayStartUtc = new Date(`${todayPrefix}T00:00:00+08:00`).toISOString();
+
+    const existing = this.db
+      .prepare(
+        `SELECT * FROM home_live_sessions
+         WHERE growth_profile_id = ? AND ended_at IS NULL AND created_at >= ?
+         ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(profileId, todayStartUtc) as Row | undefined;
+
+    if (existing) {
+      return {
+        id: String(existing.id),
+        growthProfileId: String(existing.growth_profile_id),
+        mode: (String(existing.mode || 'create') as HomeCompanionMode),
+        durationSec: Number(existing.duration_sec ?? 0),
+        dailyCostCents: Number(existing.daily_cost_cents ?? 0),
+        summaryNotes: String(existing.summary_notes ?? ''),
+        createdAt: String(existing.created_at),
+        endedAt: existing.ended_at ? String(existing.ended_at) : undefined,
+      };
+    }
+
+    const id = uid('home');
+    const nowIso = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO home_live_sessions (id, growth_profile_id, mode, duration_sec, daily_cost_cents, summary_notes, created_at)
+         VALUES (?, ?, ?, 0, 0, '居家 1 对 1 伴学会话进行中', ?)`
+      )
+      .run(id, profileId, mode, nowIso);
+
+    return {
+      id,
+      growthProfileId: profileId,
+      mode,
+      durationSec: 0,
+      dailyCostCents: 0,
+      summaryNotes: '居家 1 对 1 伴学会话进行中',
+      createdAt: nowIso,
+    };
+  }
+
+  recordHomeUsage(
+    sessionId: string,
+    delta: { durationSec?: number; costCents?: number; mode?: HomeCompanionMode; summaryNotes?: string }
+  ): HomeGuardrailSettings | null {
+    const row = this.db
+      .prepare('SELECT growth_profile_id, mode, summary_notes FROM home_live_sessions WHERE id = ?')
+      .get(sessionId) as Row | undefined;
+    if (!row) return null;
+
+    const addSec = Math.max(0, Math.min(3600, Math.round(delta.durationSec ?? 0)));
+    const addCost = Math.max(0, Math.min(5000, Math.round(delta.costCents ?? 0)));
+    const nextMode = delta.mode ?? String(row.mode ?? 'create');
+    const nextNotes = delta.summaryNotes ?? String(row.summary_notes ?? '');
+
+    this.db
+      .prepare(
+        `UPDATE home_live_sessions
+         SET duration_sec = duration_sec + ?,
+             daily_cost_cents = daily_cost_cents + ?,
+             mode = ?,
+             summary_notes = ?
+         WHERE id = ?`
+      )
+      .run(addSec, addCost, nextMode, nextNotes, sessionId);
+
+    return this.getHomeGuardrailSettings(String(row.growth_profile_id));
+  }
+
+  updateHomeGuardrails(
+    codeOrId: string,
+    patch: { dailyLimitMinutes?: number; dailyCostCapCents?: number; newPin?: string }
+  ): HomeGuardrailSettings | null {
+    const row = this.findProfileRow(codeOrId);
+    if (!row) return null;
+    const profileId = String(row.id);
+
+    const nextLimit =
+      patch.dailyLimitMinutes !== undefined
+        ? Math.max(5, Math.min(180, Math.round(patch.dailyLimitMinutes)))
+        : Number(row.daily_limit_minutes ?? 30);
+    const nextCap =
+      patch.dailyCostCapCents !== undefined
+        ? Math.max(100, Math.min(5000, Math.round(patch.dailyCostCapCents)))
+        : Number(row.daily_cost_cap_cents ?? 500);
+
+    if (patch.newPin && /^\d{4,6}$/.test(patch.newPin.trim())) {
+      this.db
+        .prepare(
+          `UPDATE growth_profiles
+           SET daily_limit_minutes = ?, daily_cost_cap_cents = ?, parent_pin_hash = ?
+           WHERE id = ?`
+        )
+        .run(nextLimit, nextCap, hashParentPin(patch.newPin.trim()), profileId);
+    } else {
+      this.db
+        .prepare(
+          `UPDATE growth_profiles
+           SET daily_limit_minutes = ?, daily_cost_cap_cents = ?
+           WHERE id = ?`
+        )
+        .run(nextLimit, nextCap, profileId);
+    }
+
+    return this.getHomeGuardrailSettings(profileId);
+  }
+
+  clearHomeDailyUsageAndCache(codeOrId: string, clearMemory = true): HomeGuardrailSettings | null {
+    const row = this.findProfileRow(codeOrId);
+    if (!row) return null;
+    const profileId = String(row.id);
+
+    this.db.prepare('DELETE FROM home_live_sessions WHERE growth_profile_id = ?').run(profileId);
+    if (clearMemory) {
+      this.db
+        .prepare(`UPDATE growth_profiles SET interest_memory_json = '[]' WHERE id = ?`)
+        .run(profileId);
+    }
+
+    return this.getHomeGuardrailSettings(profileId);
   }
 
   logAudit(entry: {

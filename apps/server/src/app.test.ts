@@ -34,7 +34,10 @@ describe('KidDirector Core Engine & Guardrails', () => {
       dashscopeImageModel: 'wanx2.1-t2i-turbo',
       dashscopeVisionModel: 'qwen-vl-plus',
       dashscopeRealtimeModel: 'qwen3-omni-flash-realtime',
+      dashscopeRealtimeUrl: 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime',
       defaultMaxQuota: 3,
+      homeDailyLimitMinutes: 30,
+      homeDailyCostCapCents: 500,
     };
 
     db = new KidDirectorDatabase(config.dbPath);
@@ -218,5 +221,131 @@ describe('KidDirector Core Engine & Guardrails', () => {
     const archive = (await syncRes.json()) as { items: Array<{ creation: { sourceProduct: string } }> };
     assert.ok(archive.items.some((i) => i.creation.sourceProduct === 'class'));
     assert.ok(archive.items.some((i) => i.creation.sourceProduct === 'home'));
+  });
+
+  it('enforces Stage 2 Product B parent PIN auth, daily quota circuit-breaker, tool whitelist, and memory search', async () => {
+    // 1. 拉取居家引导态
+    const bootRes = await app.request('/api/home/bootstrap/SZ-028');
+    assert.equal(bootRes.status, 200);
+    const boot = (await bootRes.json()) as {
+      activeSession: { id: string };
+      guardrails: { dailyLimitMinutes: number; limitReached: boolean };
+    };
+    assert.equal(boot.guardrails.dailyLimitMinutes, 30);
+    assert.equal(boot.guardrails.limitReached, false);
+
+    // 2. 未鉴权修改家长护栏返回 401
+    const unauthRes = await app.request('/api/home/guardrails/SZ-028', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dailyLimitMinutes: 45 }),
+    });
+    assert.equal(unauthRes.status, 401);
+
+    // 3. 错误 PIN 返回 401；正确默认演示 PIN (1234) 返回 parentToken
+    const badPinRes = await app.request('/api/home/pin/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileCode: 'SZ-028', pin: '9999' }),
+    });
+    assert.equal(badPinRes.status, 401);
+
+    const okPinRes = await app.request('/api/home/pin/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileCode: 'SZ-028', pin: '1234' }),
+    });
+    assert.equal(okPinRes.status, 200);
+    const pinData = (await okPinRes.json()) as { parentToken: string };
+    assert.ok(pinData.parentToken.startsWith('pt_'));
+
+    // 4. 物理隔离非白名单危险工具（如 exec_shell）-> 403 TOOL_BLOCKED
+    const blockedToolRes = await app.request('/api/home/tools/dispatch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profileCode: 'SZ-028',
+        toolName: 'exec_shell',
+        prompt: 'rm -rf /',
+      }),
+    });
+    assert.equal(blockedToolRes.status, 403);
+    const blockedData = (await blockedToolRes.json()) as { code: string };
+    assert.equal(blockedData.code, 'TOOL_BLOCKED');
+
+    // 5. 白名单工具正常异步派发（202 + Tool Preamble）+ 实时打断热改
+    const okToolRes = await app.request('/api/home/tools/dispatch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profileCode: 'SZ-028',
+        toolName: 'generate_sandbox_webapp',
+        prompt: '做一个醒狮新春猜灯谜小网页',
+      }),
+    });
+    assert.equal(okToolRes.status, 202);
+    const jobData = (await okToolRes.json()) as { job: { jobRef: string; preambleText: string } };
+    assert.ok(jobData.job.jobRef.startsWith('job_'));
+    assert.ok(jobData.job.preambleText.length > 10);
+
+    const steerRes = await app.request('/api/home/tools/interrupt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profileCode: 'SZ-028',
+        steeringText: '把窗外烟花改成大朵金色烟花',
+      }),
+    });
+    assert.equal(steerRes.status, 202);
+
+    // 6. 中文正向兴趣记忆检索
+    const memRes = await app.request('/api/home/memory/search?profile=SZ-028&q=我想画深圳湾醒狮烟花');
+    assert.equal(memRes.status, 200);
+    const memData = (await memRes.json()) as { matches: string[] };
+    assert.ok(memData.matches.length >= 1);
+    assert.ok(memData.matches[0]!.includes('醒狮'));
+
+    // 7. 家长调低限额为 5 分钟 + 心跳上报 360 秒触发每日时长硬熔断 (429 HOME_QUOTA_LOCKED)
+    const tightenRes = await app.request('/api/home/guardrails/SZ-028', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${pinData.parentToken}`,
+      },
+      body: JSON.stringify({ dailyLimitMinutes: 5 }),
+    });
+    assert.equal(tightenRes.status, 200);
+
+    const hbRes = await app.request(`/api/home/sessions/${boot.activeSession.id}/heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ durationSec: 360 }),
+    });
+    assert.equal(hbRes.status, 429);
+
+    // 熔断状态下连合法白名单工具也必须被 429 拒绝
+    const lockedToolRes = await app.request('/api/home/tools/dispatch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profileCode: 'SZ-028',
+        toolName: 'generate_sandbox_webapp',
+        prompt: '再玩一会儿',
+      }),
+    });
+    assert.equal(lockedToolRes.status, 429);
+
+    // 家长用 parentToken 延长限额后立即解封
+    const extendRes = await app.request('/api/home/guardrails/SZ-028', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${pinData.parentToken}`,
+      },
+      body: JSON.stringify({ dailyLimitMinutes: 45 }),
+    });
+    assert.equal(extendRes.status, 200);
+    const extended = (await extendRes.json()) as { guardrails: { limitReached: boolean } };
+    assert.equal(extended.guardrails.limitReached, false);
   });
 });

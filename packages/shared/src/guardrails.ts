@@ -9,6 +9,22 @@ export const HOME_ALLOWED_TOOLS: readonly HomeAllowedTool[] = [
   'publish_to_growth_archive',
 ] as const;
 
+export function isHomeAllowedTool(name: string): name is HomeAllowedTool {
+  return (HOME_ALLOWED_TOOLS as readonly string[]).includes(name);
+}
+
+/** 防止费曼模式输出意外直接泄答案的最后一道兜底清洗 */
+export function sanitizeFeynmanResponse(text: string): string {
+  const directAnswerPattern = /(正确答案是|答案就是|答案是|最终结果是|直接算出来是)\s*[\dA-Za-z一二三四五六七八九十]+/g;
+  if (directAnswerPattern.test(text)) {
+    return text.replace(
+      directAnswerPattern,
+      '这一步的关键结论留给你自己来揭晓（我提示你先核对题目里的两个速度数字）'
+    );
+  }
+  return text;
+}
+
 const VAGUE_PATTERNS = [
   '不好看',
   '改好看',

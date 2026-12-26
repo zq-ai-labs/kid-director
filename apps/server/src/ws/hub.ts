@@ -1,4 +1,5 @@
-import type { Server as HttpServer } from 'node:http';
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { WsEvent } from '@kid-director/shared';
 
@@ -8,15 +9,13 @@ interface ClientMeta {
 }
 
 /**
- * 教室实时广播中心：毫秒级同步锁屏、角色互换、严审放行、助教代打字与大屏贴纸
+ * Product A 教室实时广播中心（/ws）：支持 noServer 统一 Upgrade 路由分发
  */
 export class ClassroomWsHub {
   private readonly rooms = new Map<string, Set<ClientMeta>>();
-  private wss: WebSocketServer | null = null;
+  private readonly wss = new WebSocketServer({ noServer: true });
 
-  attach(server: HttpServer): void {
-    this.wss = new WebSocketServer({ server, path: '/ws' });
-
+  constructor() {
     this.wss.on('connection', (ws, req) => {
       const url = new URL(req.url ?? '/ws', 'http://localhost');
       const sessionId = url.searchParams.get('sessionId')?.trim() || 'sess_demo';
@@ -60,6 +59,12 @@ export class ClassroomWsHub {
     });
   }
 
+  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+    this.wss.handleUpgrade(req, socket, head, (ws) => {
+      this.wss.emit('connection', ws, req);
+    });
+  }
+
   broadcast(sessionId: string, event: WsEvent): void {
     const clients = this.rooms.get(sessionId);
     if (!clients || clients.size === 0) return;
@@ -79,7 +84,7 @@ export class ClassroomWsHub {
   }
 
   close(): void {
-    this.wss?.close();
+    this.wss.close();
     this.rooms.clear();
   }
 }

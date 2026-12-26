@@ -10,6 +10,8 @@ import {
   evaluateFeynmanGuardrail,
   getCourseTemplate,
   validateSandboxHtml,
+  type HomeBootstrapState,
+  type HomeCompanionMode,
   type SafeReviewMode,
   type ScreenMode,
   type SessionStatus,
@@ -18,6 +20,11 @@ import {
 import type { ModelAdapter } from './adapters/types.js';
 import type { ServerConfig } from './config.js';
 import type { KidDirectorDatabase } from './db/database.js';
+import { processFeynmanTurn } from './home/feynman-engine.js';
+import { retrieveRelevantMemories } from './home/memory.js';
+import { ParentAuthTokenStore } from './home/parent-auth.js';
+import { HomeQuotaExceededError, HomeToolEngine, SecurityToolBlockedError } from './home/tool-engine.js';
+import type { HomeRealtimeGateway } from './home/ws-gateway.js';
 import type { LocalMediaStorage } from './services/storage.js';
 import type { ClassroomWsHub } from './ws/hub.js';
 
@@ -27,10 +34,16 @@ export interface AppDeps {
   adapter: ModelAdapter;
   storage: LocalMediaStorage;
   wsHub: ClassroomWsHub;
+  homeToolEngine?: HomeToolEngine;
+  homeGateway?: HomeRealtimeGateway;
+  parentAuth?: ParentAuthTokenStore;
 }
 
 export function createApp(deps: AppDeps): Hono {
   const { config, db, adapter, storage, wsHub } = deps;
+  const homeToolEngine = deps.homeToolEngine ?? new HomeToolEngine(db, adapter);
+  const parentAuth = deps.parentAuth ?? new ParentAuthTokenStore();
+  const homeGateway = deps.homeGateway;
   const app = new Hono();
 
   app.use(
@@ -785,11 +798,280 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({ profile });
   });
 
-  // Product B 居家费曼反偷懒护栏实时检查接口
-  app.post('/api/home/feynman', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { message?: string };
+  // ===========================================================================
+  // 6. Product B 居家 1 对 1 伴学核心引擎（家长 PIN + 每日熔断 + 白名单工具 + 费曼）
+  // ===========================================================================
+  const extractParentToken = (authHeader?: string): string | null => {
+    if (!authHeader) return null;
+    const m = authHeader.match(/^Bearer\s+(.+)$/i);
+    return m ? m[1]!.trim() : null;
+  };
+
+  app.get('/api/home/bootstrap/:code', (c) => {
+    const code = c.req.param('code');
+    const archive = db.getGrowthArchive(code);
+    if (!archive) return c.json({ error: '未找到该匿名成长档案' }, 404);
+
+    const guardrails = db.getHomeGuardrailSettings(archive.profile.id)!;
+    const activeSession = db.getOrCreateActiveHomeSession(archive.profile.id, 'create')!;
+    const useUpstream = config.aiProvider === 'dashscope' && Boolean(config.dashscopeApiKey);
+
+    const payload: HomeBootstrapState = {
+      profile: {
+        id: archive.profile.id,
+        anonCode: archive.profile.anonCode,
+        nickname: archive.profile.nickname,
+        interestMemory: archive.profile.interestMemory,
+      },
+      guardrails,
+      activeSession,
+      realtime: {
+        provider: adapter.providerName,
+        model: adapter.realtimeModel,
+        upstreamReady: useUpstream,
+        protocol: useUpstream ? 'qwen-omni-realtime-proxy' : 'mock-realtime-loop',
+      },
+      recentJobs: homeToolEngine.getRecentJobs(archive.profile.id),
+      feynmanBoard: homeToolEngine.getBoard(archive.profile.id),
+      hasSyncedHomeArchive: archive.items.some((i) => i.creation.sourceProduct === 'home'),
+    };
+    return c.json(payload);
+  });
+
+  app.post('/api/home/pin/verify', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      profileCode?: string;
+      pin?: string;
+    };
+    const code = body.profileCode?.trim() || 'SZ-028';
+    const pin = body.pin?.trim() || '';
+    if (!/^\d{4,6}$/.test(pin)) {
+      return c.json({ error: '请输入 4–6 位数字家长 PIN 码' }, 400);
+    }
+
+    const res = db.verifyProfilePin(code, pin);
+    if (!res.valid || !res.profileId) {
+      db.logAudit({
+        layer: 'HOME_PARENT_PIN',
+        action: 'denied',
+        detail: `profile=${code} PIN 校验失败`,
+      });
+      return c.json({ error: '家长 PIN 码错误，请核对后重试（演示档案默认 PIN 为 1234）' }, 401);
+    }
+
+    const issued = parentAuth.issue(res.profileId);
+    const guardrails = db.getHomeGuardrailSettings(res.profileId)!;
     return c.json({
-      ...evaluateFeynmanGuardrail(body.message ?? ''),
+      ok: true,
+      parentToken: issued.token,
+      expiresAt: issued.expiresAt,
+      guardrails,
+    });
+  });
+
+  app.patch('/api/home/guardrails/:code', async (c) => {
+    const code = c.req.param('code');
+    const archive = db.getGrowthArchive(code);
+    if (!archive) return c.json({ error: '未找到该匿名成长档案' }, 404);
+
+    const token = extractParentToken(c.req.header('Authorization'));
+    if (!parentAuth.verify(token, archive.profile.id)) {
+      return c.json({ error: '请先输入家长 PIN 码解锁护栏设置', code: 'PARENT_PIN_REQUIRED' }, 401);
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      dailyLimitMinutes?: number;
+      dailyCostCapCents?: number;
+      newPin?: string;
+    };
+
+    const guardrails = db.updateHomeGuardrails(archive.profile.id, body);
+    if (!guardrails) return c.json({ error: '更新失败' }, 500);
+
+    homeGateway?.broadcastToProfile(archive.profile.id, {
+      type: 'home:guardrails_updated',
+      guardrails,
+    });
+    return c.json({ guardrails });
+  });
+
+  app.post('/api/home/cache/clear/:code', async (c) => {
+    const code = c.req.param('code');
+    const archive = db.getGrowthArchive(code);
+    if (!archive) return c.json({ error: '未找到该匿名成长档案' }, 404);
+
+    const token = extractParentToken(c.req.header('Authorization'));
+    if (!parentAuth.verify(token, archive.profile.id)) {
+      return c.json({ error: '清空今日缓存与兴趣记忆需先验证家长 PIN 码', code: 'PARENT_PIN_REQUIRED' }, 401);
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as { clearMemory?: boolean };
+    const guardrails = db.clearHomeDailyUsageAndCache(archive.profile.id, body.clearMemory !== false)!;
+    homeToolEngine.resetBoard(archive.profile.id);
+    homeGateway?.broadcastToProfile(archive.profile.id, {
+      type: 'home:guardrails_updated',
+      guardrails,
+    });
+    return c.json({ ok: true, guardrails });
+  });
+
+  app.post('/api/home/sessions/:sessionId/heartbeat', async (c) => {
+    const sessionId = c.req.param('sessionId');
+    const body = (await c.req.json().catch(() => ({}))) as {
+      durationSec?: number;
+      costCents?: number;
+      mode?: HomeCompanionMode;
+    };
+
+    const guardrails = db.recordHomeUsage(sessionId, {
+      durationSec: body.durationSec ?? 30,
+      costCents: body.costCents ?? 0,
+      mode: body.mode,
+    });
+    if (!guardrails) return c.json({ error: '居家会话不存在' }, 404);
+
+    homeGateway?.broadcastToProfile(guardrails.profileId, {
+      type: 'home:guardrails_updated',
+      guardrails,
+    });
+
+    if (guardrails.limitReached) {
+      const msg =
+        guardrails.limitReason === 'cost_exceeded'
+          ? '今日费用已达到家长设定的安全封顶，已触发自动熔断。'
+          : '今日居家护眼伴学时长已满，请先休息一下！如需延长请由家长输入 PIN 解锁。';
+      homeGateway?.broadcastToProfile(guardrails.profileId, {
+        type: 'home:limit_reached',
+        guardrails,
+        message: msg,
+      });
+      return c.json({ error: msg, code: 'HOME_QUOTA_LOCKED', guardrails }, 429);
+    }
+
+    return c.json({ guardrails });
+  });
+
+  app.post('/api/home/tools/dispatch', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      profileCode?: string;
+      toolName?: string;
+      prompt?: string;
+      templateCode?: TemplateCode;
+    };
+    const code = body.profileCode?.trim() || 'SZ-028';
+    const archive = db.getGrowthArchive(code);
+    if (!archive) return c.json({ error: '未找到成长档案' }, 404);
+
+    const session = db.getOrCreateActiveHomeSession(archive.profile.id, 'create')!;
+    try {
+      const job = homeToolEngine.dispatchTool({
+        profileId: archive.profile.id,
+        anonCode: archive.profile.anonCode,
+        sessionId: session.id,
+        toolName: body.toolName?.trim() || '',
+        prompt: body.prompt?.trim() || '醒狮新春猜灯谜互动网页',
+        templateCode: body.templateCode,
+        onUpdate: (updated) => {
+          homeGateway?.broadcastToProfile(archive.profile.id, {
+            type: 'home:job_update',
+            job: updated,
+          });
+        },
+        onUsageUpdated: () => {
+          const g = db.getHomeGuardrailSettings(archive.profile.id);
+          if (g) {
+            homeGateway?.broadcastToProfile(archive.profile.id, {
+              type: 'home:guardrails_updated',
+              guardrails: g,
+            });
+          }
+        },
+      });
+      return c.json({ job }, 202);
+    } catch (err) {
+      if (err instanceof SecurityToolBlockedError) {
+        return c.json({ error: err.message, code: 'TOOL_BLOCKED', toolName: err.toolName }, 403);
+      }
+      if (err instanceof HomeQuotaExceededError) {
+        return c.json(
+          {
+            error: err.message,
+            code: 'HOME_QUOTA_LOCKED',
+            guardrails: db.getHomeGuardrailSettings(archive.profile.id),
+          },
+          429
+        );
+      }
+      return c.json({ error: err instanceof Error ? err.message : '工具派发失败' }, 400);
+    }
+  });
+
+  app.post('/api/home/tools/interrupt', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      profileCode?: string;
+      steeringText?: string;
+    };
+    const code = body.profileCode?.trim() || 'SZ-028';
+    const archive = db.getGrowthArchive(code);
+    if (!archive) return c.json({ error: '未找到成长档案' }, 404);
+    const session = db.getOrCreateActiveHomeSession(archive.profile.id, 'create')!;
+
+    try {
+      const job = homeToolEngine.interruptAndSteer({
+        profileId: archive.profile.id,
+        anonCode: archive.profile.anonCode,
+        sessionId: session.id,
+        steeringText: body.steeringText?.trim() || '把窗外烟花改成大朵金色烟花',
+        onUpdate: (updated) => {
+          homeGateway?.broadcastToProfile(archive.profile.id, {
+            type: 'home:job_update',
+            job: updated,
+          });
+        },
+      });
+      return c.json({ job }, 202);
+    } catch (err) {
+      if (err instanceof HomeQuotaExceededError) {
+        return c.json({ error: err.message, code: 'HOME_QUOTA_LOCKED' }, 429);
+      }
+      return c.json({ error: err instanceof Error ? err.message : '打断失败' }, 400);
+    }
+  });
+
+  app.get('/api/home/memory/search', (c) => {
+    const code = c.req.query('profile')?.trim() || 'SZ-028';
+    const q = c.req.query('q')?.trim() || '';
+    const archive = db.getGrowthArchive(code);
+    if (!archive) return c.json({ error: '未找到成长档案' }, 404);
+    const matches = retrieveRelevantMemories(archive.profile.interestMemory, q, 3);
+    return c.json({ profileCode: archive.profile.anonCode, query: q, matches });
+  });
+
+  // Product B 居家费曼反偷懒护栏与动态白板接口
+  app.post('/api/home/feynman', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      message?: string;
+      profileCode?: string;
+    };
+    const msg = body.message ?? '';
+    const baseCheck = evaluateFeynmanGuardrail(msg);
+    const code = body.profileCode?.trim() || 'SZ-028';
+    const archive = db.getGrowthArchive(code);
+
+    if (archive) {
+      const outcome = processFeynmanTurn(homeToolEngine.getBoard(archive.profile.id), msg);
+      homeToolEngine.setBoard(archive.profile.id, outcome.board);
+      return c.json({
+        isShortcutAsk: outcome.blockedCheat,
+        mentorReply: outcome.replyText,
+        tag: outcome.tag,
+        board: outcome.board,
+        allowedTools: HOME_ALLOWED_TOOLS,
+      });
+    }
+
+    return c.json({
+      ...baseCheck,
       allowedTools: HOME_ALLOWED_TOOLS,
     });
   });
