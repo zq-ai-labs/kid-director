@@ -7,12 +7,14 @@ import {
   Award,
   Camera,
   Eye,
+  QrCode,
   ShieldCheck,
   Sparkles,
   Star,
   Video,
   VideoOff,
   Volume2,
+  X,
 } from 'lucide-react';
 import {
   HONOR_BADGES,
@@ -26,6 +28,7 @@ import { api, resolveMediaUrl } from '@/lib/api';
 import { useClassroomWs } from '@/lib/useClassroomWs';
 import { AppHeader } from '@/components/AppHeader';
 import { BugPinsOverlay } from '@/components/CompareCurtain';
+import { QrCodeCard } from '@/components/QrCodeCard';
 import { ToastBanner, useToast } from '@/components/Toast';
 
 export default function ScreenShowcasePage() {
@@ -44,6 +47,7 @@ export default function ScreenShowcasePage() {
   );
   const [liveLoading, setLiveLoading] = useState(false);
   const [liveReply, setLiveReply] = useState<LiveEasterEggResponse | null>(null);
+  const [showParentQr, setShowParentQr] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -504,6 +508,15 @@ export default function ScreenShowcasePage() {
                   <span>播放童声宣言</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => setShowParentQr(true)}
+                  className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-white text-xs font-medium flex items-center gap-1.5 transition"
+                >
+                  <QrCode className="w-3.5 h-3.5 text-[#E06D3B]" />
+                  <span>家长扫码领画册</span>
+                </button>
+
                 <select
                   value={reflection?.teacherBadge || HONOR_BADGES[0]}
                   onChange={(e) => handleChangeBadge(e.target.value)}
@@ -519,7 +532,29 @@ export default function ScreenShowcasePage() {
               </div>
             </div>
 
-            {/* 博物馆三联画廊 */}
+            {/* 博物馆三联画廊（自动兼容模块 B 三格连环画与常规作品进化三联展） */}
+            {latest?.comicPanels && latest.comicPanels.length === 3 ? (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {latest.comicPanels.map((panel) => (
+                  <figure key={panel.panelNo} className="space-y-3">
+                    <div className="relative aspect-[16/9] rounded-2xl overflow-hidden ring-1 ring-[#E06D3B]/45 shadow-2xl">
+                      <img
+                        src={resolveMediaUrl(panel.imageUrl)}
+                        alt={panel.stageLabel}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <figcaption className="space-y-1 px-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-white">{panel.stageLabel}</span>
+                        <span className="text-[#E06D3B]">三格故事</span>
+                      </div>
+                      <p className="text-xs text-white/65 leading-relaxed">{panel.caption}</p>
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <figure className="space-y-3">
                 <div className="relative aspect-[16/9] rounded-2xl overflow-hidden ring-1 ring-white/15 shadow-2xl">
@@ -560,14 +595,15 @@ export default function ScreenShowcasePage() {
                     className="w-full h-full object-cover"
                   />
                 </div>
-                <figcaption className="flex items-center justify-between text-xs px-1">
-                  <span className="font-semibold text-white">
-                    03 · 小导演修改终稿 V{latest?.versionNo ?? 2}
-                  </span>
-                  <span className="text-emerald-400 font-medium">完美达成</span>
-                </figcaption>
-              </figure>
-            </div>
+                  <figcaption className="flex items-center justify-between text-xs px-1">
+                    <span className="font-semibold text-white">
+                      03 · 小导演修改终稿 V{latest?.versionNo ?? 2}
+                    </span>
+                    <span className="text-emerald-400 font-medium">完美达成</span>
+                  </figcaption>
+                </figure>
+              </div>
+            )}
 
             {/* 底部杂志级三栏复盘手记 */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-5 border-t border-white/10">
@@ -603,6 +639,36 @@ export default function ScreenShowcasePage() {
       </main>
 
       <ToastBanner message={message} />
+
+      {/* 大屏现场家长扫码领画册浮层 */}
+      {showParentQr && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-[#16181F] border border-white/15 rounded-3xl p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold text-[#E06D3B]">微信免登录 · 零真名零人脸</div>
+                <h3 className="text-base font-semibold text-white mt-0.5">
+                  扫码领取 {seat.nickname} 的数字成长画册
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowParentQr(false)}
+                className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <QrCodeCard
+              path={`/p/${seat.anonCode || 'SZ-028'}`}
+              title={`成长档案 ${seat.anonCode}`}
+              subtitle="可滑动对比草图与终版 · 含原声童音与老师评语"
+              size={188}
+              dark
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

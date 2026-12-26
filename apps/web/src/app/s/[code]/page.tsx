@@ -68,6 +68,14 @@ export default function StudentWorkspacePage() {
   const [coachBubble, setCoachBubble] = useState<{ text: string; checklist?: string[] } | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
 
+  // 模块 B 三格故事专属分镜草稿与定向改格选择
+  const [comicDrafts, setComicDrafts] = useState<[string, string, string]>([
+    '第一格：怕黑的机器小橘猫戴着小红围巾，提着暖光灯笼在海边散步',
+    '第二格：突然海风吹过停电了，小橘猫胸口的发光电池变暗并迷了路',
+    '第三格：一群萤火虫飞进透明肚皮里帮它修好电路，照亮整个深圳湾夜路',
+  ]);
+  const [targetPanelNo, setTargetPanelNo] = useState<0 | 1 | 2 | 3>(0);
+
   // Step 4 三问复盘
   const [refIdea, setRefIdea] = useState('');
   const [refAiHelp, setRefAiHelp] = useState('');
@@ -299,6 +307,7 @@ export default function StudentWorkspacePage() {
         confirmedText: promptText,
         templateCode: activeTemplate.code,
         forceRevision: false,
+        panelDrafts: activeTemplate.mode === 'comic_3panel' ? comicDrafts : undefined,
       });
       syncSeatInOverview(res.seatDetail);
       setSelectedVerNo(res.version.versionNo);
@@ -336,6 +345,11 @@ export default function StudentWorkspacePage() {
         critiqueReason: reason,
         templateCode: activeTemplate.code,
         forceRevision: true,
+        panelDrafts: activeTemplate.mode === 'comic_3panel' ? comicDrafts : undefined,
+        targetPanelNo:
+          activeTemplate.mode === 'comic_3panel' && targetPanelNo !== 0
+            ? (targetPanelNo as 1 | 2 | 3)
+            : undefined,
       });
       syncSeatInOverview(res.seatDetail);
       setSelectedVerNo(res.version.versionNo);
@@ -391,7 +405,6 @@ export default function StudentWorkspacePage() {
     setPromptText(tpl.defaultPrompt);
     if (tCode === 'E') {
       setStep(3);
-      // 如果当前席位还没有模块 E 沙箱 HTML，自动生成一个 V1 初版供即刻试玩
       const hasHtml = activeSeatDetail?.creation?.versions.some((v) => Boolean(v.htmlCode));
       if (activeSeatDetail && !hasHtml) {
         try {
@@ -407,6 +420,24 @@ export default function StudentWorkspacePage() {
         }
       }
       showToast('已切至主题 E：高年级互动网页安全沙箱');
+    } else if (tCode === 'B') {
+      setStep(3);
+      const hasComic = activeSeatDetail?.creation?.versions.some((v) => (v.comicPanels?.length ?? 0) === 3);
+      if (activeSeatDetail && !hasComic) {
+        try {
+          const res = await api.generateArtworkOrWebapp(activeSeatDetail.seat.id, {
+            confirmedText: tpl.defaultPrompt,
+            templateCode: 'B',
+            forceRevision: false,
+            panelDrafts: comicDrafts,
+          });
+          syncSeatInOverview(res.seatDetail);
+          setSelectedVerNo(res.version.versionNo);
+        } catch {
+          // 忽略
+        }
+      }
+      showToast('已切至主题 B：三格奇幻微故事连环画工作台');
     } else {
       showToast(`已切换预览 ${tpl.tag}`);
     }
@@ -442,6 +473,7 @@ export default function StudentWorkspacePage() {
   const latestVer = versions[versions.length - 1];
   const currentVer = versions.find((v) => v.versionNo === selectedVerNo) ?? latestVer;
   const latestHtmlVer = [...versions].reverse().find((v) => Boolean(v.htmlCode));
+  const latestComicVer = [...versions].reverse().find((v) => (v.comicPanels?.length ?? 0) === 3);
 
   const sketchSrc = creation?.sketchUrl || activeTemplate.demoSketchUrl;
   const leftImg = compareLeft === 'sketch' ? sketchSrc : v1?.outputUrl || activeTemplate.demoDraftUrl;
@@ -467,7 +499,7 @@ export default function StudentWorkspacePage() {
         wsConnected={connected}
         rightSlot={
           <div className="flex items-center gap-1 text-xs bg-[var(--bg)] border border-[var(--border)] rounded-lg p-0.5">
-            {(['S', 'C', 'E'] as TemplateCode[]).map((m) => (
+            {(['S', 'B', 'C', 'E'] as TemplateCode[]).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -478,7 +510,7 @@ export default function StudentWorkspacePage() {
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                {m === 'S' ? '春节礼物' : m === 'C' ? '小小发明' : '造小网页'}
+                {m === 'S' ? '春节礼物' : m === 'B' ? '三格故事' : m === 'C' ? '小小发明' : '造小网页'}
               </button>
             ))}
           </div>
@@ -736,6 +768,8 @@ export default function StudentWorkspacePage() {
 
               <VoiceDictationDisc
                 sampleText="嗯那个给爱喝功夫茶的爷爷设计一台大红星师泡茶机器人，在马莲春节深圳湾看烟花，温暖绘本风格"
+                templateCode={activeTemplate.code}
+                sessionId={session.id}
                 onTranscript={handleVoiceTranscript}
               />
 
@@ -972,7 +1006,129 @@ export default function StudentWorkspacePage() {
           </div>
         )}
 
-        {step === 3 && activeTemplate.mode !== 'mini_web_app' && (
+        {/* STEP 3（模块 B 专属）：三格奇幻微故事连环画工作台 */}
+        {step === 3 && activeTemplate.mode === 'comic_3panel' && (
+          <div className="space-y-4">
+            <div className="bg-white border border-[var(--border)] rounded-3xl p-5 space-y-5 shadow-[0_12px_40px_rgb(0,0,0,0.05)]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <span className="text-xs font-medium text-[#E06D3B]">主题 B · 三格奇幻微故事连环画</span>
+                  <h2 className="text-lg font-semibold tracking-tight mt-0.5">
+                    检查主角三格外观是否一致，可指定单格定向重绘
+                  </h2>
+                </div>
+                <div className="flex items-center gap-1.5 text-xs bg-[var(--bg)] border border-[var(--border)] rounded-xl p-0.5">
+                  {([0, 1, 2, 3] as const).map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setTargetPanelNo(n)}
+                      className={`px-2.5 py-1 rounded-lg font-medium transition ${
+                        targetPanelNo === n ? 'bg-[#18181B] text-white' : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {n === 0 ? '联动改三格' : `定向改第 ${n} 格`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 三格连环画舞台 */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {(latestComicVer?.comicPanels ?? [1, 2, 3].map((n) => ({
+                  panelNo: n as 1 | 2 | 3,
+                  stageLabel: n === 1 ? '第 1 格 · 主角登场' : n === 2 ? '第 2 格 · 突发冲突' : '第 3 格 · 反转结局',
+                  caption: comicDrafts[n - 1]!,
+                  imageUrl: n === 1 ? '/demo/sketch.jpg' : '/demo/v1.jpg',
+                  consistencyNote: '待生成连环画分镜',
+                }))).map((panel, idx) => (
+                  <div
+                    key={panel.panelNo}
+                    className={`rounded-2xl border p-3 bg-[var(--bg)] space-y-2.5 transition ${
+                      targetPanelNo === panel.panelNo ? 'border-[#E06D3B] ring-1 ring-[#E06D3B]/35' : 'border-[var(--border)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[var(--ink)]">{panel.stageLabel}</span>
+                      <span className="font-mono text-[11px] text-[#E06D3B]">0{panel.panelNo}</span>
+                    </div>
+                    <div className="relative aspect-[16/10] rounded-xl overflow-hidden bg-black/5">
+                      <img
+                        src={resolveMediaUrl(panel.imageUrl)}
+                        alt={panel.stageLabel}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <textarea
+                      value={comicDrafts[idx] ?? panel.caption}
+                      onChange={(e) => {
+                        const next: [string, string, string] = [...comicDrafts] as [string, string, string];
+                        next[idx] = e.target.value;
+                        setComicDrafts(next);
+                      }}
+                      rows={2}
+                      className="w-full rounded-xl p-2.5 text-xs bg-white border border-[var(--border)] focus:outline-none focus:border-[#E06D3B] resize-none leading-relaxed"
+                    />
+                    <div className="text-[11px] text-[var(--muted)] flex items-center gap-1">
+                      <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+                      <span className="truncate">{panel.consistencyNote}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {coachBubble && (
+              <div className="max-w-4xl mx-auto px-5 py-4 rounded-2xl bg-white border border-[#E06D3B]/35 shadow-sm text-xs text-[#E06D3B] leading-relaxed">
+                {coachBubble.text}
+              </div>
+            )}
+
+            {/* 三格漫画底部指挥 Dock */}
+            <div className="max-w-4xl mx-auto bg-white border border-[var(--border)] rounded-3xl p-2.5 shadow-[0_10px_35px_rgb(0,0,0,0.06)] space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 pt-1 text-xs">
+                <span className="text-[var(--muted)]">
+                  质检官重点核对：三格里主角的服装、毛色和道具是否画串了？
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleSubmitCritique(activeTemplate.sampleCritique)}
+                  className="text-[#E06D3B] font-medium hover:opacity-80"
+                >
+                  一键示范：修正第 3 格角色一致性
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={critiqueInput}
+                  onChange={(e) => setCritiqueInput(e.target.value)}
+                  placeholder="输入具体改稿意见，例如：保留小橘猫圆眼睛和红围巾，把第 3 格萤火虫光芒改暖..."
+                  className="flex-1 h-11 px-4 rounded-2xl bg-[var(--bg)] border border-[var(--border)] text-sm focus:outline-none focus:border-[#E06D3B]"
+                />
+                <button
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() => handleSubmitCritique()}
+                  className="h-11 px-4 rounded-2xl bg-[#18181B] text-white text-xs font-medium whitespace-nowrap flex items-center gap-1.5"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{isGenerating ? '重绘中...' : '按此重绘三格'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeStep(4)}
+                  className="h-11 px-5 rounded-2xl bg-[#E06D3B] hover:bg-[#cf5e2e] text-white text-xs font-medium whitespace-nowrap flex items-center gap-1.5"
+                >
+                  <span>定稿去发布</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {step === 3 && activeTemplate.mode !== 'mini_web_app' && activeTemplate.mode !== 'comic_3panel' && (
           <div className="space-y-4">
             <div className="bg-white border border-[var(--border)] rounded-3xl p-4 sm:p-5 shadow-[0_12px_40px_rgb(0,0,0,0.05)]">
               {/* 画布顶部工具条 */}

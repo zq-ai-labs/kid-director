@@ -11,6 +11,7 @@
     "dev": "pnpm --parallel --filter @kid-director/server --filter @kid-director/web dev",
     "dev:server": "pnpm --filter @kid-director/server dev",
     "dev:web": "pnpm --filter @kid-director/web dev",
+    "classroom": "node scripts/start-classroom.mjs",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @kid-director/server test",

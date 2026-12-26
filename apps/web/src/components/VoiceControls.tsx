@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Pause, Play, Square, Volume2 } from 'lucide-react';
-import { resolveMediaUrl } from '@/lib/api';
+import type { TemplateCode } from '@kid-director/shared';
+import { api, resolveMediaUrl } from '@/lib/api';
 
 interface SpeechRecognitionEventLike {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -31,34 +32,57 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 }
 
 /**
- * 语音朗读「读给我听」（核对门控必备）：复用浏览器中文语音合成
+ * 语音朗读「读给我听」（核对门控必备）：优先尝试后端 CosyVoice TTS，自动平滑降级浏览器中文朗读
  */
 export function SpeakButton({ text, label = '读给我听' }: { text: string; label?: string }) {
   const [speaking, setSpeaking] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     return () => {
+      audioRef.current?.pause();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
     };
   }, []);
 
-  const handleToggle = () => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const handleToggle = async () => {
     if (speaking) {
-      window.speechSynthesis.cancel();
+      audioRef.current?.pause();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
       setSpeaking(false);
       return;
     }
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'zh-CN';
-    utter.rate = 0.96;
-    utter.onend = () => setSpeaking(false);
-    utter.onerror = () => setSpeaking(false);
+
     setSpeaking(true);
-    window.speechSynthesis.speak(utter);
+    try {
+      const tts = await api.synthesizeTts(text);
+      if (!tts.fallbackToBrowserSpeech && tts.audioDataUrl) {
+        const audio = new Audio(tts.audioDataUrl);
+        audioRef.current = audio;
+        audio.onended = () => setSpeaking(false);
+        audio.onerror = () => setSpeaking(false);
+        await audio.play();
+        return;
+      }
+    } catch {
+      // 平滑回退浏览器原生语音朗读
+    }
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'zh-CN';
+      utter.rate = 0.96;
+      utter.onend = () => setSpeaking(false);
+      utter.onerror = () => setSpeaking(false);
+      window.speechSynthesis.speak(utter);
+    } else {
+      setSpeaking(false);
+    }
   };
 
   return (
@@ -74,18 +98,27 @@ export function SpeakButton({ text, label = '读给我听' }: { text: string; la
 }
 
 /**
- * Push-to-Talk 耳麦语音输入圆盘（优先调用 Web Speech API 真实识别，无权限或不支持时优雅提供儿童口语模拟）
+ * Push-to-Talk 耳麦语音输入圆盘（双轨兼容）：
+ * 1) Chromium 优先 Web Speech API 实时转写；
+ * 2) iPad Safari 无 SpeechRecognition 时自动走 MediaRecorder 录音 -> 后端 /api/speech/transcribe 转写；
+ * 3) 无麦克风权限时自动降级儿童口语演示，保证课堂零卡死。
  */
 export function VoiceDictationDisc({
   sampleText,
+  templateCode = 'S',
+  sessionId,
   onTranscript,
 }: {
   sampleText: string;
+  templateCode?: TemplateCode;
+  sessionId?: string;
   onTranscript: (rawTranscript: string, simulated: boolean) => void;
 }) {
   const [recording, setRecording] = useState(false);
-  const [liveHint, setLiveHint] = useState('点击开始说话（支持多次分段补充，识别后先核对再发送）');
+  const [liveHint, setLiveHint] = useState('点击开始说话（兼容 iPad 与电脑耳麦，识别后先核对再发送）');
   const recogRef = useRef<SpeechRecognitionLike | null>(null);
+  const mediaRecRef = useRef<MediaRecorder | null>(null);
+  const mediaChunksRef = useRef<Blob[]>([]);
   const collectedRef = useRef('');
 
   const stopRecording = () => {
@@ -93,7 +126,66 @@ export function VoiceDictationDisc({
       recogRef.current.stop();
       recogRef.current = null;
     }
+    if (mediaRecRef.current && mediaRecRef.current.state !== 'inactive') {
+      mediaRecRef.current.stop();
+      mediaRecRef.current = null;
+    }
     setRecording(false);
+  };
+
+  const startServerAudioFallback = async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setRecording(true);
+      setLiveHint('正在模拟耳麦拾音与同音纠偏...');
+      setTimeout(() => {
+        setRecording(false);
+        setLiveHint('已录入模拟口述，请核对右侧文字');
+        onTranscript(sampleText, true);
+      }, 950);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      mediaChunksRef.current = [];
+      mr.ondataavailable = (ev) => {
+        if (ev.data.size > 0) mediaChunksRef.current.push(ev.data);
+      };
+      mr.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(mediaChunksRef.current, { type: mr.mimeType || 'audio/webm' });
+        const reader = new FileReader();
+        reader.onloadend = async () => {
+          setLiveHint('正在上传后端识别并执行儿童同音轻纠偏...');
+          try {
+            const res = await api.transcribeAudio({
+              audioDataUrl: typeof reader.result === 'string' ? reader.result : undefined,
+              templateCode,
+              sessionId,
+            });
+            setLiveHint('后端语音识别完成，请和质检官一起核对右侧文字');
+            onTranscript(res.correctedText, res.provider === 'mock');
+          } catch {
+            setLiveHint('已回退示例语音，请核对后微调');
+            onTranscript(sampleText, true);
+          }
+        };
+        reader.readAsDataURL(blob);
+      };
+      mediaRecRef.current = mr;
+      mr.start();
+      setRecording(true);
+      setLiveHint('iPad 耳麦录音中... 说完再点一下发送到后端转写');
+    } catch {
+      setRecording(true);
+      setLiveHint('未检测到麦克风权限，正在用儿童口语示例演示纠偏...');
+      setTimeout(() => {
+        setRecording(false);
+        setLiveHint('已录入儿童口语示例，请核对右侧文字');
+        onTranscript(sampleText, true);
+      }, 900);
+    }
   };
 
   const handleClick = () => {
@@ -104,14 +196,7 @@ export function VoiceDictationDisc({
 
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
-      // 非 Chromium 浏览器平滑模拟儿童口语识别与同音纠偏
-      setRecording(true);
-      setLiveHint('正在模拟耳麦拾音与同音纠偏...');
-      setTimeout(() => {
-        setRecording(false);
-        setLiveHint('已录入模拟口述，请核对右侧文字');
-        onTranscript(sampleText, true);
-      }, 1100);
+      void startServerAudioFallback();
       return;
     }
 

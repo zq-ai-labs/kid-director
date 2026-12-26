@@ -9,6 +9,7 @@ import {
   getCourseTemplate,
   type AuditStatus,
   type ClassSession,
+  type ComicPanel,
   type Creation,
   type CreationVersion,
   type GrowthArchiveItem,
@@ -23,6 +24,7 @@ import {
   type ScreenMode,
   type SeatDetail,
   type SeatStatus,
+  type SessionExportReport,
   type SessionOverview,
   type SessionStatus,
   type StudentRole,
@@ -180,6 +182,7 @@ export class KidDirectorDatabase {
     this.ensureColumn('growth_profiles', 'daily_cost_cap_cents', 'INTEGER NOT NULL DEFAULT 500');
     this.ensureColumn('home_live_sessions', 'mode', "TEXT NOT NULL DEFAULT 'create'");
     this.ensureColumn('home_live_sessions', 'ended_at', 'TEXT');
+    this.ensureColumn('creation_versions', 'comic_panels_json', 'TEXT');
   }
 
   private ensureColumn(table: string, column: string, definition: string): void {
@@ -523,6 +526,9 @@ export class KidDirectorDatabase {
       critiqueReason: v.critique_reason ? String(v.critique_reason) : undefined,
       outputUrl: v.output_url ? String(v.output_url) : undefined,
       htmlCode: v.html_code ? String(v.html_code) : undefined,
+      comicPanels: v.comic_panels_json
+        ? (JSON.parse(String(v.comic_panels_json)) as ComicPanel[])
+        : undefined,
       auditStatus: String(v.audit_status) as AuditStatus,
       auditNote: v.audit_note ? String(v.audit_note) : undefined,
       provider: (String(v.provider || 'mock') as 'mock' | 'dashscope'),
@@ -931,6 +937,7 @@ export class KidDirectorDatabase {
       critiqueReason?: string;
       outputUrl?: string;
       htmlCode?: string;
+      comicPanels?: ComicPanel[];
       auditStatus: AuditStatus;
       auditNote?: string;
       provider: 'mock' | 'dashscope';
@@ -976,8 +983,8 @@ export class KidDirectorDatabase {
       .prepare(
         `INSERT INTO creation_versions (
           id, creation_id, version_no, raw_asr_text, confirmed_text, critique_reason,
-          output_url, html_code, audit_status, audit_note, provider, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          output_url, html_code, comic_panels_json, audit_status, audit_note, provider, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         versionId,
@@ -988,6 +995,7 @@ export class KidDirectorDatabase {
         input.critiqueReason ?? null,
         input.outputUrl ?? null,
         input.htmlCode ?? null,
+        input.comicPanels ? JSON.stringify(input.comicPanels) : null,
         input.auditStatus,
         input.auditNote ?? null,
         input.provider,
@@ -1503,6 +1511,63 @@ export class KidDirectorDatabase {
     }
 
     return this.getHomeGuardrailSettings(profileId);
+  }
+
+  /**
+   * 排练后一键安全还原 8429 演示课堂（不影响其他真实建课数据）
+   */
+  resetDemoSession(retentionDays = 7): SessionOverview {
+    this.db.prepare(`DELETE FROM creations WHERE seat_id IN (SELECT id FROM student_seats WHERE session_id = 'sess_demo')`).run();
+    this.db.prepare(`DELETE FROM class_sessions WHERE id = 'sess_demo'`).run();
+    this.ensureDemoSeed(retentionDays);
+    return this.getSessionOverview('sess_demo')!;
+  }
+
+  /**
+   * 导出整场脱敏教学复盘汇总报告（不含任何真实姓名、手机号与正脸）
+   */
+  buildSessionReport(idOrCode: string): SessionExportReport | null {
+    const overview = this.getSessionOverview(idOrCode);
+    if (!overview) return null;
+
+    const logs = this.db
+      .prepare(
+        `SELECT layer, action, detail, created_at
+         FROM audit_logs
+         WHERE session_id = ? OR session_id IS NULL
+         ORDER BY created_at DESC LIMIT 20`
+      )
+      .all(overview.session.id) as Row[];
+
+    return {
+      exportedAt: new Date().toISOString(),
+      privacyStatement:
+        '本报告严格遵守未成年人匿名保护原则：全程仅含系统匿名代号与创意过程，不含真实姓名、学校、联系方式或人脸影像。',
+      session: overview.session,
+      templateTitle: `${overview.template.tag} · ${overview.template.title}`,
+      metrics: overview.metrics,
+      auditSummary: {
+        totalLogs: logs.length,
+        recentEvents: logs.map((l) => ({
+          layer: String(l.layer),
+          action: String(l.action),
+          detail: String(l.detail),
+          createdAt: String(l.created_at),
+        })),
+      },
+      groups: overview.seats.map((d) => ({
+        groupNo: d.seat.groupNo,
+        anonCode: d.seat.anonCode,
+        members: `${d.seat.nickname} & ${d.seat.partnerNickname}`,
+        workTitle: d.seat.workTitle,
+        versionsCount: d.creation?.versions.length ?? 0,
+        revisionsCount: Math.max(0, (d.creation?.versions.length ?? 0) - 1),
+        stickersCount: d.reflection?.stickersCount ?? 0,
+        teacherBadge: d.reflection?.teacherBadge || HONOR_BADGES[0],
+        ideaText: d.reflection?.ideaText || '',
+        myChangeText: d.reflection?.myChangeText || '',
+      })),
+    };
   }
 
   logAudit(entry: {

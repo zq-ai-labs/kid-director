@@ -93,6 +93,14 @@ export interface StudentSeat {
   updatedAt: string;
 }
 
+export interface ComicPanel {
+  panelNo: 1 | 2 | 3;
+  stageLabel: string;
+  caption: string;
+  imageUrl: string;
+  consistencyNote: string;
+}
+
 export interface CreationVersion {
   id: string;
   creationId: string;
@@ -102,6 +110,7 @@ export interface CreationVersion {
   critiqueReason?: string;
   outputUrl?: string;
   htmlCode?: string;
+  comicPanels?: ComicPanel[];
   auditStatus: AuditStatus;
   auditNote?: string;
   provider: 'mock' | 'dashscope';
@@ -174,6 +183,42 @@ export interface AsrCorrectionResult {
   rawText: string;
   correctedText: string;
   corrections: Array<{ from: string; to: string }>;
+}
+
+export interface SpeechTranscribeResult extends AsrCorrectionResult {
+  provider: 'mock' | 'dashscope';
+  note?: string;
+}
+
+export interface SpeechTtsResult {
+  audioDataUrl?: string;
+  fallbackToBrowserSpeech: boolean;
+  provider: 'mock' | 'dashscope';
+  voice: string;
+}
+
+export interface SessionExportReport {
+  exportedAt: string;
+  privacyStatement: string;
+  session: ClassSession;
+  templateTitle: string;
+  metrics: TeacherMetrics;
+  auditSummary: {
+    totalLogs: number;
+    recentEvents: Array<{ layer: string; action: string; detail: string; createdAt: string }>;
+  };
+  groups: Array<{
+    groupNo: number;
+    anonCode: string;
+    members: string;
+    workTitle: string;
+    versionsCount: number;
+    revisionsCount: number;
+    stickersCount: number;
+    teacherBadge: string;
+    ideaText: string;
+    myChangeText: string;
+  }>;
 }
 
 export interface LiveEasterEggResponse {

@@ -32,6 +32,9 @@ describe('KidDirector Core Engine & Guardrails', () => {
       dashscopeBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
       dashscopeLlmModel: 'qwen-plus',
       dashscopeImageModel: 'wanx2.1-t2i-turbo',
+      dashscopeImageEditModel: 'wanx2.1-imageedit',
+      dashscopeAsrModel: 'paraformer-realtime-v2',
+      dashscopeTtsModel: 'cosyvoice-v2',
       dashscopeVisionModel: 'qwen-vl-plus',
       dashscopeRealtimeModel: 'qwen3-omni-flash-realtime',
       dashscopeRealtimeUrl: 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime',
@@ -347,5 +350,86 @@ describe('KidDirector Core Engine & Guardrails', () => {
     assert.equal(extendRes.status, 200);
     const extended = (await extendRes.json()) as { guardrails: { limitReached: boolean } };
     assert.equal(extended.guardrails.limitReached, false);
+  });
+
+  it('supports Module B 3-panel comic generation, iPad audio transcribe/TTS, session export report, and demo reset', async () => {
+    // 1. 模块 B 三格连环画初版 + 指定第 3 格定向修订
+    const createB = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'B' }),
+    });
+    const bSession = (await createB.json()) as {
+      session: { id: string };
+      overview: { seats: Array<{ seat: { id: string } }> };
+    };
+    const seatId = bSession.overview.seats[0]!.seat.id;
+
+    const comicV1 = await app.request(`/api/seats/${seatId}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        templateCode: 'B',
+        confirmedText: '怕黑的机器小橘猫停电后得到萤火虫帮助的三格故事',
+        panelDrafts: [
+          '第一格：怕黑的机器小橘猫戴着小红围巾提着灯笼',
+          '第二格：突然停电发光电池变暗',
+          '第三格：萤火虫飞来点亮整条路',
+        ],
+      }),
+    });
+    assert.equal(comicV1.status, 201);
+    const v1Json = (await comicV1.json()) as { version: { comicPanels?: Array<{ panelNo: number }> } };
+    assert.equal(v1Json.version.comicPanels?.length, 3);
+
+    const comicV2 = await app.request(`/api/seats/${seatId}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        templateCode: 'B',
+        forceRevision: true,
+        targetPanelNo: 3,
+        critiqueReason: '保留小橘猫圆眼睛和红围巾造型，把第三格的萤火虫光芒画得更温暖明亮',
+      }),
+    });
+    assert.equal(comicV2.status, 201);
+    const v2Json = (await comicV2.json()) as { version: { comicPanels?: Array<{ caption: string }> } };
+    assert.ok(v2Json.version.comicPanels?.[2]?.caption.includes('已按导演意见优化'));
+
+    // 2. iPad 后端录音转写 + TTS 朗读接口
+    const asrRes = await app.request('/api/speech/transcribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        templateCode: 'B',
+        hintText: '嗯那个机器小橘帽提着灯笼在深正弯散步',
+      }),
+    });
+    assert.equal(asrRes.status, 200);
+    const asrJson = (await asrRes.json()) as { correctedText: string };
+    assert.ok(asrJson.correctedText.includes('橘猫'));
+    assert.ok(asrJson.correctedText.includes('深圳湾'));
+
+    const ttsRes = await app.request('/api/speech/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: '请和质检官一起读一遍' }),
+    });
+    assert.equal(ttsRes.status, 200);
+
+    // 3. 整场脱敏教学复盘报告 & 演示课堂一键重置 & 局域网探测
+    const reportRes = await app.request('/api/sessions/8429/report');
+    assert.equal(reportRes.status, 200);
+    const reportJson = (await reportRes.json()) as { groups: unknown[]; privacyStatement: string };
+    assert.equal(reportJson.groups.length, 4);
+    assert.ok(reportJson.privacyStatement.includes('匿名'));
+
+    const netRes = await app.request('/api/network-info');
+    assert.equal(netRes.status, 200);
+
+    const resetRes = await app.request('/api/sessions/demo/reset', { method: 'POST' });
+    assert.equal(resetRes.status, 200);
+    const resetJson = (await resetRes.json()) as { overview: { seats: unknown[] } };
+    assert.equal(resetJson.overview.seats.length, 4);
   });
 });

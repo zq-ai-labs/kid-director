@@ -4,13 +4,18 @@ import {
   getCourseTemplate,
   validateSandboxHtml,
   type AsrCorrectionResult,
+  type ComicPanel,
   type LiveEasterEggResponse,
+  type SpeechTranscribeResult,
+  type SpeechTtsResult,
   type TemplateCode,
 } from '@kid-director/shared';
 import { buildDinoVocabSandboxHtml } from './sandbox-templates.js';
 import type {
   ArtworkGenerateInput,
   ArtworkGenerateResult,
+  ComicGenerateInput,
+  ComicGenerateResult,
   ModelAdapter,
   SketchLiveInput,
   WebappGenerateInput,
@@ -22,13 +27,16 @@ export interface DashScopeConfig {
   baseUrl: string;
   llmModel: string;
   imageModel: string;
+  imageEditModel?: string;
+  asrModel?: string;
+  ttsModel?: string;
   visionModel: string;
   realtimeModel: string;
 }
 
 /**
  * 阿里云百炼（DashScope）单 Key 一站式适配器
- * 封装 Qwen 口语轻纠偏 + 万相文生图异步轮询 + 模块 E 纯静态沙箱网页生成 + 多模态单路草图识图
+ * 封装 Qwen 口语纠偏 + 万相文生图/连续改图异步轮询 + 三格连环画生成 + 沙箱网页 + 多模态识图 + 语音兜底
  */
 export class DashScopeModelAdapter implements ModelAdapter {
   readonly providerName = 'dashscope' as const;
@@ -83,12 +91,189 @@ export class DashScopeModelAdapter implements ModelAdapter {
     };
   }
 
+  async transcribeChildAudio(input: {
+    audioDataUrl?: string;
+    hintText?: string;
+    templateCode: TemplateCode;
+  }): Promise<SpeechTranscribeResult> {
+    // 若客户端同时提供了浏览器初步识别文本，直接走 Qwen 轻纠偏；
+    // 若仅上传了音频 DataURL（如 iPad Safari），通过 Qwen-Omni 多模态音频理解转写再做同音轻纠偏
+    let rawTranscript = input.hintText?.trim() || '';
+
+    if (!rawTranscript && input.audioDataUrl?.startsWith('data:audio/')) {
+      const m = input.audioDataUrl.match(/^data:audio\/([a-z0-9]+);base64,(.+)$/i);
+      if (m) {
+        try {
+          const resp = await fetch(`${this.cfg.baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${this.cfg.apiKey}`,
+            },
+            body: JSON.stringify({
+              model: 'qwen-omni-turbo',
+              messages: [
+                {
+                  role: 'user',
+                  content: [
+                    {
+                      type: 'input_audio',
+                      input_audio: { data: m[2], format: m[1] === 'webm' ? 'wav' : m[1] },
+                    },
+                    { type: 'text', text: '请逐字转写这段小朋友的中文语音，只输出转写文本，不要任何解释。' },
+                  ],
+                },
+              ],
+            }),
+          });
+          if (resp.ok) {
+            const data = (await resp.json()) as {
+              choices?: Array<{ message?: { content?: string } }>;
+            };
+            rawTranscript = data.choices?.[0]?.message?.content?.trim() || '';
+          }
+        } catch {
+          // 音频转写异常时由下方兜底提示处理
+        }
+      }
+    }
+
+    if (!rawTranscript) {
+      throw new Error('暂未识别到清晰语音，请靠近耳麦再说一遍或点击「请助教帮打字」');
+    }
+
+    const corrected = await this.correctChildSpeech(rawTranscript, input.templateCode);
+    return {
+      ...corrected,
+      provider: 'dashscope',
+    };
+  }
+
+  async synthesizeChildSpeech(text: string): Promise<SpeechTtsResult> {
+    try {
+      const resp = await fetch(
+        'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${this.cfg.apiKey}`,
+          },
+          body: JSON.stringify({
+            model: this.cfg.ttsModel ?? 'qwen-tts',
+            input: {
+              text: text.slice(0, 260),
+              voice: 'Cherry',
+            },
+          }),
+        }
+      );
+
+      if (resp.ok) {
+        const data = (await resp.json()) as { output?: { audio?: { url?: string; data?: string } } };
+        if (data.output?.audio?.data) {
+          return {
+            audioDataUrl: `data:audio/wav;base64,${data.output.audio.data}`,
+            fallbackToBrowserSpeech: false,
+            provider: 'dashscope',
+            voice: 'Cherry',
+          };
+        }
+        if (data.output?.audio?.url) {
+          return {
+            audioDataUrl: data.output.audio.url,
+            fallbackToBrowserSpeech: false,
+            provider: 'dashscope',
+            voice: 'Cherry',
+          };
+        }
+      }
+    } catch {
+      // 朗读服务抖动时自动平滑回退到浏览器原生中文 TTS，保障核对流程不断
+    }
+
+    return {
+      fallbackToBrowserSpeech: true,
+      provider: 'dashscope',
+      voice: 'browser-zh-CN',
+    };
+  }
+
+  private async pollWanxTask(taskId: string): Promise<string> {
+    const deadline = Date.now() + 55_000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const pollResp = await fetch(`https://dashscope.aliyuncs.com/api/v1/tasks/${taskId}`, {
+        headers: { Authorization: `Bearer ${this.cfg.apiKey}` },
+      });
+      if (!pollResp.ok) continue;
+
+      const pollData = (await pollResp.json()) as {
+        output?: {
+          task_status?: string;
+          results?: Array<{ url?: string }>;
+          message?: string;
+        };
+      };
+      const status = pollData.output?.task_status;
+      if (status === 'SUCCEEDED') {
+        const url = pollData.output?.results?.[0]?.url;
+        if (!url) throw new Error('万相生图成功但未返回图像 URL');
+        return url;
+      }
+      if (status === 'FAILED' || status === 'CANCELED') {
+        throw new Error(`万相生图任务失败: ${pollData.output?.message ?? status}`);
+      }
+    }
+    throw new Error('万相生图任务轮询超时，请稍后重试');
+  }
+
   async generateOrReviseArtwork(input: ArtworkGenerateInput): Promise<ArtworkGenerateResult> {
     const safePromptUsed = buildSafeGenerationPrompt({
       confirmedText: input.prompt,
       templateCode: input.templateCode,
       critiqueReason: input.critiqueReason,
     });
+
+    // 当处于连续改图且上一版已有公网可达图片 URL 时，优先调用万相图像编辑保持主角一致
+    if (input.isRevision && input.previousImageUrl?.startsWith('http')) {
+      try {
+        const editResp = await fetch(
+          'https://dashscope.aliyuncs.com/api/v1/services/aigc/image2image/image-synthesis',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${this.cfg.apiKey}`,
+              'X-DashScope-Async': 'enable',
+            },
+            body: JSON.stringify({
+              model: this.cfg.imageEditModel ?? 'wanx2.1-imageedit',
+              input: {
+                function: 'description_edit',
+                prompt: safePromptUsed,
+                base_image_url: input.previousImageUrl,
+              },
+              parameters: { n: 1 },
+            }),
+          }
+        );
+        if (editResp.ok) {
+          const editData = (await editResp.json()) as { output?: { task_id?: string } };
+          if (editData.output?.task_id) {
+            const url = await this.pollWanxTask(editData.output.task_id);
+            return {
+              imageUrl: url,
+              safePromptUsed,
+              provider: 'dashscope',
+              estimatedCostCents: 24,
+            };
+          }
+        }
+      } catch {
+        // 图生图不可用时平滑回退到带主体一致性约束的文生图
+      }
+    }
 
     const submitResp = await fetch(
       'https://dashscope.aliyuncs.com/api/v1/services/aigc/text2image/image-synthesis',
@@ -124,38 +309,63 @@ export class DashScopeModelAdapter implements ModelAdapter {
       throw new Error('万相接口未返回有效的 task_id');
     }
 
-    const deadline = Date.now() + 55_000;
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 2000));
-      const pollResp = await fetch(`https://dashscope.aliyuncs.com/api/v1/tasks/${taskId}`, {
-        headers: { Authorization: `Bearer ${this.cfg.apiKey}` },
-      });
-      if (!pollResp.ok) continue;
+    const url = await this.pollWanxTask(taskId);
+    return {
+      imageUrl: url,
+      safePromptUsed,
+      provider: 'dashscope',
+      estimatedCostCents: 20,
+    };
+  }
 
-      const pollData = (await pollResp.json()) as {
-        output?: {
-          task_status?: string;
-          results?: Array<{ url?: string }>;
-          message?: string;
-        };
-      };
-      const status = pollData.output?.task_status;
-      if (status === 'SUCCEEDED') {
-        const url = pollData.output?.results?.[0]?.url;
-        if (!url) throw new Error('万相生图成功但未返回图像 URL');
-        return {
-          imageUrl: url,
-          safePromptUsed,
-          provider: 'dashscope',
-          estimatedCostCents: 20,
-        };
+  async generateOrReviseComic3Panel(input: ComicGenerateInput): Promise<ComicGenerateResult> {
+    const drafts: [string, string, string] = input.panelDrafts ?? [
+      `${input.prompt}，第1格主角登场`,
+      `${input.prompt}，第2格遇到突发小麻烦`,
+      `${input.prompt}，第3格温暖巧妙的反转结局`,
+    ];
+    const stageLabels: [string, string, string] = [
+      '第 1 格 · 主角登场',
+      '第 2 格 · 突发冲突',
+      '第 3 格 · 反转结局',
+    ];
+
+    const panels: ComicPanel[] = [];
+    let totalCost = 0;
+
+    for (let i = 0; i < 3; i += 1) {
+      const panelNo = (i + 1) as 1 | 2 | 3;
+      const existing = input.previousPanels?.find((p) => p.panelNo === panelNo);
+      const shouldGenerate = !input.isRevision || !input.targetPanelNo || input.targetPanelNo === panelNo;
+
+      if (!shouldGenerate && existing) {
+        panels.push(existing);
+        continue;
       }
-      if (status === 'FAILED' || status === 'CANCELED') {
-        throw new Error(`万相生图任务失败: ${pollData.output?.message ?? status}`);
-      }
+
+      const res = await this.generateOrReviseArtwork({
+        prompt: `三格儿童绘本连环画（保持主角外形、服装和画风严格一致）。总故事：${input.prompt}。当前${stageLabels[i]}内容：${drafts[i]}`,
+        templateCode: 'B',
+        previousImageUrl: existing?.imageUrl,
+        critiqueReason: input.critiqueReason,
+        isRevision: input.isRevision,
+      });
+      totalCost += res.estimatedCostCents;
+      panels.push({
+        panelNo,
+        stageLabel: stageLabels[i]!,
+        caption: drafts[i]!,
+        imageUrl: res.imageUrl,
+        consistencyNote: '三格角色一致性安全约束已注入',
+      });
     }
 
-    throw new Error('万相生图任务轮询超时，请稍后重试');
+    return {
+      panels,
+      coverUrl: panels[2]?.imageUrl || panels[0]?.imageUrl || '/demo/v2.jpg',
+      provider: 'dashscope',
+      estimatedCostCents: totalCost || 40,
+    };
   }
 
   async generateSandboxWebapp(input: WebappGenerateInput): Promise<WebappGenerateResult> {
@@ -196,7 +406,6 @@ export class DashScopeModelAdapter implements ModelAdapter {
 
     const check = validateSandboxHtml(html);
     if (!html.toLowerCase().includes('<html') || !check.safe) {
-      // 安全校验未通过时自动降级到经审计的安全沙箱模板，杜绝不安全代码渲染
       return {
         htmlCode: buildDinoVocabSandboxHtml({
           hasNewbieGuide: input.isRevision,

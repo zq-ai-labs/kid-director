@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import {
@@ -102,6 +103,47 @@ export function createApp(deps: AppDeps): Hono {
       badges: HONOR_BADGES,
     })
   );
+
+  // 局域网教室 IP 自动探测：供前端二维码自动生成同 Wi-Fi 平板可扫码地址
+  app.get('/api/network-info', (c) => {
+    const nets = os.networkInterfaces();
+    const lanIps: string[] = [];
+    for (const entries of Object.values(nets)) {
+      if (!entries) continue;
+      for (const info of entries) {
+        if (info.family === 'IPv4' && !info.internal) {
+          lanIps.push(info.address);
+        }
+      }
+    }
+    const primaryLanIp =
+      lanIps.find((ip) => ip.startsWith('192.168.') || ip.startsWith('10.') || ip.startsWith('172.')) ??
+      lanIps[0] ??
+      'localhost';
+    return c.json({
+      primaryLanIp,
+      lanIps,
+      serverPort: config.port,
+      suggestedWebOrigin: `http://${primaryLanIp}:3000`,
+    });
+  });
+
+  // 教师排练后一键还原 8429 演示课堂
+  app.post('/api/sessions/demo/reset', (c) => {
+    const overview = db.resetDemoSession(config.retentionDays);
+    wsHub.broadcast(overview.session.id, { type: 'session:updated', session: overview.session });
+    for (const d of overview.seats) {
+      wsHub.broadcast(overview.session.id, { type: 'seat:updated', sessionId: overview.session.id, seatDetail: d });
+    }
+    return c.json({ ok: true, overview });
+  });
+
+  // 导出整场脱敏教学复盘报告
+  app.get('/api/sessions/:idOrCode/report', (c) => {
+    const report = db.buildSessionReport(c.req.param('idOrCode'));
+    if (!report) return c.json({ error: '课堂不存在' }, 404);
+    return c.json(report);
+  });
 
   // ===========================================================================
   // 1. 课堂会话管理（Class Sessions）
@@ -374,6 +416,41 @@ export function createApp(deps: AppDeps): Hono {
     return c.json(result);
   });
 
+  // iPad Safari 兼容后端音频转写 + 儿童同音轻纠偏（Paraformer/Qwen-Omni/Mock）
+  app.post('/api/speech/transcribe', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      audioDataUrl?: string;
+      hintText?: string;
+      templateCode?: TemplateCode;
+      sessionId?: string;
+    };
+    try {
+      const result = await adapter.transcribeChildAudio({
+        audioDataUrl: body.audioDataUrl,
+        hintText: body.hintText,
+        templateCode: body.templateCode ?? 'S',
+      });
+      if (body.sessionId && result.corrections.length > 0) {
+        db.incrementSessionCounters(body.sessionId, { asrCorrectionCount: result.corrections.length });
+      }
+      return c.json(result);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : '语音识别失败，请重试或请助教帮打字' },
+        400
+      );
+    }
+  });
+
+  // 后端童声朗读接口（CosyVoice / 自动平滑回退浏览器 Web Speech）
+  app.post('/api/speech/tts', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { text?: string };
+    const text = body.text?.trim();
+    if (!text) return c.json({ error: '朗读文本不能为空' }, 400);
+    const result = await adapter.synthesizeChildSpeech(text);
+    return c.json(result);
+  });
+
   app.post('/api/critique/check', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
       critiqueText?: string;
@@ -435,6 +512,8 @@ export function createApp(deps: AppDeps): Hono {
       critiqueReason?: string;
       templateCode?: TemplateCode;
       forceRevision?: boolean;
+      panelDrafts?: [string, string, string];
+      targetPanelNo?: 1 | 2 | 3;
     };
 
     const templateCode = (body.templateCode ?? session.templateCode).toUpperCase() as TemplateCode;
@@ -542,7 +621,47 @@ export function createApp(deps: AppDeps): Hono {
         return c.json({ seatDetail: updatedDetail, version, summaryNote: result.summaryNote }, 201);
       }
 
-      // 图片 / 三格漫画生成与定向修改
+      // 模块 B：三格奇幻微故事连环画（3 格连续叙事 + 角色一致性约束 + 单格定向修改）
+      if (tpl.mode === 'comic_3panel') {
+        const prevPanels = existingVersions[existingVersions.length - 1]?.comicPanels;
+        const comicRes = await adapter.generateOrReviseComic3Panel({
+          prompt: confirmedText,
+          panelDrafts: body.panelDrafts,
+          critiqueReason: body.critiqueReason,
+          targetPanelNo: body.targetPanelNo,
+          isRevision,
+          previousPanels: prevPanels,
+        });
+
+        const { detail: updatedDetail, version } = db.addCreationVersion(seatId, {
+          rawAsrText: body.rawAsrText,
+          confirmedText,
+          critiqueReason: body.critiqueReason,
+          outputUrl: comicRes.coverUrl,
+          comicPanels: comicRes.panels,
+          auditStatus: strictPending ? 'pending' : 'approved',
+          auditNote: strictPending ? '严审模式：三格微故事等待教师审核放行' : undefined,
+          provider: comicRes.provider,
+          templateCode,
+        });
+
+        db.incrementSessionCounters(session.id, { apiCostCents: comicRes.estimatedCostCents });
+        wsHub.broadcast(session.id, { type: 'seat:updated', sessionId: session.id, seatDetail: updatedDetail });
+        wsHub.broadcast(session.id, { type: 'session:updated', session: db.findSession(session.id)! });
+        if (strictPending) {
+          wsHub.broadcast(session.id, {
+            type: 'audit:pending',
+            sessionId: session.id,
+            seatId,
+            groupNo: updatedDetail.seat.groupNo,
+            versionNo: version.versionNo,
+            note: '严审模式：三格连环画待教师审核放行',
+          });
+        }
+        return c.json({ seatDetail: updatedDetail, version, panels: comicRes.panels }, 201);
+      }
+
+      // 单图模式（S / A / C / D）生成与连续改图
       const prevUrl = existingVersions[existingVersions.length - 1]?.outputUrl;
       const result = await adapter.generateOrReviseArtwork({
         prompt: confirmedText,

@@ -28,6 +28,9 @@ const adapter: ModelAdapter =
         baseUrl: config.dashscopeBaseUrl,
         llmModel: config.dashscopeLlmModel,
         imageModel: config.dashscopeImageModel,
+        imageEditModel: config.dashscopeImageEditModel,
+        asrModel: config.dashscopeAsrModel,
+        ttsModel: config.dashscopeTtsModel,
         visionModel: config.dashscopeVisionModel,
         realtimeModel: config.dashscopeRealtimeModel,
       })

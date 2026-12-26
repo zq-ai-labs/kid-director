@@ -13,8 +13,11 @@ import type {
   SafeReviewMode,
   ScreenMode,
   SeatDetail,
+  SessionExportReport,
   SessionOverview,
   SessionStatus,
+  SpeechTranscribeResult,
+  SpeechTtsResult,
   TemplateCode,
 } from '@kid-director/shared';
 
@@ -181,6 +184,39 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  transcribeAudio: (payload: {
+    audioDataUrl?: string;
+    hintText?: string;
+    templateCode: TemplateCode;
+    sessionId?: string;
+  }) =>
+    request<SpeechTranscribeResult>('/api/speech/transcribe', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  synthesizeTts: (text: string) =>
+    request<SpeechTtsResult>('/api/speech/tts', {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }),
+
+  getNetworkInfo: () =>
+    request<{
+      primaryLanIp: string;
+      lanIps: string[];
+      serverPort: number;
+      suggestedWebOrigin: string;
+    }>('/api/network-info'),
+
+  resetDemoSession: () =>
+    request<{ ok: boolean; overview: SessionOverview }>('/api/sessions/demo/reset', {
+      method: 'POST',
+    }),
+
+  getSessionReport: (idOrCode: string) =>
+    request<SessionExportReport>(`/api/sessions/${encodeURIComponent(idOrCode)}/report`),
+
   generateArtworkOrWebapp: (
     seatId: string,
     payload: {
@@ -189,6 +225,8 @@ export const api = {
       critiqueReason?: string;
       templateCode?: TemplateCode;
       forceRevision?: boolean;
+      panelDrafts?: [string, string, string];
+      targetPanelNo?: 1 | 2 | 3;
     }
   ) =>
     request<{ seatDetail: SeatDetail; version: CreationVersion; summaryNote?: string }>(

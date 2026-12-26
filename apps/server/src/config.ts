@@ -29,6 +29,9 @@ export interface ServerConfig {
   dashscopeBaseUrl: string;
   dashscopeLlmModel: string;
   dashscopeImageModel: string;
+  dashscopeImageEditModel: string;
+  dashscopeAsrModel: string;
+  dashscopeTtsModel: string;
   dashscopeVisionModel: string;
   dashscopeRealtimeModel: string;
   dashscopeRealtimeUrl: string;
@@ -60,6 +63,9 @@ export function loadConfig(): ServerConfig {
     dashscopeBaseUrl: process.env.DASHSCOPE_BASE_URL ?? 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     dashscopeLlmModel: process.env.DASHSCOPE_LLM_MODEL ?? 'qwen-plus',
     dashscopeImageModel: process.env.DASHSCOPE_IMAGE_MODEL ?? 'wanx2.1-t2i-turbo',
+    dashscopeImageEditModel: process.env.DASHSCOPE_IMAGE_EDIT_MODEL ?? 'wanx2.1-imageedit',
+    dashscopeAsrModel: process.env.DASHSCOPE_ASR_MODEL ?? 'paraformer-realtime-v2',
+    dashscopeTtsModel: process.env.DASHSCOPE_TTS_MODEL ?? 'cosyvoice-v2',
     dashscopeVisionModel: process.env.DASHSCOPE_VISION_MODEL ?? 'qwen-vl-plus',
     dashscopeRealtimeModel: process.env.DASHSCOPE_REALTIME_MODEL ?? 'qwen3-omni-flash-realtime',
     dashscopeRealtimeUrl:

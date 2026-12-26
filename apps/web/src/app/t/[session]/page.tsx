@@ -6,13 +6,17 @@ import { useParams, useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  Download,
   Lock,
   Monitor,
   Plus,
+  QrCode,
+  RotateCcw,
   Send,
   ShieldCheck,
   Smartphone,
   Unlock,
+  X,
 } from 'lucide-react';
 import {
   COURSE_TEMPLATES,
@@ -24,6 +28,7 @@ import {
 import { api, resolveMediaUrl } from '@/lib/api';
 import { useClassroomWs } from '@/lib/useClassroomWs';
 import { AppHeader } from '@/components/AppHeader';
+import { QrCodeCard } from '@/components/QrCodeCard';
 import { ToastBanner, useToast } from '@/components/Toast';
 
 export default function TeacherConsolePage() {
@@ -37,6 +42,8 @@ export default function TeacherConsolePage() {
   const [error, setError] = useState<string | null>(null);
   const [helperDrafts, setHelperDrafts] = useState<Record<string, string>>({});
   const [busySeatId, setBusySeatId] = useState<string | null>(null);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [resettingDemo, setResettingDemo] = useState(false);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -219,6 +226,58 @@ export default function TeacherConsolePage() {
     }
   };
 
+  const handleExportReport = async () => {
+    try {
+      const report = await api.getSessionReport(session.id);
+      const mdLines = [
+        `# KidDirector 课堂脱敏教学复盘报告`,
+        ``,
+        `- **课堂名称**：${report.session.title}`,
+        `- **教室码**：${report.session.joinCode}`,
+        `- **主题模块**：${report.templateTitle}`,
+        `- **导出时间**：${new Date(report.exportedAt).toLocaleString('zh-CN')}`,
+        `- **隐私声明**：${report.privacyStatement}`,
+        ``,
+        `## 核心教学验收指标`,
+        `- 独立完成有效修改 ≥1 次：${report.metrics.revisedSeatsCount} / ${report.metrics.totalSeats} (${report.metrics.revisedRatePercent}%)`,
+        `- 儿童口语同音纠偏次数：${report.metrics.asrCorrectionCount} 次`,
+        `- 内容安全护栏拦截次数：${report.metrics.safetyBlockCount} 次`,
+        `- 本场估算 API 费用：¥${(report.metrics.apiCostCents / 100).toFixed(2)}`,
+        ``,
+        `## 各匿名小组创作与把关摘要`,
+        ...report.groups.map(
+          (g) =>
+            `### ${String(g.groupNo).padStart(2, '0')} 组 · ${g.members}（档案 ${g.anonCode}）\n- 作品：《${g.workTitle}》\n- 迭代版本：${g.versionsCount} 版（定向修改 ${g.revisionsCount} 次） · 同伴金点子 ${g.stickersCount} 枚 · 徽章：${g.teacherBadge}\n- 原始创意：${g.ideaText || '（未填写）'}\n- 抓错与修改：${g.myChangeText || '（未填写）'}\n`
+        ),
+      ];
+      const blob = new Blob([mdLines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `KidDirector-${report.session.joinCode}-复盘报告.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`已导出脱敏教学复盘报告（KidDirector-${report.session.joinCode}-复盘报告.md）`);
+    } catch {
+      showToast('导出复盘报告失败');
+    }
+  };
+
+  const handleResetDemo = async () => {
+    if (resettingDemo) return;
+    setResettingDemo(true);
+    try {
+      const res = await api.resetDemoSession();
+      setOverview(res.overview);
+      setHelperDrafts({});
+      showToast('已一键还原 8429 演示课堂到标准 4 组初始排练状态！');
+    } catch {
+      showToast('重置演示场失败');
+    } finally {
+      setResettingDemo(false);
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col">
       <AppHeader
@@ -258,6 +317,36 @@ export default function TeacherConsolePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              className="px-3.5 py-2 rounded-xl bg-white border border-[var(--border)] text-xs font-medium flex items-center gap-1.5 hover:border-[#E06D3B] transition"
+            >
+              <QrCode className="w-3.5 h-3.5 text-[#E06D3B]" />
+              <span>扫码入座 / 家长码</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportReport}
+              className="px-3.5 py-2 rounded-xl bg-white border border-[var(--border)] text-xs font-medium flex items-center gap-1.5 hover:border-zinc-400 transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>导出复盘报告</span>
+            </button>
+
+            {session.id === 'sess_demo' && (
+              <button
+                type="button"
+                disabled={resettingDemo}
+                onClick={handleResetDemo}
+                className="px-3.5 py-2 rounded-xl bg-white border border-[var(--border)] text-xs font-medium flex items-center gap-1.5 hover:border-zinc-400 disabled:opacity-50 transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{resettingDemo ? '还原中...' : '重置演示场'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleToggleSafeMode}
@@ -516,6 +605,52 @@ export default function TeacherConsolePage() {
       </main>
 
       <ToastBanner message={message} />
+
+      {/* 局域网扫码入座 & 家长画册二维码弹窗 */}
+      {showQrModal && (
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-white border border-[var(--border)] rounded-3xl p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold text-[#E06D3B]">线下教室同 Wi-Fi 一键扫码直连</div>
+                <h3 className="text-lg font-semibold mt-0.5">
+                  教室码 {session.joinCode} · 学生入座码与家长画册码
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowQrModal(false)}
+                className="w-8 h-8 rounded-full bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <QrCodeCard
+                path={`/s/${session.joinCode}`}
+                title="学生平板扫码入座"
+                subtitle={`iPad 相机扫一扫直达 ${session.joinCode} 号教室`}
+              />
+              <QrCodeCard
+                path={`/p/${seats[1]?.seat.anonCode || seats[0]?.seat.anonCode || 'SZ-028'}`}
+                title="家长微信扫码看成长档案"
+                subtitle="零注册零正脸 · 课后即扫即领艺术画册"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowQrModal(false)}
+                className="px-4 py-2 rounded-xl bg-[#18181B] text-white text-xs font-medium"
+              >
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

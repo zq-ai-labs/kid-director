@@ -2,13 +2,18 @@ import {
   buildSafeGenerationPrompt,
   getCourseTemplate,
   type AsrCorrectionResult,
+  type ComicPanel,
   type LiveEasterEggResponse,
+  type SpeechTranscribeResult,
+  type SpeechTtsResult,
   type TemplateCode,
 } from '@kid-director/shared';
 import { buildDinoVocabSandboxHtml } from './sandbox-templates.js';
 import type {
   ArtworkGenerateInput,
   ArtworkGenerateResult,
+  ComicGenerateInput,
+  ComicGenerateResult,
   ModelAdapter,
   SketchLiveInput,
   WebappGenerateInput,
@@ -21,9 +26,10 @@ const MOCK_FIXES: Array<[string, string]> = [
   ['白鹿', '白鹭'],
   ['深正弯', '深圳湾'],
   ['恐容', '恐龙'],
+  ['橘帽', '橘猫'],
 ];
 
-/** 零费用离线演示适配器：无 API Key 即可跑通完整课堂、沙箱、严审与大屏彩蛋闭环 */
+/** 零费用离线演示适配器：无 API Key 即可跑通完整课堂、三格漫画、沙箱、语音与大屏彩蛋闭环 */
 export class MockModelAdapter implements ModelAdapter {
   readonly providerName = 'mock' as const;
   readonly realtimeModel = 'qwen3-omni-flash-realtime (mock)';
@@ -43,6 +49,32 @@ export class MockModelAdapter implements ModelAdapter {
     return { rawText, correctedText: correctedText || rawText.trim(), corrections };
   }
 
+  async transcribeChildAudio(input: {
+    audioDataUrl?: string;
+    hintText?: string;
+    templateCode: TemplateCode;
+  }): Promise<SpeechTranscribeResult> {
+    const raw =
+      input.hintText?.trim() ||
+      (input.templateCode === 'B'
+        ? '嗯那个第一格怕黑的机器小橘帽提着灯笼，第二格停电丢失发光电池，第三格萤火虫帮忙修好电路'
+        : '嗯那个给爱喝功夫茶的爷爷设计一台大红星师泡茶机器人，在马莲春节深正弯看烟花');
+    const corrected = await this.correctChildSpeech(raw, input.templateCode);
+    return {
+      ...corrected,
+      provider: 'mock',
+      note: '离线 Mock 语音转写已完成并自动执行儿童同音轻纠偏（配置百炼 Key 后将直连 Paraformer ASR）',
+    };
+  }
+
+  async synthesizeChildSpeech(_text: string): Promise<SpeechTtsResult> {
+    return {
+      fallbackToBrowserSpeech: true,
+      provider: 'mock',
+      voice: 'browser-zh-CN',
+    };
+  }
+
   async generateOrReviseArtwork(input: ArtworkGenerateInput): Promise<ArtworkGenerateResult> {
     const tpl = getCourseTemplate(input.templateCode);
     const safePromptUsed = buildSafeGenerationPrompt({
@@ -51,7 +83,6 @@ export class MockModelAdapter implements ModelAdapter {
       critiqueReason: input.critiqueReason,
     });
 
-    // 初稿返回带破绽的演示初稿，迭代修改后返回对应主题的高清修改终版
     let imageUrl = tpl?.demoDraftUrl ?? '/demo/v1.jpg';
     if (input.isRevision) {
       imageUrl = tpl?.demoFinalUrl ?? '/demo/v2.jpg';
@@ -62,6 +93,55 @@ export class MockModelAdapter implements ModelAdapter {
       safePromptUsed,
       provider: 'mock',
       estimatedCostCents: input.isRevision ? 18 : 15,
+    };
+  }
+
+  async generateOrReviseComic3Panel(input: ComicGenerateInput): Promise<ComicGenerateResult> {
+    const drafts: [string, string, string] = input.panelDrafts ?? [
+      '第一格：怕黑的机器小橘猫戴着小红围巾，提着暖光灯笼在海边散步',
+      '第二格：突然海风吹过停电了，小橘猫胸口的发光电池变暗并迷了路',
+      '第三格：一群萤火虫飞进透明肚皮里帮它修好电路，照亮整个深圳湾夜路',
+    ];
+
+    const prev = input.previousPanels;
+    const isRev = input.isRevision;
+
+    const buildPanel = (
+      panelNo: 1 | 2 | 3,
+      stageLabel: string,
+      defaultDraftUrl: string,
+      defaultFinalUrl: string
+    ): ComicPanel => {
+      const existing = prev?.find((p) => p.panelNo === panelNo);
+      const shouldUpdate = !isRev || !input.targetPanelNo || input.targetPanelNo === panelNo;
+      const caption =
+        isRev && shouldUpdate && input.critiqueReason
+          ? `${existing?.caption || drafts[panelNo - 1]}（已按导演意见优化：${input.critiqueReason.slice(0, 26)}）`
+          : drafts[panelNo - 1];
+
+      return {
+        panelNo,
+        stageLabel,
+        caption,
+        imageUrl: isRev && shouldUpdate ? defaultFinalUrl : existing?.imageUrl || defaultDraftUrl,
+        consistencyNote:
+          isRev && shouldUpdate
+            ? '主角红围巾、圆眼睛与温暖绘本光影三格保持一致'
+            : '初版分镜：请检查三格里主角造型是否前后一致',
+      };
+    };
+
+    const panels: ComicPanel[] = [
+      buildPanel(1, '第 1 格 · 主角登场', '/demo/sketch.jpg', '/demo/bus.jpg'),
+      buildPanel(2, '第 2 格 · 突发冲突', '/demo/v1.jpg', '/demo/mangrove.jpg'),
+      buildPanel(3, '第 3 格 · 反转结局', '/demo/v1.jpg', '/demo/v2.jpg'),
+    ];
+
+    return {
+      panels,
+      coverUrl: panels[2]!.imageUrl,
+      provider: 'mock',
+      estimatedCostCents: isRev ? 24 : 32,
     };
   }
 
