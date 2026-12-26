@@ -84,19 +84,44 @@ pnpm dev
 pnpm typecheck && pnpm test && pnpm build
 ```
 
-### 模式 3：Docker Compose 一键云端部署
+### 模式 3：多端口模块隔离网关（独立地址 / 端口部署）
+
+每个子系统均支持通过**专属独立端口（严格 403 跨模块物理隔离）**或**主端口独立路径**进入，互不混排：
+
+| 模块 | 独立隔离端口 | 主端口隔离入口 | 默认路由 |
+| :--- | :--- | :--- | :--- |
+| 系统管理台（Admin） | `:3100` | `/admin` | `/admin` |
+| 学生沉浸创作端（Student） | `:3101` | `/student` | `/s/8429` |
+| 教师中控指挥台（Teacher） | `:3102` | `/teacher` | `/t/sess_demo` |
+| 教室大屏展厅（Screen） | `:3103` | `/screen` | `/screen/sess_demo` |
+| 家长成长作品集（Parent） | `:3104` | `/parent` | `/p/SZ-028` |
+| 居家 1对1 伴学端（Home） | `:3105` | `/home` | `/home` |
+
+```bash
+# 构建后启动多端口隔离反代网关（透传 /api 与 /ws，零 CORS）
+pnpm build
+GATEWAY_MAIN_PORT=80 pnpm gateway
+```
+
+### 模式 4：模型通道切换（Mock / sub2api / DashScope）
+
+```bash
+# 1) OpenAI 兼容聚合代理（如 sub2api -> DeepSeek V4.1）
+AI_PROVIDER=sub2api
+SUB2API_BASE_URL=http://127.0.0.1:8320/v1
+SUB2API_API_KEY=sk-your-key-here
+SUB2API_LLM_MODEL=deepseek-v4.1-flash-1017
+
+# 2) 阿里云百炼（DashScope）单 Key 一站式
+AI_PROVIDER=dashscope
+DASHSCOPE_API_KEY=sk-your-key-here
+```
+
+或使用 Docker Compose 一键部署：
 
 ```bash
 cp .env.example .env
-# 按需填入真实阿里云百炼 API Key（保持 AI_PROVIDER=mock 亦可零费用运行）
 docker compose up -d --build
-```
-
-配置真实的阿里云百炼（DashScope）单 Key 即可一键切换真实模型链路：
-
-```bash
-AI_PROVIDER=dashscope
-DASHSCOPE_API_KEY=sk-your-key-here
 ```
 
 ---

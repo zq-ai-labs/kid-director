@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
   AlertTriangle,
@@ -26,6 +25,7 @@ import {
   type WsEvent,
 } from '@kid-director/shared';
 import { api, resolveMediaUrl } from '@/lib/api';
+import { buildPortalUrl } from '@/lib/portals';
 import { useClassroomWs } from '@/lib/useClassroomWs';
 import { AppHeader } from '@/components/AppHeader';
 import { QrCodeCard } from '@/components/QrCodeCard';
@@ -105,9 +105,12 @@ export default function TeacherConsolePage() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-4">
         <div className="text-lg font-semibold">{error || '课堂不存在'}</div>
-        <Link href="/" className="px-4 py-2 rounded-xl bg-[#E06D3B] text-white text-xs font-medium">
-          返回总控台
-        </Link>
+        <a
+          href={buildPortalUrl('admin', '/admin')}
+          className="px-4 py-2 rounded-xl bg-[#E06D3B] text-white text-xs font-medium"
+        >
+          返回管理台
+        </a>
       </div>
     );
   }
@@ -587,13 +590,15 @@ export default function TeacherConsolePage() {
                           <Monitor className="w-3.5 h-3.5" />
                           <span>投至大屏</span>
                         </button>
-                        <Link
-                          href={`/p/${seat.anonCode || 'SZ-028'}`}
+                        <a
+                          href={buildPortalUrl('parent', `/p/${seat.anonCode || 'SZ-028'}`)}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="px-3 py-1.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] hover:border-zinc-400 text-xs font-medium flex items-center gap-1.5 transition"
                         >
                           <Smartphone className="w-3.5 h-3.5" />
                           <span>作品集</span>
-                        </Link>
+                        </a>
                       </div>
                     </>
                   )}
@@ -629,11 +634,13 @@ export default function TeacherConsolePage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <QrCodeCard
                 path={`/s/${session.joinCode}`}
+                portal="student"
                 title="学生平板扫码入座"
                 subtitle={`iPad 相机扫一扫直达 ${session.joinCode} 号教室`}
               />
               <QrCodeCard
                 path={`/p/${seats[1]?.seat.anonCode || seats[0]?.seat.anonCode || 'SZ-028'}`}
+                portal="parent"
                 title="家长微信扫码看成长档案"
                 subtitle="零注册零正脸 · 课后即扫即领艺术画册"
               />

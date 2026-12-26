@@ -1,4 +1,5 @@
 import type {
+  AiProviderName,
   AsrCorrectionResult,
   ComicPanel,
   LiveEasterEggResponse,
@@ -18,7 +19,7 @@ export interface ArtworkGenerateInput {
 export interface ArtworkGenerateResult {
   imageUrl: string;
   safePromptUsed: string;
-  provider: 'mock' | 'dashscope';
+  provider: AiProviderName;
   estimatedCostCents: number;
 }
 
@@ -34,7 +35,7 @@ export interface ComicGenerateInput {
 export interface ComicGenerateResult {
   panels: ComicPanel[];
   coverUrl: string;
-  provider: 'mock' | 'dashscope';
+  provider: AiProviderName;
   estimatedCostCents: number;
 }
 
@@ -48,7 +49,7 @@ export interface WebappGenerateInput {
 export interface WebappGenerateResult {
   htmlCode: string;
   summaryNote: string;
-  provider: 'mock' | 'dashscope';
+  provider: AiProviderName;
   estimatedCostCents: number;
 }
 
@@ -59,8 +60,25 @@ export interface SketchLiveInput {
   templateCode: TemplateCode;
 }
 
+export interface CompanionReplyInput {
+  mode: 'create' | 'feynman';
+  userMessage: string;
+  childNickname?: string;
+  matchedMemories?: string[];
+  feynmanTopic?: string;
+  feynmanProblem?: string;
+  feynmanStep?: 1 | 2 | 3;
+}
+
+export interface CompanionReplyResult {
+  replyText: string;
+  tag: string;
+  provider: AiProviderName;
+}
+
 export interface ModelAdapter {
-  readonly providerName: 'mock' | 'dashscope';
+  readonly providerName: AiProviderName;
+  readonly llmModel: string;
   readonly realtimeModel: string;
   readonly realtimeReady: boolean;
 
@@ -75,4 +93,5 @@ export interface ModelAdapter {
   generateOrReviseComic3Panel(input: ComicGenerateInput): Promise<ComicGenerateResult>;
   generateSandboxWebapp(input: WebappGenerateInput): Promise<WebappGenerateResult>;
   analyzeSketchLive(input: SketchLiveInput): Promise<LiveEasterEggResponse>;
+  generateCompanionReply?(input: CompanionReplyInput): Promise<CompanionReplyResult>;
 }

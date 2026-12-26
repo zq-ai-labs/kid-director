@@ -1,4 +1,4 @@
-import type { HomeAllowedTool, TemplateCode } from './types.js';
+import type { AiProviderName, HomeAllowedTool, TemplateCode } from './types.js';
 
 export type HomeCompanionMode = 'create' | 'feynman';
 export type HomeJobStatus = 'queued' | 'running' | 'completed' | 'interrupted' | 'failed';
@@ -95,8 +95,9 @@ export interface HomeBootstrapState {
   guardrails: HomeGuardrailSettings;
   activeSession: HomeSessionSummary;
   realtime: {
-    provider: 'mock' | 'dashscope';
+    provider: AiProviderName;
     model: string;
+    llmModel?: string;
     upstreamReady: boolean;
     protocol: 'qwen-omni-realtime-proxy' | 'mock-realtime-loop';
   };

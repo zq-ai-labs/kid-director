@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Check, Copy, QrCode } from 'lucide-react';
 import { api } from '@/lib/api';
+import { getPortalDef, isDedicatedPortMode, type ModulePortalKey } from '@/lib/portals';
 
 interface QrCodeCardProps {
   path: string;
+  portal?: ModulePortalKey;
   title: string;
   subtitle?: string;
   size?: number;
@@ -20,6 +22,7 @@ interface QrCodeCardProps {
  */
 export function QrCodeCard({
   path,
+  portal,
   title,
   subtitle,
   size = 156,
@@ -35,12 +38,22 @@ export function QrCodeCard({
       const publicOrigin = process.env.NEXT_PUBLIC_PUBLIC_ORIGIN?.trim();
       let origin = publicOrigin || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
 
+      // 如果当前运行在独立模块端口 (3100-3105) 且声明了目标 portal，将二维码映射到对应模块端口
+      if (!publicOrigin && portal && typeof window !== 'undefined' && isDedicatedPortMode()) {
+        const targetPort = getPortalDef(portal).port;
+        origin = `${window.location.protocol}//${window.location.hostname}:${targetPort}`;
+      }
+
       if (!publicOrigin && typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)) {
         try {
           const info = await api.getNetworkInfo();
           if (info.primaryLanIp && info.primaryLanIp !== 'localhost') {
-            const port = window.location.port ? `:${window.location.port}` : '';
-            origin = `${window.location.protocol}//${info.primaryLanIp}${port}`;
+            const targetPort = portal && isDedicatedPortMode()
+              ? `:${getPortalDef(portal).port}`
+              : window.location.port
+                ? `:${window.location.port}`
+                : '';
+            origin = `${window.location.protocol}//${info.primaryLanIp}${targetPort}`;
           }
         } catch {
           // 保持当前 origin
@@ -71,7 +84,7 @@ export function QrCodeCard({
     return () => {
       active = false;
     };
-  }, [path, size]);
+  }, [path, portal, size]);
 
   const handleCopy = async () => {
     if (!resolvedUrl || typeof navigator === 'undefined') return;

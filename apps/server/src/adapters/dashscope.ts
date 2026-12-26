@@ -40,10 +40,12 @@ export interface DashScopeConfig {
  */
 export class DashScopeModelAdapter implements ModelAdapter {
   readonly providerName = 'dashscope' as const;
+  readonly llmModel: string;
   readonly realtimeModel: string;
   readonly realtimeReady: boolean;
 
   constructor(private readonly cfg: DashScopeConfig) {
+    this.llmModel = cfg.llmModel;
     this.realtimeModel = cfg.realtimeModel;
     this.realtimeReady = Boolean(cfg.apiKey);
   }

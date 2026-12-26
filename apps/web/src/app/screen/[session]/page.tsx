@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
   Award,
@@ -25,6 +24,7 @@ import {
   type WsEvent,
 } from '@kid-director/shared';
 import { api, resolveMediaUrl } from '@/lib/api';
+import { buildPortalUrl } from '@/lib/portals';
 import { useClassroomWs } from '@/lib/useClassroomWs';
 import { AppHeader } from '@/components/AppHeader';
 import { BugPinsOverlay } from '@/components/CompareCurtain';
@@ -176,9 +176,12 @@ export default function ScreenShowcasePage() {
     return (
       <div className="min-h-screen bg-[#0E1015] text-white flex flex-col items-center justify-center p-6 gap-4">
         <div>{error || '大屏数据加载失败'}</div>
-        <Link href="/" className="px-4 py-2 rounded-xl bg-[#E06D3B] text-white text-xs">
-          返回总控台
-        </Link>
+        <a
+          href={buildPortalUrl('admin', '/admin')}
+          className="px-4 py-2 rounded-xl bg-[#E06D3B] text-white text-xs"
+        >
+          返回管理台
+        </a>
       </div>
     );
   }
@@ -661,6 +664,7 @@ export default function ScreenShowcasePage() {
             </div>
             <QrCodeCard
               path={`/p/${seat.anonCode || 'SZ-028'}`}
+              portal="parent"
               title={`成长档案 ${seat.anonCode}`}
               subtitle="可滑动对比草图与终版 · 含原声童音与老师评语"
               size={188}

@@ -7,6 +7,7 @@ import {
   HOME_ALLOWED_TOOLS,
   HONOR_BADGES,
   getCourseTemplate,
+  type AiProviderName,
   type AuditStatus,
   type ClassSession,
   type ComicPanel,
@@ -531,7 +532,7 @@ export class KidDirectorDatabase {
         : undefined,
       auditStatus: String(v.audit_status) as AuditStatus,
       auditNote: v.audit_note ? String(v.audit_note) : undefined,
-      provider: (String(v.provider || 'mock') as 'mock' | 'dashscope'),
+      provider: (String(v.provider || 'mock') as AiProviderName),
       createdAt: String(v.created_at),
     }));
 
@@ -940,7 +941,7 @@ export class KidDirectorDatabase {
       comicPanels?: ComicPanel[];
       auditStatus: AuditStatus;
       auditNote?: string;
-      provider: 'mock' | 'dashscope';
+      provider: AiProviderName;
       templateCode: TemplateCode;
     }
   ): { detail: SeatDetail; version: CreationVersion } {

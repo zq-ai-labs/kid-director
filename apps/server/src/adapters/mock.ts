@@ -32,6 +32,7 @@ const MOCK_FIXES: Array<[string, string]> = [
 /** 零费用离线演示适配器：无 API Key 即可跑通完整课堂、三格漫画、沙箱、语音与大屏彩蛋闭环 */
 export class MockModelAdapter implements ModelAdapter {
   readonly providerName = 'mock' as const;
+  readonly llmModel = 'mock-local-engine';
   readonly realtimeModel = 'qwen3-omni-flash-realtime (mock)';
   readonly realtimeReady = false;
 

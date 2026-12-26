@@ -28,6 +28,7 @@ import {
   type WsEvent,
 } from '@kid-director/shared';
 import { ApiError, api, resolveMediaUrl } from '@/lib/api';
+import { buildPortalUrl } from '@/lib/portals';
 import { useClassroomWs } from '@/lib/useClassroomWs';
 import { AppHeader } from '@/components/AppHeader';
 import { CompareCurtain } from '@/components/CompareCurtain';
@@ -455,8 +456,8 @@ export default function StudentWorkspacePage() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-4">
         <div className="text-lg font-semibold">{loadError || '教室不存在'}</div>
-        <Link href="/" className="px-4 py-2 rounded-xl bg-[#E06D3B] text-white text-xs font-medium">
-          返回总控台重新输入教室码
+        <Link href="/s/8429" className="px-4 py-2 rounded-xl bg-[#E06D3B] text-white text-xs font-medium">
+          返回默认演示教室 (8429)
         </Link>
       </div>
     );
@@ -1226,11 +1227,8 @@ export default function StudentWorkspacePage() {
               {isPendingAudit && (
                 <div className="mb-3 px-4 py-3 rounded-2xl bg-[#E06D3B]/10 border border-[#E06D3B]/35 text-xs text-[#E06D3B] flex items-center justify-between gap-2">
                   <span className="font-medium">
-                    严审先审后显保护已启动：V{currentVer?.versionNo} 正在等待主讲老师复核放行或安全重绘...
+                    严审先审后显保护已启动：V{currentVer?.versionNo} 正在等待主讲老师在教师中控台复核放行或安全重绘...
                   </span>
-                  <Link href={`/t/${session.id}`} className="underline font-semibold shrink-0">
-                    前往教师中控台处理
-                  </Link>
                 </div>
               )}
 
@@ -1418,9 +1416,14 @@ export default function StudentWorkspacePage() {
               </div>
               <div className="pt-2 flex items-center justify-between text-xs text-[var(--muted)] px-1">
                 <span>专属匿名档案：{seat.anonCode}</span>
-                <Link href={`/p/${seat.anonCode || 'SZ-028'}`} className="text-[#E06D3B] font-medium hover:underline">
+                <a
+                  href={buildPortalUrl('parent', `/p/${seat.anonCode || 'SZ-028'}`)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#E06D3B] font-medium hover:underline"
+                >
                   预览家长成长画册 →
-                </Link>
+                </a>
               </div>
             </div>
 

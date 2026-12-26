@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { serve } from '@hono/node-server';
 import { DashScopeModelAdapter } from './adapters/dashscope.js';
 import { MockModelAdapter } from './adapters/mock.js';
+import { Sub2ApiModelAdapter } from './adapters/sub2api.js';
 import type { ModelAdapter } from './adapters/types.js';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
@@ -21,26 +22,37 @@ if (cleaned > 0) {
   console.log(`[kid-director-server] T+${config.retentionDays} 清理过期课堂 ${cleaned} 场`);
 }
 
-const adapter: ModelAdapter =
-  config.aiProvider === 'dashscope'
-    ? new DashScopeModelAdapter({
-        apiKey: config.dashscopeApiKey,
-        baseUrl: config.dashscopeBaseUrl,
-        llmModel: config.dashscopeLlmModel,
-        imageModel: config.dashscopeImageModel,
-        imageEditModel: config.dashscopeImageEditModel,
-        asrModel: config.dashscopeAsrModel,
-        ttsModel: config.dashscopeTtsModel,
-        visionModel: config.dashscopeVisionModel,
-        realtimeModel: config.dashscopeRealtimeModel,
-      })
-    : new MockModelAdapter();
-
 const storage = new LocalMediaStorage(config.uploadsDir);
+
+const adapter: ModelAdapter =
+  config.aiProvider === 'sub2api'
+    ? new Sub2ApiModelAdapter({
+        apiKey: config.sub2apiApiKey,
+        baseUrl: config.sub2apiBaseUrl,
+        llmModel: config.sub2apiLlmModel,
+        imageModel: config.sub2apiImageModel || undefined,
+        saveDataUrl: (dataUrl, prefix) => ({
+          publicUrl: storage.saveDataUrl(dataUrl, 'image', prefix).url,
+        }),
+      })
+    : config.aiProvider === 'dashscope'
+      ? new DashScopeModelAdapter({
+          apiKey: config.dashscopeApiKey,
+          baseUrl: config.dashscopeBaseUrl,
+          llmModel: config.dashscopeLlmModel,
+          imageModel: config.dashscopeImageModel,
+          imageEditModel: config.dashscopeImageEditModel,
+          asrModel: config.dashscopeAsrModel,
+          ttsModel: config.dashscopeTtsModel,
+          visionModel: config.dashscopeVisionModel,
+          realtimeModel: config.dashscopeRealtimeModel,
+        })
+      : new MockModelAdapter();
+
 const wsHub = new ClassroomWsHub();
 const parentAuth = new ParentAuthTokenStore();
 const homeToolEngine = new HomeToolEngine(db, adapter);
-const homeGateway = new HomeRealtimeGateway(config, db, homeToolEngine);
+const homeGateway = new HomeRealtimeGateway(config, db, homeToolEngine, adapter);
 
 const app = createApp({
   config,
@@ -61,7 +73,7 @@ const server = serve(
   },
   (info) => {
     console.log(
-      `[kid-director-server] listening on http://0.0.0.0:${info.port} (provider=${adapter.providerName}, ws=/ws & /ws/home, db=${config.dbPath})`
+      `[kid-director-server] listening on http://0.0.0.0:${info.port} (provider=${adapter.providerName}, llm=${adapter.llmModel}, ws=/ws & /ws/home, db=${config.dbPath})`
     );
   }
 ) as HttpServer;

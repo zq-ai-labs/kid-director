@@ -4,6 +4,7 @@
  */
 
 export type ProductSource = 'class' | 'home';
+export type AiProviderName = 'mock' | 'dashscope' | 'sub2api';
 export type TemplateCode = 'S' | 'A' | 'B' | 'C' | 'D' | 'E';
 export type CreationMode = 'image' | 'comic_3panel' | 'mini_web_app';
 export type SessionStatus = 'waiting' | 'active' | 'paused' | 'showcase' | 'ended';
@@ -113,7 +114,7 @@ export interface CreationVersion {
   comicPanels?: ComicPanel[];
   auditStatus: AuditStatus;
   auditNote?: string;
-  provider: 'mock' | 'dashscope';
+  provider: AiProviderName;
   createdAt: string;
 }
 
@@ -186,14 +187,14 @@ export interface AsrCorrectionResult {
 }
 
 export interface SpeechTranscribeResult extends AsrCorrectionResult {
-  provider: 'mock' | 'dashscope';
+  provider: AiProviderName;
   note?: string;
 }
 
 export interface SpeechTtsResult {
   audioDataUrl?: string;
   fallbackToBrowserSpeech: boolean;
-  provider: 'mock' | 'dashscope';
+  provider: AiProviderName;
   voice: string;
 }
 
@@ -225,7 +226,7 @@ export interface LiveEasterEggResponse {
   replyText: string;
   detectedHighlights: string[];
   followUpQuestion: string;
-  provider: 'mock' | 'dashscope';
+  provider: AiProviderName;
   realtimeReady: boolean;
   privacyNotice: string;
 }

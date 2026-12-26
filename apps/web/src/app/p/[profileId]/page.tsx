@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { GrowthArchiveItem, GrowthArchiveView } from '@kid-director/shared';
 import { api, resolveMediaUrl } from '@/lib/api';
+import { buildPortalUrl } from '@/lib/portals';
 import { AppHeader } from '@/components/AppHeader';
 import { CompareCurtain } from '@/components/CompareCurtain';
 import { ToastBanner, useToast } from '@/components/Toast';
@@ -456,8 +457,10 @@ export default function ParentArchivePage() {
                   })}
 
                   {!items.some((i) => i.creation.sourceProduct === 'home') && (
-                    <Link
-                      href="/home"
+                    <a
+                      href={buildPortalUrl('home', '/home')}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-xl text-[var(--muted)] hover:bg-[var(--bg)] transition"
                     >
                       <span className="flex items-center gap-2">
@@ -465,7 +468,7 @@ export default function ParentArchivePage() {
                         居家 1对1 创作作品（前往居家端同步点亮）
                       </span>
                       <span className="text-[#E06D3B]">去体验 →</span>
-                    </Link>
+                    </a>
                   )}
                 </div>
               </div>

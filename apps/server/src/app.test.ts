@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { validateSandboxHtml } from '@kid-director/shared';
 import { MockModelAdapter } from './adapters/mock.js';
+import { Sub2ApiModelAdapter } from './adapters/sub2api.js';
 import { createApp } from './app.js';
 import type { ServerConfig } from './config.js';
 import { KidDirectorDatabase } from './db/database.js';
@@ -38,6 +39,10 @@ describe('KidDirector Core Engine & Guardrails', () => {
       dashscopeVisionModel: 'qwen-vl-plus',
       dashscopeRealtimeModel: 'qwen3-omni-flash-realtime',
       dashscopeRealtimeUrl: 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime',
+      sub2apiApiKey: '',
+      sub2apiBaseUrl: 'http://127.0.0.1:8320/v1',
+      sub2apiLlmModel: 'deepseek-v4.1-flash-1017',
+      sub2apiImageModel: '',
       defaultMaxQuota: 3,
       homeDailyLimitMinutes: 30,
       homeDailyCostCapCents: 500,
@@ -431,5 +436,56 @@ describe('KidDirector Core Engine & Guardrails', () => {
     assert.equal(resetRes.status, 200);
     const resetJson = (await resetRes.json()) as { overview: { seats: unknown[] } };
     assert.equal(resetJson.overview.seats.length, 4);
+  });
+
+  it('routes OpenAI-compatible requests through Sub2ApiModelAdapter with deepseek-v4.1-flash-1017', async () => {
+    const origFetch = globalThis.fetch;
+    const seenModels: string[] = [];
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string; messages?: Array<{ content: string }> };
+      seenModels.push(body.model ?? '');
+      const sys = body.messages?.[0]?.content ?? '';
+      let content = '你已经发现速度关系啦！下一步想想两人 1 分钟一共走多少米？';
+      if (sys.includes('轻纠偏')) {
+        content = JSON.stringify({
+          correctedText: '大红醒狮在深圳湾看烟花',
+          corrections: [{ from: '星师', to: '醒狮' }],
+        });
+      } else if (sys.includes('少儿互动网页生成器')) {
+        content = '<!DOCTYPE html><html><body><h1>醒狮小游戏</h1><button>开始</button></body></html>';
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      const subAdapter = new Sub2ApiModelAdapter({
+        apiKey: 'sk-test-dummy',
+        baseUrl: 'http://127.0.0.1:8320/v1',
+        llmModel: 'deepseek-v4.1-flash-1017',
+      });
+      const asr = await subAdapter.correctChildSpeech('嗯那个大红星师在深圳湾看烟花', 'S');
+      assert.equal(asr.correctedText, '大红醒狮在深圳湾看烟花');
+
+      const web = await subAdapter.generateSandboxWebapp({
+        prompt: '做个醒狮猜谜网页',
+        isRevision: false,
+      });
+      assert.equal(web.provider, 'sub2api');
+      assert.ok(web.htmlCode.includes('醒狮小游戏'));
+
+      const reply = await subAdapter.generateCompanionReply({
+        mode: 'feynman',
+        userMessage: '我觉得应该先算每分钟合走多少米',
+        feynmanStep: 2,
+      });
+      assert.equal(reply.provider, 'sub2api');
+      assert.ok(reply.replyText.length > 5);
+      assert.ok(seenModels.every((m) => m === 'deepseek-v4.1-flash-1017'));
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

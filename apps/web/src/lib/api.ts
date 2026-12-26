@@ -1,4 +1,5 @@
 import type {
+  AiProviderName,
   AsrCorrectionResult,
   ClassSession,
   CourseTemplate,
@@ -25,6 +26,12 @@ export function getApiBase(): string {
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
   if (configured) return configured.replace(/\/+$/, '');
   if (typeof window !== 'undefined') {
+    // 生产网关模式（80/443 或 3100-3105 独立模块端口）或显式同源代理模式：一律走同源相对路径，零 CORS、零 3001 端口依赖
+    const forceSameOrigin = process.env.NEXT_PUBLIC_SAME_ORIGIN === '1';
+    const port = window.location.port;
+    if (forceSameOrigin || port !== '3000') {
+      return '';
+    }
     const host = window.location.hostname || 'localhost';
     const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
     return `${protocol}//${host}:3001`;
@@ -32,16 +39,24 @@ export function getApiBase(): string {
   return 'http://localhost:3001';
 }
 
-export function getWsUrl(sessionId: string): string {
+function getWsOrigin(): string {
   const base = getApiBase();
-  const wsBase = base.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
-  return `${wsBase}/ws?sessionId=${encodeURIComponent(sessionId)}`;
+  if (base) {
+    return base.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
+  }
+  if (typeof window !== 'undefined') {
+    const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${wsProto}//${window.location.host}`;
+  }
+  return 'ws://localhost:3001';
+}
+
+export function getWsUrl(sessionId: string): string {
+  return `${getWsOrigin()}/ws?sessionId=${encodeURIComponent(sessionId)}`;
 }
 
 export function getHomeWsUrl(profileCode: string): string {
-  const base = getApiBase();
-  const wsBase = base.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
-  return `${wsBase}/ws/home?profile=${encodeURIComponent(profileCode)}`;
+  return `${getWsOrigin()}/ws/home?profile=${encodeURIComponent(profileCode)}`;
 }
 
 export function resolveMediaUrl(url?: string | null): string {
@@ -91,7 +106,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export interface HealthInfo {
   ok: boolean;
   service: string;
-  provider: 'mock' | 'dashscope';
+  provider: AiProviderName;
+  llmModel?: string;
   realtimeModel: string;
   realtimeReady: boolean;
   retentionDays: number;

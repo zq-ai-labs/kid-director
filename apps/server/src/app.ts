@@ -89,6 +89,7 @@ export function createApp(deps: AppDeps): Hono {
       ok: true,
       service: 'kid-director-server',
       provider: adapter.providerName,
+      llmModel: adapter.llmModel,
       realtimeModel: adapter.realtimeModel,
       realtimeReady: adapter.realtimeReady,
       retentionDays: config.retentionDays,
@@ -947,7 +948,8 @@ export function createApp(deps: AppDeps): Hono {
       realtime: {
         provider: adapter.providerName,
         model: adapter.realtimeModel,
-        upstreamReady: useUpstream,
+        llmModel: adapter.llmModel,
+        upstreamReady: useUpstream || adapter.realtimeReady,
         protocol: useUpstream ? 'qwen-omni-realtime-proxy' : 'mock-realtime-loop',
       },
       recentJobs: homeToolEngine.getRecentJobs(archive.profile.id),
@@ -1180,11 +1182,31 @@ export function createApp(deps: AppDeps): Hono {
     if (archive) {
       const outcome = processFeynmanTurn(homeToolEngine.getBoard(archive.profile.id), msg);
       homeToolEngine.setBoard(archive.profile.id, outcome.board);
+      let mentorReply = outcome.replyText;
+      let tag = outcome.tag;
+      if (!outcome.blockedCheat && adapter.generateCompanionReply) {
+        try {
+          const llm = await adapter.generateCompanionReply({
+            mode: 'feynman',
+            userMessage: msg,
+            childNickname: archive.profile.nickname,
+            feynmanTopic: outcome.board.topicTitle,
+            feynmanProblem: outcome.board.problemText,
+            feynmanStep: outcome.board.step,
+          });
+          mentorReply = llm.replyText;
+          tag = llm.tag;
+        } catch {
+          // 回退到规则白板引导
+        }
+      }
       return c.json({
         isShortcutAsk: outcome.blockedCheat,
-        mentorReply: outcome.replyText,
-        tag: outcome.tag,
+        mentorReply,
+        tag,
         board: outcome.board,
+        provider: adapter.providerName,
+        llmModel: adapter.llmModel,
         allowedTools: HOME_ALLOWED_TOOLS,
       });
     }

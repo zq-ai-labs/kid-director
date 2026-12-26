@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { AiProviderName } from '@kid-director/shared';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');
 
@@ -24,7 +26,7 @@ export interface ServerConfig {
   uploadsDir: string;
   dbPath: string;
   retentionDays: number;
-  aiProvider: 'mock' | 'dashscope';
+  aiProvider: AiProviderName;
   dashscopeApiKey: string;
   dashscopeBaseUrl: string;
   dashscopeLlmModel: string;
@@ -35,6 +37,10 @@ export interface ServerConfig {
   dashscopeVisionModel: string;
   dashscopeRealtimeModel: string;
   dashscopeRealtimeUrl: string;
+  sub2apiApiKey: string;
+  sub2apiBaseUrl: string;
+  sub2apiLlmModel: string;
+  sub2apiImageModel: string;
   defaultMaxQuota: number;
   homeDailyLimitMinutes: number;
   homeDailyCostCapCents: number;
@@ -47,9 +53,15 @@ export function loadConfig(): ServerConfig {
   fs.mkdirSync(uploadsDir, { recursive: true });
 
   const requestedProvider = (process.env.AI_PROVIDER ?? 'mock').toLowerCase();
-  const apiKey = process.env.DASHSCOPE_API_KEY?.trim() ?? '';
-  const aiProvider: 'mock' | 'dashscope' =
-    requestedProvider === 'dashscope' && apiKey.length > 0 ? 'dashscope' : 'mock';
+  const dashscopeApiKey = process.env.DASHSCOPE_API_KEY?.trim() ?? '';
+  const sub2apiApiKey = process.env.SUB2API_API_KEY?.trim() ?? '';
+
+  let aiProvider: AiProviderName = 'mock';
+  if (requestedProvider === 'sub2api' && sub2apiApiKey.length > 0) {
+    aiProvider = 'sub2api';
+  } else if (requestedProvider === 'dashscope' && dashscopeApiKey.length > 0) {
+    aiProvider = 'dashscope';
+  }
 
   return {
     port: Number(process.env.PORT ?? 3001),
@@ -59,7 +71,7 @@ export function loadConfig(): ServerConfig {
     dbPath: path.join(dataDir, 'kid-director.db'),
     retentionDays: Math.max(1, Number(process.env.DATA_RETENTION_DAYS ?? 7)),
     aiProvider,
-    dashscopeApiKey: apiKey,
+    dashscopeApiKey,
     dashscopeBaseUrl: process.env.DASHSCOPE_BASE_URL ?? 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     dashscopeLlmModel: process.env.DASHSCOPE_LLM_MODEL ?? 'qwen-plus',
     dashscopeImageModel: process.env.DASHSCOPE_IMAGE_MODEL ?? 'wanx2.1-t2i-turbo',
@@ -70,6 +82,10 @@ export function loadConfig(): ServerConfig {
     dashscopeRealtimeModel: process.env.DASHSCOPE_REALTIME_MODEL ?? 'qwen3-omni-flash-realtime',
     dashscopeRealtimeUrl:
       process.env.DASHSCOPE_REALTIME_URL ?? 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime',
+    sub2apiApiKey,
+    sub2apiBaseUrl: (process.env.SUB2API_BASE_URL ?? 'http://127.0.0.1:8320/v1').replace(/\/+$/, ''),
+    sub2apiLlmModel: process.env.SUB2API_LLM_MODEL ?? 'deepseek-v4.1-flash-1017',
+    sub2apiImageModel: process.env.SUB2API_IMAGE_MODEL?.trim() ?? '',
     defaultMaxQuota: Math.max(1, Number(process.env.DEFAULT_MAX_QUOTA_PER_SEAT ?? 6)),
     homeDailyLimitMinutes: Math.max(5, Number(process.env.HOME_DAILY_LIMIT_MINUTES ?? 30)),
     homeDailyCostCapCents: Math.max(

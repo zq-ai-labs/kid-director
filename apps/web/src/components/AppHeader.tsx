@@ -1,17 +1,17 @@
 'use client';
 
-import Link from 'next/link';
 import {
   Home,
   LayoutGrid,
   Monitor,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Tablet,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-export type PortalKey = 'home_hub' | 'student' | 'teacher' | 'screen' | 'home' | 'parent';
+export type PortalKey = 'home_hub' | 'admin' | 'student' | 'teacher' | 'screen' | 'home' | 'parent';
 
 interface AppHeaderProps {
   active: PortalKey;
@@ -24,23 +24,34 @@ interface AppHeaderProps {
   rightSlot?: ReactNode;
 }
 
+const PORTAL_META: Record<
+  PortalKey,
+  { label: string; badge: string; icon: typeof Sparkles }
+> = {
+  home_hub: { label: '系统管理台', badge: 'Admin', icon: ShieldCheck },
+  admin: { label: '系统管理台', badge: 'Admin · :3100', icon: ShieldCheck },
+  student: { label: '学生创作端', badge: 'Student Studio', icon: Tablet },
+  teacher: { label: '教师中控台', badge: 'Teacher Console', icon: LayoutGrid },
+  screen: { label: '教室大屏展厅', badge: 'Gallery Screen', icon: Monitor },
+  home: { label: '居家 1对1 伴学', badge: 'Home Companion', icon: Home },
+  parent: { label: '家长成长作品集', badge: 'Parent Archive', icon: Smartphone },
+};
+
+/**
+ * 独立模块顶栏：
+ * 每个子系统仅呈现本模块专属身份、实时连接状态与功能区，
+ * 不混排其他子系统切换标签，确保学生端/中控台/大屏/家长端/居家端严格边界隔离。
+ */
 export function AppHeader({
   active,
   joinCode = '8429',
-  sessionId = 'sess_demo',
-  profileCode = 'SZ-028',
   alertCount = 0,
   wsConnected,
   dark = false,
   rightSlot,
 }: AppHeaderProps) {
-  const tabs = [
-    { key: 'student' as const, href: `/s/${joinCode}`, label: '学生创作端', icon: Tablet },
-    { key: 'teacher' as const, href: `/t/${sessionId}`, label: '教师中控台', icon: LayoutGrid, count: alertCount },
-    { key: 'screen' as const, href: `/screen/${sessionId}`, label: '大屏发布会', icon: Monitor },
-    { key: 'home' as const, href: '/home', label: '居家 1对1 伴学', icon: Home, dot: true },
-    { key: 'parent' as const, href: `/p/${profileCode}`, label: '家长作品集', icon: Smartphone },
-  ];
+  const meta = PORTAL_META[active] ?? PORTAL_META.student;
+  const Icon = meta.icon;
 
   return (
     <header
@@ -51,15 +62,34 @@ export function AppHeader({
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 h-12 flex items-center justify-between gap-3">
-        <Link href="/" className="flex items-center gap-2.5 min-w-0 group">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-7 h-7 rounded-lg bg-[#E06D3B] text-white flex items-center justify-center shrink-0 shadow-sm">
             <Sparkles className="w-3.5 h-3.5" />
           </div>
-          <div className="flex items-baseline gap-2 min-w-0">
-            <span className="font-semibold text-sm tracking-tight truncate">KidDirector</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-semibold text-sm tracking-tight shrink-0">KidDirector</span>
+            <span
+              className={`h-3.5 w-px shrink-0 ${dark ? 'bg-white/15' : 'bg-[var(--border)]'}`}
+              aria-hidden="true"
+            />
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-medium truncate ${
+                dark
+                  ? 'bg-white/10 text-white'
+                  : 'bg-[var(--bg)] border border-[var(--border)] text-[var(--ink)]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 text-[#E06D3B] shrink-0" />
+              <span className="truncate">{meta.label}</span>
+              {alertCount > 0 && active === 'teacher' ? (
+                <span className="ml-0.5 min-w-4 h-4 px-1 rounded-full bg-[#E06D3B] text-white text-[11px] font-semibold inline-flex items-center justify-center">
+                  {alertCount}
+                </span>
+              ) : null}
+            </span>
             {wsConnected !== undefined && (
               <span
-                className={`hidden md:inline-flex items-center gap-1 text-[11px] ${
+                className={`hidden md:inline-flex items-center gap-1 text-[11px] shrink-0 ${
                   wsConnected ? 'text-emerald-500' : 'text-[var(--muted)]'
                 }`}
               >
@@ -72,44 +102,9 @@ export function AppHeader({
               </span>
             )}
           </div>
-        </Link>
+        </div>
 
-        <nav
-          className={`flex items-center p-0.5 rounded-xl border overflow-x-auto no-scrollbar ${
-            dark ? 'bg-white/5 border-white/10' : 'bg-[var(--bg)] border-[var(--border)]'
-          }`}
-        >
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = active === tab.key;
-            return (
-              <Link
-                key={tab.key}
-                href={tab.href}
-                className={`px-2.5 py-1 rounded-[10px] text-xs font-medium whitespace-nowrap transition flex items-center gap-1.5 ${
-                  isActive
-                    ? dark
-                      ? 'bg-white text-zinc-950 shadow-sm'
-                      : 'bg-white text-[var(--ink)] shadow-sm ring-1 ring-[var(--border)]'
-                    : dark
-                      ? 'text-white/65 hover:text-white'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{tab.label}</span>
-                {tab.count ? (
-                  <span className="ml-0.5 w-4 h-4 rounded-full bg-[#E06D3B] text-white text-[11px] font-semibold inline-flex items-center justify-center">
-                    {tab.count}
-                  </span>
-                ) : null}
-                {tab.dot ? <span className="w-1.5 h-1.5 rounded-full bg-[#E06D3B]" /> : null}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="hidden sm:flex items-center shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {rightSlot ?? (
             <span className={`text-xs ${dark ? 'text-white/55' : 'text-[var(--muted)]'}`}>
               教室码 <span className="font-mono font-semibold">{joinCode}</span>

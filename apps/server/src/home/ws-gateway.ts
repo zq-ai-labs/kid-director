@@ -9,6 +9,7 @@ import {
   type HomeCompanionMode,
   type HomeServerWsEvent,
 } from '@kid-director/shared';
+import type { ModelAdapter } from '../adapters/types.js';
 import type { ServerConfig } from '../config.js';
 import type { KidDirectorDatabase } from '../db/database.js';
 import { processFeynmanTurn } from './feynman-engine.js';
@@ -50,7 +51,8 @@ export class HomeRealtimeGateway {
   constructor(
     private readonly config: ServerConfig,
     private readonly db: KidDirectorDatabase,
-    private readonly toolEngine: HomeToolEngine
+    private readonly toolEngine: HomeToolEngine,
+    private readonly adapter?: ModelAdapter
   ) {
     this.wss.on('connection', (ws, req) => this.handleConnection(ws, req));
   }
@@ -371,7 +373,7 @@ export class HomeRealtimeGateway {
         this.db.updateProfileMemory(conn.profileId, [...currentMem, newInterest]);
       }
 
-      // 费曼模式：强制走反偷懒白板推理引擎
+      // 费曼模式：先走硬规则反偷懒白板推理引擎，再由真实 LLM（若配置）润色启发追问
       if (msg.mode === 'feynman') {
         const outcome = processFeynmanTurn(this.toolEngine.getBoard(conn.profileId), text);
         this.toolEngine.setBoard(conn.profileId, outcome.board);
@@ -382,6 +384,46 @@ export class HomeRealtimeGateway {
           board: outcome.board,
           blockedCheat: outcome.blockedCheat,
         });
+
+        const generateReply = this.adapter?.generateCompanionReply?.bind(this.adapter);
+        if (!outcome.blockedCheat && generateReply) {
+          void generateReply({
+              mode: 'feynman',
+              userMessage: text,
+              childNickname: archive?.profile.nickname,
+              matchedMemories,
+              feynmanTopic: outcome.board.topicTitle,
+              feynmanProblem: outcome.board.problemText,
+              feynmanStep: outcome.board.step,
+            })
+            .then((llmRes) => {
+              this.send(conn.ws, {
+                type: 'home:message',
+                message: makeMsg({
+                  who: 'ai',
+                  tag: llmRes.tag,
+                  text: llmRes.replyText,
+                  matchedMemories: matchedMemories.length > 0 ? matchedMemories : undefined,
+                }),
+              });
+            })
+            .catch(() => {
+              this.send(conn.ws, {
+                type: 'home:message',
+                message: makeMsg({
+                  who: 'ai',
+                  tag: outcome.tag,
+                  text: outcome.replyText,
+                  matchedMemories: matchedMemories.length > 0 ? matchedMemories : undefined,
+                }),
+              });
+            })
+            .finally(() => {
+              this.pushUpdatedGuardrails(conn);
+            });
+          return;
+        }
+
         this.send(conn.ws, {
           type: 'home:message',
           message: makeMsg({
@@ -406,7 +448,7 @@ export class HomeRealtimeGateway {
         return;
       }
 
-      // 离线/Mock 全双工模式：自动识别创作/打断意图并触发 Tool Preamble
+      // 离线/sub2api 伴学模式：自动识别创作/打断意图并触发 Tool Preamble
       if (/烟花|改成|换一下|等一下|打断/.test(text)) {
         this.handleClientMessage(conn, { type: 'home:interrupt', steeringText: text });
         return;
@@ -423,6 +465,43 @@ export class HomeRealtimeGateway {
       const memPrefix =
         matchedMemories.length > 0 ? `我记得你之前「${matchedMemories[0]}」哦！` : '';
       this.db.recordHomeUsage(conn.sessionId, { durationSec: 15, costCents: 2, mode: 'create' });
+
+      const generateCreateReply = this.adapter?.generateCompanionReply?.bind(this.adapter);
+      if (generateCreateReply) {
+        void generateCreateReply({
+            mode: 'create',
+            userMessage: text,
+            childNickname: archive?.profile.nickname,
+            matchedMemories,
+          })
+          .then((llmRes) => {
+            this.send(conn.ws, {
+              type: 'home:message',
+              message: makeMsg({
+                who: 'ai',
+                tag: llmRes.tag,
+                text: llmRes.replyText,
+                matchedMemories: matchedMemories.length > 0 ? matchedMemories : undefined,
+              }),
+            });
+          })
+          .catch(() => {
+            this.send(conn.ws, {
+              type: 'home:message',
+              message: makeMsg({
+                who: 'ai',
+                tag: 'AI 伴学导师',
+                text: `${memPrefix}这个脑洞超棒！动手前总导演定一条规则吧：如果玩家猜错或卡壳了，我们是给一条小线索，还是换一种提示方式？定好我就让后台沙箱立刻开造！`,
+                matchedMemories: matchedMemories.length > 0 ? matchedMemories : undefined,
+              }),
+            });
+          })
+          .finally(() => {
+            this.pushUpdatedGuardrails(conn);
+          });
+        return;
+      }
+
       this.send(conn.ws, {
         type: 'home:message',
         message: makeMsg({

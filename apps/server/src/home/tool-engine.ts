@@ -255,7 +255,10 @@ export class HomeToolEngine {
       if (job.toolName === 'generate_sandbox_webapp') {
         const golden = /金色|烟花|打断|灯谜/.test(`${job.prompt} ${params.steeringNote ?? ''}`);
         let htmlCode: string;
-        if (this.adapter.providerName === 'dashscope' && !/醒狮|灯谜/.test(job.prompt)) {
+        if (
+          (this.adapter.providerName === 'dashscope' || this.adapter.providerName === 'sub2api') &&
+          !/醒狮|灯谜/.test(job.prompt)
+        ) {
           const gen = await this.adapter.generateSandboxWebapp({
             prompt: job.prompt,
             critiqueReason: params.steeringNote,
