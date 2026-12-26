@@ -1,113 +1,69 @@
+import type { Server as HttpServer } from 'node:http';
 import { serve } from '@hono/node-server';
-import { Hono } from 'hono';
-import { cors } from 'hono/cors';
-import {
-  COURSE_TEMPLATES,
-  HOME_ALLOWED_TOOLS,
-  evaluateCritiqueSpecificity,
-  getCourseTemplate,
-  type ClassSession,
-  type TemplateCode,
-} from '@kid-director/shared';
 import { DashScopeModelAdapter } from './adapters/dashscope.js';
 import { MockModelAdapter } from './adapters/mock.js';
 import type { ModelAdapter } from './adapters/types.js';
+import { createApp } from './app.js';
+import { loadConfig } from './config.js';
+import { KidDirectorDatabase } from './db/database.js';
+import { LocalMediaStorage } from './services/storage.js';
+import { ClassroomWsHub } from './ws/hub.js';
 
-function createModelAdapter(): ModelAdapter {
-  const provider = (process.env.AI_PROVIDER ?? 'mock').toLowerCase();
-  const apiKey = process.env.DASHSCOPE_API_KEY?.trim() ?? '';
-  if (provider === 'dashscope' && apiKey) {
-    return new DashScopeModelAdapter({
-      apiKey,
-      baseUrl: process.env.DASHSCOPE_BASE_URL ?? 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-      llmModel: process.env.DASHSCOPE_LLM_MODEL ?? 'qwen-plus',
-      imageModel: process.env.DASHSCOPE_IMAGE_MODEL ?? 'wanx2.1-t2i-turbo',
-    });
-  }
-  return new MockModelAdapter();
+const config = loadConfig();
+const db = new KidDirectorDatabase(config.dbPath);
+db.ensureDemoSeed(config.retentionDays);
+
+const cleaned = db.cleanupExpiredSessions();
+if (cleaned > 0) {
+  console.log(`[kid-director-server] T+${config.retentionDays} 清理过期课堂 ${cleaned} 场`);
 }
 
-const adapter = createModelAdapter();
-const sessions = new Map<string, ClassSession>();
+const adapter: ModelAdapter =
+  config.aiProvider === 'dashscope'
+    ? new DashScopeModelAdapter({
+        apiKey: config.dashscopeApiKey,
+        baseUrl: config.dashscopeBaseUrl,
+        llmModel: config.dashscopeLlmModel,
+        imageModel: config.dashscopeImageModel,
+        visionModel: config.dashscopeVisionModel,
+        realtimeModel: config.dashscopeRealtimeModel,
+      })
+    : new MockModelAdapter();
 
-const app = new Hono();
+const storage = new LocalMediaStorage(config.uploadsDir);
+const wsHub = new ClassroomWsHub();
+const app = createApp({ config, db, adapter, storage, wsHub });
 
-app.use(
-  '/api/*',
-  cors({
-    origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
-  })
-);
-
-app.get('/api/health', (c) =>
-  c.json({
-    ok: true,
-    service: 'kid-director-server',
-    provider: adapter.providerName,
-    homeAllowedTools: HOME_ALLOWED_TOOLS,
-    timestamp: new Date().toISOString(),
-  })
-);
-
-app.get('/api/templates', (c) => c.json({ templates: COURSE_TEMPLATES }));
-
-app.post('/api/sessions', async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as {
-    templateCode?: TemplateCode;
-    safeMode?: ClassSession['safeMode'];
-    maxQuotaPerSeat?: number;
-  };
-  const code = body.templateCode ?? 'S';
-  if (!getCourseTemplate(code)) {
-    return c.json({ error: `无效课程模板代码: ${code}` }, 400);
+const server = serve(
+  {
+    fetch: app.fetch,
+    port: config.port,
+    hostname: '0.0.0.0',
+  },
+  (info) => {
+    console.log(
+      `[kid-director-server] listening on http://0.0.0.0:${info.port} (provider=${adapter.providerName}, db=${config.dbPath})`
+    );
   }
+) as HttpServer;
 
-  const now = new Date();
-  const expire = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-  const joinCode = String(Math.floor(1000 + Math.random() * 9000));
-  const session: ClassSession = {
-    id: `sess_${Date.now()}`,
-    joinCode,
-    templateCode: code,
-    status: 'active',
-    safeMode: body.safeMode ?? 'standard',
-    maxQuotaPerSeat: body.maxQuotaPerSeat ?? 6,
-    createdAt: now.toISOString(),
-    expireAt: expire.toISOString(),
-  };
+wsHub.attach(server);
 
-  sessions.set(session.id, session);
-  return c.json({ session }, 201);
-});
-
-app.patch('/api/sessions/:id/status', async (c) => {
-  const session = sessions.get(c.req.param('id'));
-  if (!session) return c.json({ error: '课堂不存在' }, 404);
-  const body = (await c.req.json().catch(() => ({}))) as { status?: ClassSession['status'] };
-  if (body.status) {
-    session.status = body.status;
+// 每小时巡检一次 T+7 自动过期数据清理
+const cleanupTimer = setInterval(() => {
+  const count = db.cleanupExpiredSessions();
+  if (count > 0) {
+    console.log(`[kid-director-server] scheduled cleanup removed ${count} expired sessions`);
   }
-  return c.json({ session });
-});
+}, 60 * 60 * 1000);
 
-app.post('/api/speech/correct', async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as {
-    rawText?: string;
-    templateCode?: TemplateCode;
-  };
-  if (!body.rawText?.trim()) {
-    return c.json({ error: 'rawText 不能为空' }, 400);
-  }
-  const result = await adapter.correctChildSpeech(body.rawText, body.templateCode ?? 'S');
-  return c.json(result);
-});
+function shutdown() {
+  clearInterval(cleanupTimer);
+  wsHub.close();
+  server.close();
+  db.close();
+  process.exit(0);
+}
 
-app.post('/api/critique/check', async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { critiqueText?: string };
-  return c.json(evaluateCritiqueSpecificity(body.critiqueText ?? ''));
-});
-
-const port = Number(process.env.PORT ?? 3001);
-serve({ fetch: app.fetch, port }, () => {
-  console.log(`[kid-director-server] listening on http://localhost:${port} (provider=${adapter.providerName})`);
-});
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

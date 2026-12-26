@@ -9,9 +9,28 @@ export type CreationMode = 'image' | 'comic_3panel' | 'mini_web_app';
 export type SessionStatus = 'waiting' | 'active' | 'paused' | 'showcase' | 'ended';
 export type SafeReviewMode = 'standard' | 'strict_pre_approve';
 export type StudentRole = 'director' | 'inspector';
+export type SeatStatus = 'active' | 'review' | 'help' | 'done';
+export type ScreenMode = 'triptych' | 'spot_bug' | 'live_easter_egg';
+export type AuditStatus = 'pending' | 'approved' | 'rejected';
+
+export interface BugPin {
+  id: number;
+  label: string;
+  topPercent: number;
+  leftPercent?: number;
+  rightPercent?: number;
+  bottomPercent?: number;
+}
+
+export interface TaskCardStep {
+  num: string;
+  title: string;
+  desc: string;
+}
 
 export interface CourseTemplate {
   code: TemplateCode;
+  tag: string;
   title: string;
   subtitle: string;
   mode: CreationMode;
@@ -19,6 +38,13 @@ export interface CourseTemplate {
   guideChips: string[];
   minRevisions: number;
   promptGuardrail: string;
+  taskCardSteps: TaskCardStep[];
+  defaultPrompt: string;
+  sampleCritique: string;
+  demoDraftUrl: string;
+  demoFinalUrl: string;
+  demoSketchUrl: string;
+  bugPins: BugPin[];
 }
 
 export interface GrowthProfile {
@@ -31,11 +57,18 @@ export interface GrowthProfile {
 
 export interface ClassSession {
   id: string;
+  title: string;
   joinCode: string;
   templateCode: TemplateCode;
   status: SessionStatus;
   safeMode: SafeReviewMode;
   maxQuotaPerSeat: number;
+  screenMode: ScreenMode;
+  activeShowcaseSeatId: string | null;
+  showBugPins: boolean;
+  apiCostCents: number;
+  safetyBlockCount: number;
+  asrCorrectionCount: number;
   createdAt: string;
   expireAt: string;
 }
@@ -45,31 +78,48 @@ export interface StudentSeat {
   sessionId: string;
   groupNo: number;
   growthProfileId: string;
+  anonCode: string;
   nickname: string;
-  partnerNickname?: string;
+  partnerNickname: string;
   currentRole: StudentRole;
+  step: 1 | 2 | 3 | 4;
   quotaUsed: number;
+  extraQuota: number;
+  status: SeatStatus;
+  workTitle: string;
+  statusNote: string;
+  helperRequestText: string | null;
+  helperPushedText: string | null;
+  updatedAt: string;
 }
 
 export interface CreationVersion {
+  id: string;
+  creationId: string;
   versionNo: number;
   rawAsrText?: string;
   confirmedText: string;
   critiqueReason?: string;
   outputUrl?: string;
   htmlCode?: string;
-  auditStatus: 'pending' | 'approved' | 'rejected';
+  auditStatus: AuditStatus;
+  auditNote?: string;
+  provider: 'mock' | 'dashscope';
   createdAt: string;
 }
 
 export interface Creation {
   id: string;
+  seatId?: string;
   growthProfileId: string;
   sourceProduct: ProductSource;
   templateCode: TemplateCode;
+  title: string;
   sketchUrl?: string;
   versions: CreationVersion[];
   isFinal: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Reflection {
@@ -78,9 +128,61 @@ export interface Reflection {
   aiHelpText: string;
   myChangeText: string;
   voiceAudioUrl?: string;
+  voiceDurationSec: number;
   stickersCount: number;
-  teacherBadge?: string;
-  teacherComment?: string;
+  teacherBadge: string;
+  teacherComment: string;
+  submittedToShowcase: boolean;
+  updatedAt: string;
+}
+
+export interface SeatDetail {
+  seat: StudentSeat;
+  creation: Creation | null;
+  reflection: Reflection | null;
+}
+
+export interface TeacherMetrics {
+  totalSeats: number;
+  revisedSeatsCount: number;
+  revisedRatePercent: number;
+  asrCorrectionCount: number;
+  safetyBlockCount: number;
+  apiCostCents: number;
+  pendingAlertsCount: number;
+}
+
+export interface SessionOverview {
+  session: ClassSession;
+  template: CourseTemplate;
+  seats: SeatDetail[];
+  metrics: TeacherMetrics;
+}
+
+export interface GrowthArchiveItem {
+  creation: Creation;
+  reflection: Reflection | null;
+  sessionTitle?: string;
+}
+
+export interface GrowthArchiveView {
+  profile: GrowthProfile;
+  items: GrowthArchiveItem[];
+}
+
+export interface AsrCorrectionResult {
+  rawText: string;
+  correctedText: string;
+  corrections: Array<{ from: string; to: string }>;
+}
+
+export interface LiveEasterEggResponse {
+  replyText: string;
+  detectedHighlights: string[];
+  followUpQuestion: string;
+  provider: 'mock' | 'dashscope';
+  realtimeReady: boolean;
+  privacyNotice: string;
 }
 
 /** Product B (qwen-live-harness 裁剪居家端) 白名单安全工具集合 */

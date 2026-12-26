@@ -1,0 +1,1283 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  ANONYMOUS_NICKNAMES,
+  HONOR_BADGES,
+  getCourseTemplate,
+  type AuditStatus,
+  type ClassSession,
+  type Creation,
+  type CreationVersion,
+  type GrowthArchiveItem,
+  type GrowthArchiveView,
+  type GrowthProfile,
+  type ProductSource,
+  type Reflection,
+  type SafeReviewMode,
+  type ScreenMode,
+  type SeatDetail,
+  type SeatStatus,
+  type SessionOverview,
+  type SessionStatus,
+  type StudentRole,
+  type StudentSeat,
+  type TeacherMetrics,
+  type TemplateCode,
+} from '@kid-director/shared';
+
+type Row = Record<string, unknown>;
+
+function uid(prefix: string): string {
+  return `${prefix}_${crypto.randomBytes(5).toString('hex')}`;
+}
+
+export class KidDirectorDatabase {
+  readonly db: DatabaseSync;
+
+  constructor(private readonly dbPath: string) {
+    if (dbPath !== ':memory:') {
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    }
+    this.db = new DatabaseSync(dbPath);
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    this.initSchema();
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  private initSchema(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS growth_profiles (
+        id TEXT PRIMARY KEY,
+        anon_code TEXT UNIQUE NOT NULL,
+        nickname TEXT NOT NULL,
+        interest_memory_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS class_sessions (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        join_code TEXT UNIQUE NOT NULL,
+        template_code TEXT NOT NULL,
+        status TEXT NOT NULL,
+        safe_mode TEXT NOT NULL,
+        max_quota_per_seat INTEGER NOT NULL,
+        screen_mode TEXT NOT NULL DEFAULT 'triptych',
+        active_showcase_seat_id TEXT,
+        show_bug_pins INTEGER NOT NULL DEFAULT 1,
+        api_cost_cents INTEGER NOT NULL DEFAULT 0,
+        safety_block_count INTEGER NOT NULL DEFAULT 0,
+        asr_correction_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        expire_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS student_seats (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        group_no INTEGER NOT NULL,
+        growth_profile_id TEXT NOT NULL,
+        nickname TEXT NOT NULL,
+        partner_nickname TEXT NOT NULL,
+        current_role TEXT NOT NULL,
+        step INTEGER NOT NULL DEFAULT 1,
+        quota_used INTEGER NOT NULL DEFAULT 0,
+        extra_quota INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'active',
+        work_title TEXT NOT NULL DEFAULT '',
+        status_note TEXT NOT NULL DEFAULT '',
+        helper_request_text TEXT,
+        helper_pushed_text TEXT,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (session_id) REFERENCES class_sessions(id) ON DELETE CASCADE,
+        FOREIGN KEY (growth_profile_id) REFERENCES growth_profiles(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS creations (
+        id TEXT PRIMARY KEY,
+        seat_id TEXT,
+        growth_profile_id TEXT NOT NULL,
+        source_product TEXT NOT NULL,
+        template_code TEXT NOT NULL,
+        title TEXT NOT NULL,
+        sketch_url TEXT,
+        is_final INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (growth_profile_id) REFERENCES growth_profiles(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS creation_versions (
+        id TEXT PRIMARY KEY,
+        creation_id TEXT NOT NULL,
+        version_no INTEGER NOT NULL,
+        raw_asr_text TEXT,
+        confirmed_text TEXT NOT NULL,
+        critique_reason TEXT,
+        output_url TEXT,
+        html_code TEXT,
+        audit_status TEXT NOT NULL DEFAULT 'approved',
+        audit_note TEXT,
+        provider TEXT NOT NULL DEFAULT 'mock',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (creation_id) REFERENCES creations(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS reflections (
+        creation_id TEXT PRIMARY KEY,
+        idea_text TEXT NOT NULL DEFAULT '',
+        ai_help_text TEXT NOT NULL DEFAULT '',
+        my_change_text TEXT NOT NULL DEFAULT '',
+        voice_audio_url TEXT,
+        voice_duration_sec INTEGER NOT NULL DEFAULT 0,
+        stickers_count INTEGER NOT NULL DEFAULT 0,
+        teacher_badge TEXT NOT NULL DEFAULT '',
+        teacher_comment TEXT NOT NULL DEFAULT '',
+        submitted_to_showcase INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (creation_id) REFERENCES creations(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS home_live_sessions (
+        id TEXT PRIMARY KEY,
+        growth_profile_id TEXT NOT NULL,
+        duration_sec INTEGER NOT NULL DEFAULT 0,
+        daily_cost_cents INTEGER NOT NULL DEFAULT 0,
+        summary_notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (growth_profile_id) REFERENCES growth_profiles(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id TEXT PRIMARY KEY,
+        session_id TEXT,
+        seat_id TEXT,
+        layer TEXT NOT NULL,
+        action TEXT NOT NULL,
+        detail TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    `);
+  }
+
+  /**
+   * T+7 自动清理已过期临时课堂，永久保留 growth_profiles 与成长档案作品
+   */
+  cleanupExpiredSessions(): number {
+    const now = new Date().toISOString();
+    const expired = this.db
+      .prepare(`SELECT id FROM class_sessions WHERE expire_at < ? AND id != 'sess_demo'`)
+      .all(now) as Row[];
+
+    if (expired.length === 0) return 0;
+    const del = this.db.prepare('DELETE FROM class_sessions WHERE id = ?');
+    for (const row of expired) {
+      del.run(String(row.id));
+    }
+    return expired.length;
+  }
+
+  /**
+   * 首次冷启动自动写入深圳周末公益试点完整演示场（教室码 8429，4 组真实联调数据）
+   */
+  ensureDemoSeed(retentionDays = 7): void {
+    const existing = this.db.prepare(`SELECT id FROM class_sessions WHERE id = 'sess_demo'`).get() as Row | undefined;
+    if (existing) return;
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const expireIso = new Date(now.getTime() + retentionDays * 86_400_000).toISOString();
+
+    const profiles: Array<{ id: string; anonCode: string; nickname: string; memories: string[] }> = [
+      {
+        id: 'prof_sz027',
+        anonCode: 'SZ-027',
+        nickname: '乐高侠',
+        memories: ['喜欢未来交通工具与海洋动物', '擅长把复杂结构拆成三步讲清楚'],
+      },
+      {
+        id: 'prof_sz028',
+        anonCode: 'SZ-028',
+        nickname: '闪电猫',
+        memories: [
+          '喜欢醒狮、功夫茶与深圳湾夜景',
+          '做小游戏偏好“先给线索不直接报答案”',
+          '偏好用画线段图理解应用题',
+        ],
+      },
+      {
+        id: 'prof_sz029',
+        anonCode: 'SZ-029',
+        nickname: '暴龙宝',
+        memories: ['喜欢恐龙和炫酷机械装置'],
+      },
+      {
+        id: 'prof_sz030',
+        anonCode: 'SZ-030',
+        nickname: '小海豚',
+        memories: ['关心红树林与白鹭生态保护'],
+      },
+    ];
+
+    const insProf = this.db.prepare(
+      `INSERT OR IGNORE INTO growth_profiles (id, anon_code, nickname, interest_memory_json, created_at) VALUES (?, ?, ?, ?, ?)`
+    );
+    for (const p of profiles) {
+      insProf.run(p.id, p.anonCode, p.nickname, JSON.stringify(p.memories), nowIso);
+    }
+
+    this.db
+      .prepare(
+        `INSERT INTO class_sessions (
+          id, title, join_code, template_code, status, safe_mode, max_quota_per_seat,
+          screen_mode, active_showcase_seat_id, show_bug_pins, api_cost_cents,
+          safety_block_count, asr_correction_count, created_at, expire_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        'sess_demo',
+        '深圳周末公益试点 · 首期小导演体验场',
+        '8429',
+        'S',
+        'active',
+        'standard',
+        6,
+        'triptych',
+        'seat_demo_02',
+        1,
+        380,
+        1,
+        9,
+        nowIso,
+        expireIso
+      );
+
+    // 4 组完整席位
+    const seats = [
+      {
+        id: 'seat_demo_01',
+        groupNo: 1,
+        profileId: 'prof_sz027',
+        nickname: '乐高侠',
+        partner: '星星',
+        role: 'director',
+        step: 4,
+        quotaUsed: 3,
+        status: 'done',
+        workTitle: '深圳湾鲸鱼水陆空校车',
+        statusNote: '已完成三问复盘与 14 秒童声录音',
+        helperReq: null,
+      },
+      {
+        id: 'seat_demo_02',
+        groupNo: 2,
+        profileId: 'prof_sz028',
+        nickname: '闪电猫',
+        partner: '火箭熊',
+        role: 'director',
+        step: 3,
+        quotaUsed: 2,
+        status: 'active',
+        workTitle: '送给爷爷的深圳湾醒狮功夫茶机器人',
+        statusNote: '成功抓出 V1 三处破绽并完成二次迭代',
+        helperReq: null,
+      },
+      {
+        id: 'seat_demo_03',
+        groupNo: 3,
+        profileId: 'prof_sz029',
+        nickname: '暴龙宝',
+        partner: '橘子',
+        role: 'director',
+        step: 3,
+        quotaUsed: 1,
+        status: 'review',
+        workTitle: '醒狮茶机器人（严审拦截例）',
+        statusNote: '自动质检提示：画面出现多肢体异常（3只手），等待教师人工复核',
+        helperReq: null,
+      },
+      {
+        id: 'seat_demo_04',
+        groupNo: 4,
+        profileId: 'prof_sz030',
+        nickname: '小海豚',
+        partner: '糯米',
+        role: 'director',
+        step: 2,
+        quotaUsed: 1,
+        status: 'help',
+        workTitle: '保护深圳湾红树林与白鹭',
+        statusNote: '语音将“白鹭”识别为“白鹿”，请求助教远程修正推送',
+        helperReq: '深圳湾金色夕阳下的红树林与洁白优雅的白鹭起飞，留出干净天空写标题：别让候鸟的家变成塑料仓库',
+      },
+    ];
+
+    const insSeat = this.db.prepare(
+      `INSERT INTO student_seats (
+        id, session_id, group_no, growth_profile_id, nickname, partner_nickname,
+        current_role, step, quota_used, extra_quota, status, work_title,
+        status_note, helper_request_text, helper_pushed_text, updated_at
+      ) VALUES (?, 'sess_demo', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL, ?)`
+    );
+    for (const s of seats) {
+      insSeat.run(
+        s.id,
+        s.groupNo,
+        s.profileId,
+        s.nickname,
+        s.partner,
+        s.role,
+        s.step,
+        s.quotaUsed,
+        s.status,
+        s.workTitle,
+        s.statusNote,
+        s.helperReq,
+        nowIso
+      );
+    }
+
+    const insCreation = this.db.prepare(
+      `INSERT INTO creations (id, seat_id, growth_profile_id, source_product, template_code, title, sketch_url, is_final, created_at, updated_at)
+       VALUES (?, ?, ?, 'class', ?, ?, ?, ?, ?, ?)`
+    );
+    const insVer = this.db.prepare(
+      `INSERT INTO creation_versions (id, creation_id, version_no, raw_asr_text, confirmed_text, critique_reason, output_url, html_code, audit_status, audit_note, provider, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'mock', ?)`
+    );
+    const insRef = this.db.prepare(
+      `INSERT INTO reflections (creation_id, idea_text, ai_help_text, my_change_text, voice_audio_url, voice_duration_sec, stickers_count, teacher_badge, teacher_comment, submitted_to_showcase, updated_at)
+       VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`
+    );
+
+    // 01 组：已定稿
+    insCreation.run('cr_demo_01', 'seat_demo_01', 'prof_sz027', 'A', '深圳湾鲸鱼水陆空校车', '/demo/sketch.jpg', 1, nowIso, nowIso);
+    insVer.run('ver_d1_1', 'cr_demo_01', 1, '画一台鲸鱼校车', '深圳湾透明鲸鱼水陆空三栖校车', null, '/demo/v1.jpg', 'approved', null, nowIso);
+    insVer.run('ver_d1_2', 'cr_demo_01', 2, null, '深圳湾透明鲸鱼水陆空三栖校车', '把灰暗天空换成晴朗深圳湾海面，并加上透明太阳能机翼', '/demo/bus.jpg', 'approved', null, nowIso);
+    insRef.run(
+      'cr_demo_01',
+      '我想设计一辆每天都能看海的鲸鱼水陆空校车，上学路上不堵车。',
+      'AI 帮我做出了透明玻璃顶和阳光下的浪花反光效果。',
+      '第一版没有翅膀，我指挥 AI 加上太阳能羽翼并把车身改圆润。',
+      14,
+      15,
+      '脑洞突破想象奖',
+      '空间构思极具童趣，能清晰描述交通工具的安全规则与能源来源。',
+      1,
+      nowIso
+    );
+
+    // 02 组：闪电猫 & 火箭熊（核心主力组，对应 SZ-028）
+    insCreation.run('cr_demo_02', 'seat_demo_02', 'prof_sz028', 'S', '送给爷爷的深圳湾醒狮功夫茶机器人', '/demo/sketch.jpg', 1, nowIso, nowIso);
+    insVer.run(
+      'ver_d2_1',
+      'cr_demo_02',
+      1,
+      '给爱喝茶的爷爷做一个大红星师泡茶机器人，在马莲春节看烟花',
+      '给爱喝功夫茶的爷爷设计一台未来自动控温醒狮泡茶机器人，圆滚滚大红绒毛造型，两只对称小手端着紫砂壶和白瓷茶杯，背景是深圳湾跨海大桥的新春烟花夜景，温暖皮克斯绘本光影。',
+      null,
+      '/demo/v1.jpg',
+      'approved',
+      null,
+      nowIso
+    );
+    insVer.run(
+      'ver_d2_2',
+      'cr_demo_02',
+      2,
+      null,
+      '给爱喝功夫茶的爷爷设计一台未来自动控温醒狮泡茶机器人，圆滚滚大红绒毛造型，两只对称小手端着紫砂壶和白瓷茶杯，背景是深圳湾跨海大桥的新春烟花夜景，温暖皮克斯绘本光影。',
+      '保留红醒狮主体，去掉多画的第 3 只机械手，把灰暗实验室换成深圳湾烟花夜景和原木茶桌，胸口乱码改成清晰暖光马年图标。',
+      '/demo/v2.jpg',
+      'approved',
+      null,
+      nowIso
+    );
+    insRef.run(
+      'cr_demo_02',
+      '我想给爱喝茶的爷爷设计一台红色醒狮功夫茶机器人，在深圳过年时陪他自动控温泡茶。',
+      'AI 把我的想法和草图变成了很有电影感的 3D 画面，还做出了茶杯里冒热气的细节。',
+      '第一版 AI 画在了冷冰冰的灰暗实验室里，还多画了一只机械手、胸口文字糊成乱码。我指挥它改回温暖的原木茶桌、加上深圳湾烟花，并去掉多余的手臂。',
+      13,
+      18,
+      HONOR_BADGES[0],
+      '孩子在面对 AI 初稿时没有盲目接受，而是主动对照手绘草图，精准指出了背景氛围、手臂数量与胸口乱码三处漏洞，并用清晰的自然语言完成二次迭代，展现出很强的批判性判断与人类主导意识。',
+      1,
+      nowIso
+    );
+
+    // 03 组：严审待人工决策例
+    insCreation.run('cr_demo_03', 'seat_demo_03', 'prof_sz029', 'S', '醒狮茶机器人（严审拦截例）', '/demo/sketch.jpg', 0, nowIso, nowIso);
+    insVer.run(
+      'ver_d3_1',
+      'cr_demo_03',
+      1,
+      '红色醒狮机器人端茶杯',
+      '圆滚滚红色醒狮功夫茶机器人',
+      null,
+      '/demo/v1.jpg',
+      'pending',
+      '自动质检提示：画面出现多肢体异常（3只手），等待教师放行或安全重绘',
+      nowIso
+    );
+
+    // 04 组：请求助教代打字例
+    insCreation.run('cr_demo_04', 'seat_demo_04', 'prof_sz030', 'D', '保护深圳湾红树林与白鹭', '/demo/sketch.jpg', 0, nowIso, nowIso);
+    insVer.run(
+      'ver_d4_1',
+      'cr_demo_04',
+      1,
+      '深圳湾红树林和白鹿飞起来',
+      '深圳湾红树林与洁白优雅的白鹭起飞公益海报',
+      null,
+      '/demo/mangrove.jpg',
+      'approved',
+      null,
+      nowIso
+    );
+  }
+
+  private mapSession(row: Row): ClassSession {
+    return {
+      id: String(row.id),
+      title: String(row.title),
+      joinCode: String(row.join_code),
+      templateCode: String(row.template_code) as TemplateCode,
+      status: String(row.status) as SessionStatus,
+      safeMode: String(row.safe_mode) as SafeReviewMode,
+      maxQuotaPerSeat: Number(row.max_quota_per_seat),
+      screenMode: (String(row.screen_mode || 'triptych') as ScreenMode),
+      activeShowcaseSeatId: row.active_showcase_seat_id ? String(row.active_showcase_seat_id) : null,
+      showBugPins: Boolean(row.show_bug_pins),
+      apiCostCents: Number(row.api_cost_cents ?? 0),
+      safetyBlockCount: Number(row.safety_block_count ?? 0),
+      asrCorrectionCount: Number(row.asr_correction_count ?? 0),
+      createdAt: String(row.created_at),
+      expireAt: String(row.expire_at),
+    };
+  }
+
+  private mapSeat(row: Row): StudentSeat {
+    return {
+      id: String(row.id),
+      sessionId: String(row.session_id),
+      groupNo: Number(row.group_no),
+      growthProfileId: String(row.growth_profile_id),
+      anonCode: String(row.anon_code ?? ''),
+      nickname: String(row.nickname),
+      partnerNickname: String(row.partner_nickname),
+      currentRole: String(row.current_role) as StudentRole,
+      step: Math.min(4, Math.max(1, Number(row.step))) as 1 | 2 | 3 | 4,
+      quotaUsed: Number(row.quota_used),
+      extraQuota: Number(row.extra_quota ?? 0),
+      status: String(row.status) as SeatStatus,
+      workTitle: String(row.work_title ?? ''),
+      statusNote: String(row.status_note ?? ''),
+      helperRequestText: row.helper_request_text ? String(row.helper_request_text) : null,
+      helperPushedText: row.helper_pushed_text ? String(row.helper_pushed_text) : null,
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  private mapCreation(row: Row): Creation {
+    const verRows = this.db
+      .prepare('SELECT * FROM creation_versions WHERE creation_id = ? ORDER BY version_no ASC')
+      .all(String(row.id)) as Row[];
+
+    const versions: CreationVersion[] = verRows.map((v) => ({
+      id: String(v.id),
+      creationId: String(v.creation_id),
+      versionNo: Number(v.version_no),
+      rawAsrText: v.raw_asr_text ? String(v.raw_asr_text) : undefined,
+      confirmedText: String(v.confirmed_text),
+      critiqueReason: v.critique_reason ? String(v.critique_reason) : undefined,
+      outputUrl: v.output_url ? String(v.output_url) : undefined,
+      htmlCode: v.html_code ? String(v.html_code) : undefined,
+      auditStatus: String(v.audit_status) as AuditStatus,
+      auditNote: v.audit_note ? String(v.audit_note) : undefined,
+      provider: (String(v.provider || 'mock') as 'mock' | 'dashscope'),
+      createdAt: String(v.created_at),
+    }));
+
+    return {
+      id: String(row.id),
+      seatId: row.seat_id ? String(row.seat_id) : undefined,
+      growthProfileId: String(row.growth_profile_id),
+      sourceProduct: String(row.source_product) as ProductSource,
+      templateCode: String(row.template_code) as TemplateCode,
+      title: String(row.title),
+      sketchUrl: row.sketch_url ? String(row.sketch_url) : undefined,
+      versions,
+      isFinal: Boolean(row.is_final),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  private mapReflection(row: Row | undefined): Reflection | null {
+    if (!row) return null;
+    return {
+      creationId: String(row.creation_id),
+      ideaText: String(row.idea_text ?? ''),
+      aiHelpText: String(row.ai_help_text ?? ''),
+      myChangeText: String(row.my_change_text ?? ''),
+      voiceAudioUrl: row.voice_audio_url ? String(row.voice_audio_url) : undefined,
+      voiceDurationSec: Number(row.voice_duration_sec ?? 0),
+      stickersCount: Number(row.stickers_count ?? 0),
+      teacherBadge: String(row.teacher_badge ?? HONOR_BADGES[0]),
+      teacherComment: String(row.teacher_comment ?? ''),
+      submittedToShowcase: Boolean(row.submitted_to_showcase),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  listSessions(): ClassSession[] {
+    const rows = this.db.prepare('SELECT * FROM class_sessions ORDER BY created_at DESC').all() as Row[];
+    return rows.map((r) => this.mapSession(r));
+  }
+
+  findSession(idOrCode: string): ClassSession | null {
+    const key = idOrCode.trim();
+    const row = this.db
+      .prepare('SELECT * FROM class_sessions WHERE id = ? OR join_code = ?')
+      .get(key, key) as Row | undefined;
+    if (!row && key === 'demo') {
+      const demoRow = this.db.prepare(`SELECT * FROM class_sessions WHERE id = 'sess_demo'`).get() as Row | undefined;
+      return demoRow ? this.mapSession(demoRow) : null;
+    }
+    return row ? this.mapSession(row) : null;
+  }
+
+  createSession(input: {
+    title?: string;
+    templateCode: TemplateCode;
+    safeMode: SafeReviewMode;
+    maxQuotaPerSeat: number;
+    retentionDays: number;
+  }): ClassSession {
+    const now = new Date();
+    const expire = new Date(now.getTime() + input.retentionDays * 86_400_000);
+    const tpl = getCourseTemplate(input.templateCode);
+
+    let joinCode = String(Math.floor(1000 + Math.random() * 9000));
+    while (this.db.prepare('SELECT 1 FROM class_sessions WHERE join_code = ?').get(joinCode)) {
+      joinCode = String(Math.floor(1000 + Math.random() * 9000));
+    }
+
+    const id = uid('sess');
+    const title = input.title?.trim() || `${tpl?.tag ?? input.templateCode} · 互动创作场`;
+
+    this.db
+      .prepare(
+        `INSERT INTO class_sessions (
+          id, title, join_code, template_code, status, safe_mode, max_quota_per_seat,
+          screen_mode, active_showcase_seat_id, show_bug_pins, api_cost_cents,
+          safety_block_count, asr_correction_count, created_at, expire_at
+        ) VALUES (?, ?, ?, ?, 'active', ?, ?, 'triptych', NULL, 1, 0, 0, 0, ?, ?)`
+      )
+      .run(id, title, joinCode, input.templateCode, input.safeMode, input.maxQuotaPerSeat, now.toISOString(), expire.toISOString());
+
+    return this.findSession(id)!;
+  }
+
+  updateSession(
+    sessionId: string,
+    patch: Partial<{
+      status: SessionStatus;
+      safeMode: SafeReviewMode;
+      templateCode: TemplateCode;
+      screenMode: ScreenMode;
+      activeShowcaseSeatId: string | null;
+      showBugPins: boolean;
+      maxQuotaPerSeat: number;
+    }>
+  ): ClassSession | null {
+    const current = this.findSession(sessionId);
+    if (!current) return null;
+
+    const next = {
+      status: patch.status ?? current.status,
+      safeMode: patch.safeMode ?? current.safeMode,
+      templateCode: patch.templateCode ?? current.templateCode,
+      screenMode: patch.screenMode ?? current.screenMode,
+      activeShowcaseSeatId:
+        patch.activeShowcaseSeatId !== undefined ? patch.activeShowcaseSeatId : current.activeShowcaseSeatId,
+      showBugPins: patch.showBugPins !== undefined ? patch.showBugPins : current.showBugPins,
+      maxQuotaPerSeat: patch.maxQuotaPerSeat ?? current.maxQuotaPerSeat,
+    };
+
+    this.db
+      .prepare(
+        `UPDATE class_sessions
+         SET status = ?, safe_mode = ?, template_code = ?, screen_mode = ?,
+             active_showcase_seat_id = ?, show_bug_pins = ?, max_quota_per_seat = ?
+         WHERE id = ?`
+      )
+      .run(
+        next.status,
+        next.safeMode,
+        next.templateCode,
+        next.screenMode,
+        next.activeShowcaseSeatId,
+        next.showBugPins ? 1 : 0,
+        next.maxQuotaPerSeat,
+        current.id
+      );
+
+    return this.findSession(current.id);
+  }
+
+  incrementSessionCounters(
+    sessionId: string,
+    delta: { apiCostCents?: number; safetyBlockCount?: number; asrCorrectionCount?: number }
+  ): void {
+    this.db
+      .prepare(
+        `UPDATE class_sessions
+         SET api_cost_cents = api_cost_cents + ?,
+             safety_block_count = safety_block_count + ?,
+             asr_correction_count = asr_correction_count + ?
+         WHERE id = ?`
+      )
+      .run(
+        delta.apiCostCents ?? 0,
+        delta.safetyBlockCount ?? 0,
+        delta.asrCorrectionCount ?? 0,
+        sessionId
+      );
+  }
+
+  swapAllSeatRoles(sessionId: string): SeatDetail[] {
+    const now = new Date().toISOString();
+    const rows = this.db
+      .prepare('SELECT id, nickname, partner_nickname, current_role FROM student_seats WHERE session_id = ?')
+      .all(sessionId) as Row[];
+
+    const upd = this.db.prepare(
+      `UPDATE student_seats SET nickname = ?, partner_nickname = ?, current_role = ?, updated_at = ? WHERE id = ?`
+    );
+    for (const r of rows) {
+      const nextRole: StudentRole = String(r.current_role) === 'director' ? 'inspector' : 'director';
+      upd.run(String(r.partner_nickname), String(r.nickname), nextRole, now, String(r.id));
+    }
+
+    return this.getSessionOverview(sessionId)?.seats ?? [];
+  }
+
+  getSeatDetail(seatId: string): SeatDetail | null {
+    const seatRow = this.db
+      .prepare(
+        `SELECT s.*, p.anon_code
+         FROM student_seats s
+         JOIN growth_profiles p ON p.id = s.growth_profile_id
+         WHERE s.id = ?`
+      )
+      .get(seatId) as Row | undefined;
+    if (!seatRow) return null;
+
+    const seat = this.mapSeat(seatRow);
+    const crRow = this.db
+      .prepare('SELECT * FROM creations WHERE seat_id = ? ORDER BY created_at DESC LIMIT 1')
+      .get(seat.id) as Row | undefined;
+
+    const creation = crRow ? this.mapCreation(crRow) : null;
+    const refRow = creation
+      ? (this.db.prepare('SELECT * FROM reflections WHERE creation_id = ?').get(creation.id) as Row | undefined)
+      : undefined;
+
+    return {
+      seat,
+      creation,
+      reflection: this.mapReflection(refRow),
+    };
+  }
+
+  getSessionOverview(idOrCode: string): SessionOverview | null {
+    const session = this.findSession(idOrCode);
+    if (!session) return null;
+
+    const template = getCourseTemplate(session.templateCode) ?? getCourseTemplate('S')!;
+    const seatRows = this.db
+      .prepare(
+        `SELECT s.id
+         FROM student_seats s
+         WHERE s.session_id = ?
+         ORDER BY s.group_no ASC`
+      )
+      .all(session.id) as Row[];
+
+    const seats: SeatDetail[] = [];
+    for (const row of seatRows) {
+      const detail = this.getSeatDetail(String(row.id));
+      if (detail) seats.push(detail);
+    }
+
+    const totalSeats = seats.length;
+    const revisedSeatsCount = seats.filter((d) => (d.creation?.versions.length ?? 0) >= 2).length;
+    const pendingAlertsCount = seats.filter(
+      (d) => d.seat.status === 'review' || d.seat.status === 'help'
+    ).length;
+
+    const metrics: TeacherMetrics = {
+      totalSeats,
+      revisedSeatsCount,
+      revisedRatePercent: totalSeats > 0 ? Math.round((revisedSeatsCount / totalSeats) * 100) : 0,
+      asrCorrectionCount: session.asrCorrectionCount,
+      safetyBlockCount: session.safetyBlockCount,
+      apiCostCents: session.apiCostCents,
+      pendingAlertsCount,
+    };
+
+    return { session, template, seats, metrics };
+  }
+
+  joinOrCreateSeat(
+    sessionId: string,
+    input: { nickname?: string; partnerNickname?: string }
+  ): SeatDetail | null {
+    const session = this.findSession(sessionId);
+    if (!session) return null;
+
+    const countRow = this.db
+      .prepare('SELECT COALESCE(MAX(group_no), 0) AS max_group FROM student_seats WHERE session_id = ?')
+      .get(session.id) as Row;
+    const groupNo = Number(countRow.max_group ?? 0) + 1;
+
+    const now = new Date().toISOString();
+    const nickname =
+      input.nickname?.trim() || ANONYMOUS_NICKNAMES[(groupNo * 2 - 2) % ANONYMOUS_NICKNAMES.length]!;
+    const partnerNickname =
+      input.partnerNickname?.trim() || ANONYMOUS_NICKNAMES[(groupNo * 2 - 1) % ANONYMOUS_NICKNAMES.length]!;
+
+    const profileId = uid('prof');
+    const anonCode = `SZ-${String(100 + Math.floor(Math.random() * 899))}`;
+    this.db
+      .prepare(
+        `INSERT INTO growth_profiles (id, anon_code, nickname, interest_memory_json, created_at)
+         VALUES (?, ?, ?, '[]', ?)`
+      )
+      .run(profileId, anonCode, nickname, now);
+
+    const seatId = uid('seat');
+    const tpl = getCourseTemplate(session.templateCode);
+    this.db
+      .prepare(
+        `INSERT INTO student_seats (
+          id, session_id, group_no, growth_profile_id, nickname, partner_nickname,
+          current_role, step, quota_used, extra_quota, status, work_title, status_note, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 'director', 1, 0, 0, 'active', ?, '已入座，正在绘制纸面草图', ?)`
+      )
+      .run(seatId, session.id, groupNo, profileId, nickname, partnerNickname, tpl?.title ?? '我的 AI 创意作品', now);
+
+    const creationId = uid('cr');
+    this.db
+      .prepare(
+        `INSERT INTO creations (id, seat_id, growth_profile_id, source_product, template_code, title, sketch_url, is_final, created_at, updated_at)
+         VALUES (?, ?, ?, 'class', ?, ?, ?, 0, ?, ?)`
+      )
+      .run(
+        creationId,
+        seatId,
+        profileId,
+        session.templateCode,
+        tpl?.title ?? '我的 AI 创意作品',
+        tpl?.demoSketchUrl ?? '/demo/sketch.jpg',
+        now,
+        now
+      );
+
+    return this.getSeatDetail(seatId);
+  }
+
+  updateSeat(
+    seatId: string,
+    patch: Partial<{
+      step: 1 | 2 | 3 | 4;
+      swapRoles: boolean;
+      addQuota: number;
+      status: SeatStatus;
+      workTitle: string;
+      statusNote: string;
+      helperRequestText: string | null;
+      helperPushedText: string | null;
+    }>
+  ): SeatDetail | null {
+    const detail = this.getSeatDetail(seatId);
+    if (!detail) return null;
+
+    const s = detail.seat;
+    const now = new Date().toISOString();
+
+    const nickname = patch.swapRoles ? s.partnerNickname : s.nickname;
+    const partnerNickname = patch.swapRoles ? s.nickname : s.partnerNickname;
+    const currentRole: StudentRole = patch.swapRoles
+      ? s.currentRole === 'director'
+        ? 'inspector'
+        : 'director'
+      : s.currentRole;
+
+    const extraQuota = s.extraQuota + (patch.addQuota ?? 0);
+    const step = patch.step ?? s.step;
+    const status = patch.status ?? s.status;
+    const workTitle = patch.workTitle ?? s.workTitle;
+    const statusNote = patch.statusNote ?? s.statusNote;
+    const helperRequestText =
+      patch.helperRequestText !== undefined ? patch.helperRequestText : s.helperRequestText;
+    const helperPushedText =
+      patch.helperPushedText !== undefined ? patch.helperPushedText : s.helperPushedText;
+
+    this.db
+      .prepare(
+        `UPDATE student_seats
+         SET nickname = ?, partner_nickname = ?, current_role = ?, step = ?,
+             extra_quota = ?, status = ?, work_title = ?, status_note = ?,
+             helper_request_text = ?, helper_pushed_text = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(
+        nickname,
+        partnerNickname,
+        currentRole,
+        step,
+        extraQuota,
+        status,
+        workTitle,
+        statusNote,
+        helperRequestText,
+        helperPushedText,
+        now,
+        s.id
+      );
+
+    if (patch.workTitle && detail.creation) {
+      this.db
+        .prepare('UPDATE creations SET title = ?, updated_at = ? WHERE id = ?')
+        .run(patch.workTitle, now, detail.creation.id);
+    }
+
+    return this.getSeatDetail(s.id);
+  }
+
+  saveSketch(seatId: string, sketchUrl: string): SeatDetail | null {
+    const detail = this.getSeatDetail(seatId);
+    if (!detail) return null;
+    const now = new Date().toISOString();
+
+    if (detail.creation) {
+      this.db
+        .prepare('UPDATE creations SET sketch_url = ?, updated_at = ? WHERE id = ?')
+        .run(sketchUrl, now, detail.creation.id);
+    } else {
+      const session = this.findSession(detail.seat.sessionId)!;
+      this.db
+        .prepare(
+          `INSERT INTO creations (id, seat_id, growth_profile_id, source_product, template_code, title, sketch_url, is_final, created_at, updated_at)
+           VALUES (?, ?, ?, 'class', ?, ?, ?, 0, ?, ?)`
+        )
+        .run(
+          uid('cr'),
+          detail.seat.id,
+          detail.seat.growthProfileId,
+          session.templateCode,
+          detail.seat.workTitle || '我的创意草图',
+          sketchUrl,
+          now,
+          now
+        );
+    }
+
+    this.db
+      .prepare(`UPDATE student_seats SET status_note = ?, updated_at = ? WHERE id = ?`)
+      .run('已录入纸面手绘草图，准备进入语音表达', now, seatId);
+
+    return this.getSeatDetail(seatId);
+  }
+
+  addCreationVersion(
+    seatId: string,
+    input: {
+      rawAsrText?: string;
+      confirmedText: string;
+      critiqueReason?: string;
+      outputUrl?: string;
+      htmlCode?: string;
+      auditStatus: AuditStatus;
+      auditNote?: string;
+      provider: 'mock' | 'dashscope';
+      templateCode: TemplateCode;
+    }
+  ): { detail: SeatDetail; version: CreationVersion } {
+    const detail = this.getSeatDetail(seatId);
+    if (!detail) throw new Error('席位不存在');
+
+    const now = new Date().toISOString();
+    let creationId = detail.creation?.id;
+    if (!creationId) {
+      creationId = uid('cr');
+      const tpl = getCourseTemplate(input.templateCode);
+      this.db
+        .prepare(
+          `INSERT INTO creations (id, seat_id, growth_profile_id, source_product, template_code, title, sketch_url, is_final, created_at, updated_at)
+           VALUES (?, ?, ?, 'class', ?, ?, ?, 0, ?, ?)`
+        )
+        .run(
+          creationId,
+          detail.seat.id,
+          detail.seat.growthProfileId,
+          input.templateCode,
+          detail.seat.workTitle || tpl?.title || 'AI 创意作品',
+          tpl?.demoSketchUrl ?? '/demo/sketch.jpg',
+          now,
+          now
+        );
+    } else {
+      this.db
+        .prepare('UPDATE creations SET template_code = ?, updated_at = ? WHERE id = ?')
+        .run(input.templateCode, now, creationId);
+    }
+
+    const maxVerRow = this.db
+      .prepare('SELECT COALESCE(MAX(version_no), 0) AS max_ver FROM creation_versions WHERE creation_id = ?')
+      .get(creationId) as Row;
+    const versionNo = Number(maxVerRow.max_ver ?? 0) + 1;
+    const versionId = uid('ver');
+
+    this.db
+      .prepare(
+        `INSERT INTO creation_versions (
+          id, creation_id, version_no, raw_asr_text, confirmed_text, critique_reason,
+          output_url, html_code, audit_status, audit_note, provider, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        versionId,
+        creationId,
+        versionNo,
+        input.rawAsrText ?? null,
+        input.confirmedText,
+        input.critiqueReason ?? null,
+        input.outputUrl ?? null,
+        input.htmlCode ?? null,
+        input.auditStatus,
+        input.auditNote ?? null,
+        input.provider,
+        now
+      );
+
+    const nextSeatStatus: SeatStatus = input.auditStatus === 'pending' ? 'review' : 'active';
+    const nextNote =
+      input.auditStatus === 'pending'
+        ? input.auditNote || '严审模式：作品已生成，等待教师审核放行'
+        : versionNo >= 2
+          ? `已完成第 ${versionNo} 版定向迭代打磨`
+          : '已生成 V1 初稿，请对照草图寻找破绽';
+
+    this.db
+      .prepare(
+        `UPDATE student_seats
+         SET quota_used = quota_used + 1, step = 3, status = ?, status_note = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(nextSeatStatus, nextNote, now, seatId);
+
+    const updated = this.getSeatDetail(seatId)!;
+    const createdVersion = updated.creation!.versions.find((v) => v.id === versionId)!;
+    return { detail: updated, version: createdVersion };
+  }
+
+  reviewVersion(
+    seatId: string,
+    versionNo: number,
+    decision: {
+      approved: boolean;
+      safeReplacementUrl?: string;
+      note?: string;
+    }
+  ): SeatDetail | null {
+    const detail = this.getSeatDetail(seatId);
+    if (!detail?.creation) return null;
+
+    const now = new Date().toISOString();
+    const target = detail.creation.versions.find((v) => v.versionNo === versionNo);
+    if (!target) return null;
+
+    if (decision.approved) {
+      this.db
+        .prepare(`UPDATE creation_versions SET audit_status = 'approved', audit_note = ? WHERE id = ?`)
+        .run(decision.note || '教师已人工复核放行', target.id);
+      this.db
+        .prepare(`UPDATE student_seats SET status = 'active', status_note = ?, updated_at = ? WHERE id = ?`)
+        .run('教师已审核放行，可继续打磨或定稿', now, seatId);
+    } else {
+      this.db
+        .prepare(
+          `UPDATE creation_versions SET audit_status = 'approved', output_url = COALESCE(?, output_url), audit_note = ? WHERE id = ?`
+        )
+        .run(decision.safeReplacementUrl ?? null, decision.note || '教师已拦截异常图并完成安全重绘', target.id);
+      this.db
+        .prepare(`UPDATE student_seats SET status = 'active', status_note = ?, updated_at = ? WHERE id = ?`)
+        .run('已拦截异常画面并自动安全重绘，请孩子继续核对', now, seatId);
+    }
+
+    return this.getSeatDetail(seatId);
+  }
+
+  saveReflection(
+    seatId: string,
+    input: {
+      ideaText: string;
+      aiHelpText: string;
+      myChangeText: string;
+      voiceAudioUrl?: string;
+      voiceDurationSec?: number;
+      submittedToShowcase?: boolean;
+    }
+  ): SeatDetail | null {
+    const detail = this.getSeatDetail(seatId);
+    if (!detail?.creation) return null;
+
+    const now = new Date().toISOString();
+    const existing = detail.reflection;
+    const voiceUrl = input.voiceAudioUrl ?? existing?.voiceAudioUrl ?? null;
+    const voiceDur = input.voiceDurationSec ?? existing?.voiceDurationSec ?? 13;
+    const stickers = existing?.stickersCount ?? 0;
+    const badge = existing?.teacherBadge || HONOR_BADGES[0];
+    const comment =
+      existing?.teacherComment ||
+      '孩子主动完成了从草图构思到抓错改稿的闭环，展现出清晰的人机协作与独立判断能力。';
+    const submitted = input.submittedToShowcase ?? existing?.submittedToShowcase ?? false;
+
+    this.db
+      .prepare(
+        `INSERT INTO reflections (
+          creation_id, idea_text, ai_help_text, my_change_text,
+          voice_audio_url, voice_duration_sec, stickers_count,
+          teacher_badge, teacher_comment, submitted_to_showcase, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(creation_id) DO UPDATE SET
+          idea_text = excluded.idea_text,
+          ai_help_text = excluded.ai_help_text,
+          my_change_text = excluded.my_change_text,
+          voice_audio_url = excluded.voice_audio_url,
+          voice_duration_sec = excluded.voice_duration_sec,
+          submitted_to_showcase = excluded.submitted_to_showcase,
+          updated_at = excluded.updated_at`
+      )
+      .run(
+        detail.creation.id,
+        input.ideaText,
+        input.aiHelpText,
+        input.myChangeText,
+        voiceUrl,
+        voiceDur,
+        stickers,
+        badge,
+        comment,
+        submitted ? 1 : 0,
+        now
+      );
+
+    if (submitted) {
+      this.db
+        .prepare('UPDATE creations SET is_final = 1, updated_at = ? WHERE id = ?')
+        .run(now, detail.creation.id);
+      this.db
+        .prepare(`UPDATE student_seats SET step = 4, status = 'done', status_note = ?, updated_at = ? WHERE id = ?`)
+        .run('已提交三问复盘与童声宣言至大屏发布会', now, seatId);
+      this.db
+        .prepare('UPDATE class_sessions SET active_showcase_seat_id = ? WHERE id = ?')
+        .run(seatId, detail.seat.sessionId);
+    }
+
+    return this.getSeatDetail(seatId);
+  }
+
+  incrementSticker(seatId: string): SeatDetail | null {
+    const detail = this.getSeatDetail(seatId);
+    if (!detail?.creation) return null;
+
+    const now = new Date().toISOString();
+    if (!detail.reflection) {
+      this.saveReflection(seatId, {
+        ideaText: detail.seat.workTitle,
+        aiHelpText: 'AI 帮我将想法可视化。',
+        myChangeText: '我对照草图完成了修改打磨。',
+        submittedToShowcase: true,
+      });
+    }
+
+    this.db
+      .prepare('UPDATE reflections SET stickers_count = stickers_count + 1, updated_at = ? WHERE creation_id = ?')
+      .run(now, detail.creation.id);
+
+    return this.getSeatDetail(seatId);
+  }
+
+  updateAward(
+    seatId: string,
+    patch: { teacherBadge?: string; teacherComment?: string }
+  ): SeatDetail | null {
+    const detail = this.getSeatDetail(seatId);
+    if (!detail?.creation) return null;
+
+    const now = new Date().toISOString();
+    if (!detail.reflection) {
+      this.saveReflection(seatId, {
+        ideaText: detail.seat.workTitle,
+        aiHelpText: 'AI 协助完成了初版画面。',
+        myChangeText: '我完成了定向抓错与优化。',
+      });
+    }
+
+    const current = this.getSeatDetail(seatId)!.reflection!;
+    this.db
+      .prepare('UPDATE reflections SET teacher_badge = ?, teacher_comment = ?, updated_at = ? WHERE creation_id = ?')
+      .run(
+        patch.teacherBadge ?? current.teacherBadge,
+        patch.teacherComment ?? current.teacherComment,
+        now,
+        detail.creation.id
+      );
+
+    return this.getSeatDetail(seatId);
+  }
+
+  getGrowthArchive(codeOrId: string): GrowthArchiveView | null {
+    const key = codeOrId.trim();
+    const profRow = this.db
+      .prepare('SELECT * FROM growth_profiles WHERE id = ? OR UPPER(anon_code) = UPPER(?)')
+      .get(key, key) as Row | undefined;
+    if (!profRow) return null;
+
+    const profile: GrowthProfile = {
+      id: String(profRow.id),
+      anonCode: String(profRow.anon_code),
+      nickname: String(profRow.nickname),
+      interestMemory: JSON.parse(String(profRow.interest_memory_json || '[]')) as string[],
+      createdAt: String(profRow.created_at),
+    };
+
+    const creationRows = this.db
+      .prepare(
+        `SELECT c.*, cs.title AS session_title
+         FROM creations c
+         LEFT JOIN student_seats ss ON ss.id = c.seat_id
+         LEFT JOIN class_sessions cs ON cs.id = ss.session_id
+         WHERE c.growth_profile_id = ?
+         ORDER BY c.created_at DESC`
+      )
+      .all(profile.id) as Row[];
+
+    const items: GrowthArchiveItem[] = creationRows.map((row) => {
+      const creation = this.mapCreation(row);
+      const refRow = this.db
+        .prepare('SELECT * FROM reflections WHERE creation_id = ?')
+        .get(creation.id) as Row | undefined;
+      return {
+        creation,
+        reflection: this.mapReflection(refRow),
+        sessionTitle: row.session_title ? String(row.session_title) : undefined,
+      };
+    });
+
+    return { profile, items };
+  }
+
+  syncHomeCreation(
+    codeOrId: string,
+    input: {
+      title: string;
+      templateCode: TemplateCode;
+      confirmedText: string;
+      critiqueReason?: string;
+      outputUrl?: string;
+      htmlCode?: string;
+      ideaText?: string;
+      myChangeText?: string;
+    }
+  ): GrowthArchiveView | null {
+    const archive = this.getGrowthArchive(codeOrId);
+    if (!archive) return null;
+
+    const now = new Date().toISOString();
+    const creationId = uid('cr_home');
+    this.db
+      .prepare(
+        `INSERT INTO creations (id, seat_id, growth_profile_id, source_product, template_code, title, sketch_url, is_final, created_at, updated_at)
+         VALUES (?, NULL, ?, 'home', ?, ?, '/demo/home-cam.jpg', 1, ?, ?)`
+      )
+      .run(creationId, archive.profile.id, input.templateCode, input.title, now, now);
+
+    this.db
+      .prepare(
+        `INSERT INTO creation_versions (id, creation_id, version_no, raw_asr_text, confirmed_text, critique_reason, output_url, html_code, audit_status, provider, created_at)
+         VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'approved', 'mock', ?)`
+      )
+      .run(
+        uid('ver'),
+        creationId,
+        input.confirmedText,
+        input.confirmedText,
+        input.critiqueReason ?? null,
+        input.outputUrl ?? '/demo/v2.jpg',
+        input.htmlCode ?? null,
+        now
+      );
+
+    this.db
+      .prepare(
+        `INSERT INTO reflections (creation_id, idea_text, ai_help_text, my_change_text, voice_audio_url, voice_duration_sec, stickers_count, teacher_badge, teacher_comment, submitted_to_showcase, updated_at)
+         VALUES (?, ?, ?, ?, NULL, 12, 1, '居家自主创客', ?, 0, ?)`
+      )
+      .run(
+        creationId,
+        input.ideaText || `居家 1 对 1 创作：${input.title}`,
+        '通过 Qwen Live 识别书桌手绘草图，后台白名单沙箱异步生成互动作品。',
+        input.myChangeText || '中途实时打断要求把烟花改为金色，并坚持答错只给线索不直接报答案。',
+        '居家伴学模式下依然保持主动设定规则与反思，未触发偷懒抄答案行为。',
+        now
+      );
+
+    return this.getGrowthArchive(archive.profile.id);
+  }
+
+  updateProfileMemory(codeOrId: string, memories: string[]): GrowthProfile | null {
+    const archive = this.getGrowthArchive(codeOrId);
+    if (!archive) return null;
+
+    const clean = memories.map((m) => m.trim()).filter(Boolean).slice(0, 12);
+    this.db
+      .prepare('UPDATE growth_profiles SET interest_memory_json = ? WHERE id = ?')
+      .run(JSON.stringify(clean), archive.profile.id);
+
+    return this.getGrowthArchive(archive.profile.id)?.profile ?? null;
+  }
+
+  logAudit(entry: {
+    sessionId?: string;
+    seatId?: string;
+    layer: string;
+    action: string;
+    detail: string;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT INTO audit_logs (id, session_id, seat_id, layer, action, detail, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        uid('log'),
+        entry.sessionId ?? null,
+        entry.seatId ?? null,
+        entry.layer,
+        entry.action,
+        entry.detail.slice(0, 400),
+        new Date().toISOString()
+      );
+  }
+}

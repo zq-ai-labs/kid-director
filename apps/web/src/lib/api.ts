@@ -1,0 +1,275 @@
+import type {
+  AsrCorrectionResult,
+  ClassSession,
+  CourseTemplate,
+  CreationVersion,
+  GrowthArchiveView,
+  GrowthProfile,
+  LiveEasterEggResponse,
+  SafeReviewMode,
+  ScreenMode,
+  SeatDetail,
+  SessionOverview,
+  SessionStatus,
+  TemplateCode,
+} from '@kid-director/shared';
+
+export function getApiBase(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, '');
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname || 'localhost';
+    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    return `${protocol}//${host}:3001`;
+  }
+  return 'http://localhost:3001';
+}
+
+export function getWsUrl(sessionId: string): string {
+  const base = getApiBase();
+  const wsBase = base.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
+  return `${wsBase}/ws?sessionId=${encodeURIComponent(sessionId)}`;
+}
+
+export function resolveMediaUrl(url?: string | null): string {
+  if (!url) return '/demo/v2.jpg';
+  if (url.startsWith('/uploads/')) {
+    return `${getApiBase()}${url}`;
+  }
+  return url;
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code?: string,
+    public readonly coachPrompt?: string,
+    public readonly checklist?: string[]
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${getApiBase()}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+    cache: 'no-store',
+  });
+
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new ApiError(
+      String(data.error || `请求失败 (HTTP ${res.status})`),
+      res.status,
+      typeof data.code === 'string' ? data.code : undefined,
+      typeof data.coachPrompt === 'string' ? data.coachPrompt : undefined,
+      Array.isArray(data.checklist) ? (data.checklist as string[]) : undefined
+    );
+  }
+  return data as T;
+}
+
+export interface HealthInfo {
+  ok: boolean;
+  service: string;
+  provider: 'mock' | 'dashscope';
+  realtimeModel: string;
+  realtimeReady: boolean;
+  retentionDays: number;
+  homeAllowedTools: string[];
+  timestamp: string;
+}
+
+export const api = {
+  getHealth: () => request<HealthInfo>('/api/health'),
+
+  getTemplates: () =>
+    request<{ templates: CourseTemplate[]; badges: string[] }>('/api/templates'),
+
+  listSessions: () => request<{ sessions: ClassSession[] }>('/api/sessions'),
+
+  createSession: (payload: {
+    title?: string;
+    templateCode: TemplateCode;
+    safeMode: SafeReviewMode;
+    maxQuotaPerSeat: number;
+  }) =>
+    request<{ session: ClassSession; overview: SessionOverview }>('/api/sessions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getSessionOverview: (idOrCode: string) =>
+    request<SessionOverview>(`/api/sessions/${encodeURIComponent(idOrCode)}`),
+
+  updateSession: (
+    sessionId: string,
+    patch: Partial<{
+      status: SessionStatus;
+      safeMode: SafeReviewMode;
+      templateCode: TemplateCode;
+      screenMode: ScreenMode;
+      activeShowcaseSeatId: string | null;
+      showBugPins: boolean;
+      maxQuotaPerSeat: number;
+    }>
+  ) =>
+    request<{ session: ClassSession; overview: SessionOverview }>(
+      `/api/sessions/${encodeURIComponent(sessionId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    ),
+
+  swapAllRoles: (sessionId: string) =>
+    request<{ ok: boolean; seats: SeatDetail[] }>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/swap-roles`,
+      { method: 'POST' }
+    ),
+
+  joinSeat: (sessionIdOrCode: string, payload: { nickname?: string; partnerNickname?: string }) =>
+    request<{ seatDetail: SeatDetail }>(
+      `/api/sessions/${encodeURIComponent(sessionIdOrCode)}/seats`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  updateSeat: (
+    seatId: string,
+    patch: Partial<{
+      step: 1 | 2 | 3 | 4;
+      swapRoles: boolean;
+      addQuota: number;
+      workTitle: string;
+      requestHelperDraft: string;
+      pushHelperText: string;
+    }>
+  ) =>
+    request<{ seatDetail: SeatDetail }>(`/api/seats/${encodeURIComponent(seatId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  uploadSketch: (seatId: string, payload: { imageDataUrl?: string; demoUrl?: string }) =>
+    request<{ seatDetail: SeatDetail }>(`/api/seats/${encodeURIComponent(seatId)}/sketch`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  correctSpeech: (payload: { rawText: string; templateCode: TemplateCode; sessionId?: string }) =>
+    request<AsrCorrectionResult>('/api/speech/correct', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  generateArtworkOrWebapp: (
+    seatId: string,
+    payload: {
+      rawAsrText?: string;
+      confirmedText?: string;
+      critiqueReason?: string;
+      templateCode?: TemplateCode;
+      forceRevision?: boolean;
+    }
+  ) =>
+    request<{ seatDetail: SeatDetail; version: CreationVersion; summaryNote?: string }>(
+      `/api/seats/${encodeURIComponent(seatId)}/generate`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  reviewVersion: (seatId: string, versionNo: number, payload: { approved: boolean; note?: string }) =>
+    request<{ seatDetail: SeatDetail }>(
+      `/api/seats/${encodeURIComponent(seatId)}/versions/${versionNo}/review`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  saveReflection: (
+    seatId: string,
+    payload: {
+      ideaText: string;
+      aiHelpText: string;
+      myChangeText: string;
+      voiceDataUrl?: string;
+      voiceDurationSec?: number;
+      submittedToShowcase?: boolean;
+    }
+  ) =>
+    request<{ seatDetail: SeatDetail }>(`/api/seats/${encodeURIComponent(seatId)}/reflection`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  addSticker: (seatId: string) =>
+    request<{ seatDetail: SeatDetail; stickersCount: number }>(
+      `/api/seats/${encodeURIComponent(seatId)}/stickers`,
+      { method: 'POST' }
+    ),
+
+  updateAward: (seatId: string, payload: { teacherBadge?: string; teacherComment?: string }) =>
+    request<{ seatDetail: SeatDetail }>(`/api/seats/${encodeURIComponent(seatId)}/award`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  liveEasterEgg: (
+    sessionIdOrCode: string,
+    payload: { questionText?: string; sketchDataUrl?: string; studentNickname?: string }
+  ) =>
+    request<LiveEasterEggResponse>(
+      `/api/sessions/${encodeURIComponent(sessionIdOrCode)}/live-easter-egg`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  getGrowthArchive: (codeOrId: string) =>
+    request<GrowthArchiveView>(`/api/profiles/${encodeURIComponent(codeOrId)}`),
+
+  syncHomeCreation: (
+    codeOrId: string,
+    payload: {
+      title: string;
+      templateCode: TemplateCode;
+      confirmedText: string;
+      critiqueReason?: string;
+      outputUrl?: string;
+      ideaText?: string;
+      myChangeText?: string;
+    }
+  ) =>
+    request<GrowthArchiveView>(`/api/profiles/${encodeURIComponent(codeOrId)}/home-sync`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateProfileMemory: (codeOrId: string, memories: string[]) =>
+    request<{ profile: GrowthProfile }>(`/api/profiles/${encodeURIComponent(codeOrId)}/memory`, {
+      method: 'PUT',
+      body: JSON.stringify({ memories }),
+    }),
+
+  checkFeynman: (message: string) =>
+    request<{ isShortcutAsk: boolean; mentorReply: string; allowedTools: string[] }>(
+      '/api/home/feynman',
+      {
+        method: 'POST',
+        body: JSON.stringify({ message }),
+      }
+    ),
+};

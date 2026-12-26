@@ -7,16 +7,19 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test src/app.test.ts",
     "start": "node dist/index.js",
     "clean": "rm -rf dist"
   },
   "dependencies": {
     "@hono/node-server": "^1.14.1",
     "@kid-director/shared": "workspace:*",
-    "hono": "^4.7.6"
+    "hono": "^4.7.6",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.19.3"
   }
 }
