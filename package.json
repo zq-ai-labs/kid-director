@@ -1,0 +1,21 @@
+{
+  "name": "kid-director",
+  "version": "0.1.0",
+  "private": true,
+  "description": "KidDirector — Dual-line Kids AI Creativity Classroom & Home Live Companion (Class + Home)",
+  "packageManager": "pnpm@11.28.5",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @kid-director/server --filter @kid-director/web dev",
+    "dev:server": "pnpm --filter @kid-director/server dev",
+    "dev:web": "pnpm --filter @kid-director/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "clean": "pnpm -r clean"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}
