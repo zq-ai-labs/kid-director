@@ -83,20 +83,57 @@ export function createApp(deps: AppDeps): Hono {
     });
   });
 
-  // 健康检查 & 元数据
-  app.get('/api/health', (c) =>
-    c.json({
+  // 健康检查 & 元数据（含各能力通道就绪态，方便前端诚实展示语音预留态与大模型接入态）
+  app.get('/api/health', (c) => {
+    const hasDashscopeVoice = config.aiProvider === 'dashscope' && Boolean(config.dashscopeApiKey);
+    return c.json({
       ok: true,
       service: 'kid-director-server',
       provider: adapter.providerName,
       llmModel: adapter.llmModel,
       realtimeModel: adapter.realtimeModel,
       realtimeReady: adapter.realtimeReady,
+      capabilities: {
+        llm: {
+          status: adapter.providerName === 'mock' ? 'mock' : 'active',
+          label:
+            adapter.providerName === 'sub2api'
+              ? `sub2api 代理在线 · ${adapter.llmModel}`
+              : adapter.providerName === 'dashscope'
+                ? `阿里云百炼在线 · ${adapter.llmModel}`
+                : 'Mock 零费用离线推理引擎',
+          detail:
+            adapter.providerName === 'sub2api'
+              ? '已接入 DeepSeek V4.1，负责同音纠偏、灵感引导、改稿助手、沙箱生成与苏格拉底伴学'
+              : '通过统一 ModelAdapter 无缝切换模型通道',
+        },
+        speechAsr: {
+          status: hasDashscopeVoice ? 'active' : 'reserved',
+          label: hasDashscopeVoice ? '云端语音转写（Paraformer）在线' : '语音转写（ASR）已预留界面与接口',
+          detail: hasDashscopeVoice
+            ? '支持耳麦按住说话与后端录音实时转写'
+            : '暂未接入外部云端语音模型，已预留耳麦交互位并支持文字/灵感一键输入与语义纠偏',
+        },
+        speechTts: {
+          status: hasDashscopeVoice ? 'active' : 'reserved',
+          label: hasDashscopeVoice ? '云端童声播报（CosyVoice）在线' : '童声播报（TTS）已预留接口',
+          detail: hasDashscopeVoice
+            ? '已启用柔和中文语音合成播报'
+            : '暂未接入云端 TTS，核对门控自动平滑降级为浏览器原生中文朗读',
+        },
+        realtimeVoice: {
+          status: hasDashscopeVoice ? 'active' : 'reserved',
+          label: hasDashscopeVoice ? '全双工实时音视频在线' : '全双工语音伴学已预留界面与通道',
+          detail: hasDashscopeVoice
+            ? `已连接 ${adapter.realtimeModel}`
+            : `暂未接入实时音频流模型，当前由 ${adapter.llmModel} 提供低延迟文字伴学与草图互动`,
+        },
+      },
       retentionDays: config.retentionDays,
       homeAllowedTools: HOME_ALLOWED_TOOLS,
       timestamp: new Date().toISOString(),
-    })
-  );
+    });
+  });
 
   app.get('/api/templates', (c) =>
     c.json({
@@ -415,6 +452,80 @@ export function createApp(deps: AppDeps): Hono {
       db.incrementSessionCounters(body.sessionId, { asrCorrectionCount: result.corrections.length });
     }
     return c.json(result);
+  });
+
+  // AI 灵感小灯塔：围绕课堂主题给出 3 个启发式细节维度（绝不替孩子包办成品）
+  app.post('/api/ai/inspiration', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      templateCode?: TemplateCode;
+      currentText?: string;
+    };
+    const templateCode = body.templateCode ?? 'S';
+    const currentText = body.currentText?.trim() ?? '';
+    if (currentText) {
+      const l1 = checkL1InputGuardrail(currentText, templateCode);
+      if (!l1.allowed && l1.layer === 'L1_SAFETY') {
+        return c.json({ error: l1.gentleRedirect || '请使用温暖正向的创意描述哦' }, 400);
+      }
+    }
+
+    if (adapter.generateInspirationHints) {
+      const res = await adapter.generateInspirationHints({ templateCode, currentText });
+      return c.json(res);
+    }
+    const tpl = getCourseTemplate(templateCode);
+    return c.json({
+      coachTip: `挑 1 个「${tpl?.title ?? '今日创作'}」的细节维度补充进去吧！`,
+      suggestions: (tpl?.guideChips ?? ['温暖灯光', '主角配饰', '贴心动作']).slice(0, 3).map((chip, idx) => ({
+        angle: ['主角细节', '场景氛围', '故事动作'][idx] ?? '画面亮点',
+        question: `要不要把「${chip}」放进画面里？`,
+        appendSnippet: chip,
+      })),
+      provider: adapter.providerName,
+      llmModel: adapter.llmModel,
+    });
+  });
+
+  // AI 批判性改稿向导：帮孩子把笼统吐槽转化为「保留 + 位置 + 替换」的具体导演指令
+  app.post('/api/ai/critique-helper', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      templateCode?: TemplateCode;
+      currentPrompt?: string;
+      vagueCritique?: string;
+    };
+    const templateCode = body.templateCode ?? 'S';
+    const currentPrompt = body.currentPrompt?.trim() || getCourseTemplate(templateCode)?.defaultPrompt || '';
+    const vagueCritique = body.vagueCritique?.trim() || '';
+
+    if (vagueCritique) {
+      const l1 = checkL1InputGuardrail(vagueCritique, templateCode);
+      if (!l1.allowed && l1.layer === 'L1_SAFETY') {
+        return c.json({ error: l1.gentleRedirect || '请用友善具体的语言提修改建议哦' }, 400);
+      }
+    }
+
+    if (adapter.generateCritiqueSuggestions) {
+      const res = await adapter.generateCritiqueSuggestions({
+        templateCode,
+        currentPrompt,
+        vagueCritique,
+      });
+      return c.json(res);
+    }
+
+    const tpl = getCourseTemplate(templateCode);
+    return c.json({
+      encouragement: '好导演改稿三步法：保留主角 + 指出位置 + 说明换成什么样！',
+      suggestions: [
+        {
+          focus: '优化光影氛围',
+          rewriteSentence: tpl?.sampleCritique || '保留主角不变，把背景换成温暖柔和的灯光与温馨氛围',
+          whyItHelps: '保留原创主角同时改善整体氛围',
+        },
+      ],
+      provider: adapter.providerName,
+      llmModel: adapter.llmModel,
+    });
   });
 
   // iPad Safari 兼容后端音频转写 + 儿童同音轻纠偏（Paraformer/Qwen-Omni/Mock）

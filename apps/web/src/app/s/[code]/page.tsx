@@ -12,16 +12,21 @@ import {
   Columns2,
   Eye,
   HelpCircle,
+  Lightbulb,
   Lock,
   Mic,
+  PenTool,
   Send,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   UserPlus,
+  Wand2,
 } from 'lucide-react';
 import {
   COURSE_TEMPLATES,
+  type CritiqueHelperResponse,
+  type InspirationResponse,
   type SeatDetail,
   type SessionOverview,
   type TemplateCode,
@@ -32,6 +37,7 @@ import { buildPortalUrl } from '@/lib/portals';
 import { useClassroomWs } from '@/lib/useClassroomWs';
 import { AppHeader } from '@/components/AppHeader';
 import { CompareCurtain } from '@/components/CompareCurtain';
+import { SketchPad } from '@/components/SketchPad';
 import { ToastBanner, useToast } from '@/components/Toast';
 import { SpeakButton, VoiceDeclarationBar, VoiceDictationDisc } from '@/components/VoiceControls';
 
@@ -55,9 +61,14 @@ export default function StudentWorkspacePage() {
 
   // Step 1-4 状态
   const [step, setStep] = useState<1 | 2 | 3 | 4>(3);
+  const [sketchMode, setSketchMode] = useState<'photo' | 'draw'>('photo');
+  const [savingSketch, setSavingSketch] = useState(false);
+  const [voiceReserved, setVoiceReserved] = useState(true);
   const [promptText, setPromptText] = useState('');
   const [rawAsrText, setRawAsrText] = useState('');
   const [corrections, setCorrections] = useState<Array<{ from: string; to: string }>>([]);
+  const [inspirationLoading, setInspirationLoading] = useState(false);
+  const [inspirationData, setInspirationData] = useState<InspirationResponse | null>(null);
 
   // Step 3 画布对比与思考向导
   const [compareLayout, setCompareLayout] = useState<'curtain' | 'side'>('curtain');
@@ -67,6 +78,8 @@ export default function StudentWorkspacePage() {
   const [showPins, setShowPins] = useState(true);
   const [critiqueInput, setCritiqueInput] = useState('');
   const [coachBubble, setCoachBubble] = useState<{ text: string; checklist?: string[] } | null>(null);
+  const [critiqueHelperLoading, setCritiqueHelperLoading] = useState(false);
+  const [critiqueHelperData, setCritiqueHelperData] = useState<CritiqueHelperResponse | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
 
   // 模块 B 三格故事专属分镜草稿与定向改格选择
@@ -109,6 +122,12 @@ export default function StudentWorkspacePage() {
 
   useEffect(() => {
     fetchOverview();
+    api
+      .getHealth()
+      .then((h) => {
+        setVoiceReserved(h.capabilities?.speechAsr.status !== 'active');
+      })
+      .catch(() => setVoiceReserved(true));
   }, [fetchOverview]);
 
   const activeSeatDetail: SeatDetail | null = useMemo(() => {
@@ -261,6 +280,56 @@ export default function StudentWorkspacePage() {
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleSaveCanvasSketch = async (dataUrl: string) => {
+    if (!activeSeatDetail || savingSketch) return;
+    setSavingSketch(true);
+    try {
+      const res = await api.uploadSketch(activeSeatDetail.seat.id, { imageDataUrl: dataUrl });
+      syncSeatInOverview(res.seatDetail);
+      setSketchMode('photo');
+      showToast('在线手绘草图已保存为你的对照基准！');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存手绘草图失败');
+    } finally {
+      setSavingSketch(false);
+    }
+  };
+
+  const handleFetchInspiration = async () => {
+    if (inspirationLoading) return;
+    setInspirationLoading(true);
+    try {
+      const res = await api.getAiInspiration({
+        templateCode: activeTemplate.code,
+        currentText: promptText,
+      });
+      setInspirationData(res);
+      showToast('AI 灵感小灯塔已点亮，选 1 个方向补充你的细节吧');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '灵感小灯塔暂时忙碌，可以直接点下方词块');
+    } finally {
+      setInspirationLoading(false);
+    }
+  };
+
+  const handleFetchCritiqueHelper = async (vagueHint?: string) => {
+    if (critiqueHelperLoading) return;
+    setCritiqueHelperLoading(true);
+    try {
+      const res = await api.getAiCritiqueHelper({
+        templateCode: activeTemplate.code,
+        currentPrompt: promptText || activeTemplate.defaultPrompt,
+        vagueCritique: vagueHint ?? critiqueInput,
+      });
+      setCritiqueHelperData(res);
+      showToast('已生成 3 条导演改稿句式参考，点击即可填入并按你的想法微调');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '改稿助手暂时忙碌，请直接输入修改位置与新样子');
+    } finally {
+      setCritiqueHelperLoading(false);
+    }
   };
 
   const handleVoiceTranscript = async (rawText: string, simulated: boolean) => {
@@ -715,36 +784,72 @@ export default function StudentWorkspacePage() {
               </button>
             </div>
 
-            <div className="lg:col-span-7 bg-white border border-[var(--border)] rounded-3xl p-4 flex flex-col shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
-              <div className="relative flex-1 min-h-[340px] rounded-2xl overflow-hidden bg-[var(--bg)]">
-                <img
-                  src={resolveMediaUrl(sketchSrc)}
-                  alt="手绘草图"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute top-3.5 left-3.5 px-3 py-1.5 rounded-full glass-dark text-white text-xs font-medium flex items-center gap-1.5">
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>
-                    已录入 · {String(seat.groupNo).padStart(2, '0')}组 {seat.nickname} 的纸面草图
-                  </span>
+            <div className="lg:col-span-7 bg-white border border-[var(--border)] rounded-3xl p-4 flex flex-col gap-3 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <span className="text-xs font-medium text-[var(--muted)]">
+                  {sketchMode === 'draw' ? '在线手绘草图画板（支持平板触屏与鼠标）' : '已录入的纸面草图基准'}
+                </span>
+                <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setSketchMode('photo')}
+                    className={`px-3 py-1 rounded-[10px] font-medium inline-flex items-center gap-1.5 transition ${
+                      sketchMode === 'photo'
+                        ? 'bg-white text-[var(--ink)] shadow-sm'
+                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>拍照 / 传草图</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSketchMode('draw')}
+                    className={`px-3 py-1 rounded-[10px] font-medium inline-flex items-center gap-1.5 transition ${
+                      sketchMode === 'draw'
+                        ? 'bg-white text-[var(--ink)] shadow-sm'
+                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    <PenTool className="w-3.5 h-3.5 text-[#E06D3B]" />
+                    <span>在线画草图</span>
+                  </button>
                 </div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handleUploadSketchFile}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="absolute bottom-3.5 right-3.5 px-3.5 py-2 rounded-full glass-light text-zinc-900 text-xs font-medium shadow-md hover:opacity-90 transition flex items-center gap-1.5"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>拍照 / 更换纸面草图</span>
-                </button>
               </div>
+
+              {sketchMode === 'draw' ? (
+                <SketchPad saving={savingSketch} onSaveSketch={handleSaveCanvasSketch} />
+              ) : (
+                <div className="relative flex-1 min-h-[320px] rounded-2xl overflow-hidden bg-[var(--bg)]">
+                  <img
+                    src={resolveMediaUrl(sketchSrc)}
+                    alt="手绘草图"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute top-3.5 left-3.5 px-3 py-1.5 rounded-full glass-dark text-white text-xs font-medium flex items-center gap-1.5">
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>
+                      已录入 · {String(seat.groupNo).padStart(2, '0')}组 {seat.nickname} 的手绘草图
+                    </span>
+                  </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handleUploadSketchFile}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="absolute bottom-3.5 right-3.5 px-3.5 py-2 rounded-full glass-light text-zinc-900 text-xs font-medium shadow-md hover:opacity-90 transition flex items-center gap-1.5"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>拍照 / 更换纸面草图</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -754,16 +859,26 @@ export default function StudentWorkspacePage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             <div className="lg:col-span-5 bg-white border border-[var(--border)] rounded-3xl p-7 flex flex-col justify-between shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
               <div>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-[var(--muted)]">第一步 · 口述想法</span>
-                  <span className="inline-flex items-center gap-1.5 text-xs text-emerald-600 font-medium">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    耳麦防串音已就绪
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--muted)]">第一步 · 表达想法</span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                      voiceReserved ? 'text-amber-700' : 'text-emerald-600'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${voiceReserved ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                    />
+                    {voiceReserved ? '语音接口已预留' : '耳麦防串音已就绪'}
                   </span>
                 </div>
-                <h2 className="text-xl font-semibold tracking-tight mt-2">对着耳麦，把画讲给 AI 听</h2>
+                <h2 className="text-xl font-semibold tracking-tight mt-2">
+                  {voiceReserved ? '把画讲给 AI 听，或用灵感小灯塔补充' : '对着耳麦，把画讲给 AI 听'}
+                </h2>
                 <p className="text-xs text-[var(--muted)] mt-1.5 leading-relaxed">
-                  不用一口气说完，可多次点击补充。识别后会先让你和搭档核对文字，绝不会误发。
+                  {voiceReserved
+                    ? '云端语音识别已预留交互位，当前可点击圆盘体验示例纠偏，或直接在右侧输入文字与点选 AI 灵感胶囊。'
+                    : '不用一口气说完，可多次点击补充。识别后会先让你和搭档核对文字，绝不会误发。'}
                 </p>
               </div>
 
@@ -771,11 +886,54 @@ export default function StudentWorkspacePage() {
                 sampleText="嗯那个给爱喝功夫茶的爷爷设计一台大红星师泡茶机器人，在马莲春节深圳湾看烟花，温暖绘本风格"
                 templateCode={activeTemplate.code}
                 sessionId={session.id}
+                voiceReserved={voiceReserved}
                 onTranscript={handleVoiceTranscript}
               />
 
-              <div className="pt-4 border-t border-[var(--border)]">
-                <div className="text-xs text-[var(--muted)] mb-2.5">灵感词块 · 点一下补充细节</div>
+              <div className="pt-4 border-t border-[var(--border)] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs text-[var(--muted)]">灵感词块 · 点一下补充细节</div>
+                  <button
+                    type="button"
+                    disabled={inspirationLoading}
+                    onClick={handleFetchInspiration}
+                    className="px-2.5 py-1 rounded-full bg-[#E06D3B]/10 hover:bg-[#E06D3B]/15 text-[#E06D3B] text-xs font-medium inline-flex items-center gap-1 transition disabled:opacity-60"
+                  >
+                    <Lightbulb className="w-3.5 h-3.5" />
+                    <span>{inspirationLoading ? 'AI 构思中...' : 'AI 灵感小灯塔'}</span>
+                  </button>
+                </div>
+
+                {inspirationData && (
+                  <div className="p-3 rounded-2xl bg-[var(--bg)] border border-[#E06D3B]/25 space-y-2">
+                    <div className="text-[11px] font-medium text-[#E06D3B] leading-relaxed">
+                      {inspirationData.coachTip}
+                    </div>
+                    <div className="space-y-1.5">
+                      {inspirationData.suggestions.map((item, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setPromptText((prev) =>
+                              `${prev.trim()}${prev.trim() ? '，' : ''}${item.appendSnippet}`
+                            );
+                            showToast(`已补充「${item.angle}」细节，记得在右侧核对微调`);
+                          }}
+                          className="w-full text-left p-2.5 rounded-xl bg-white border border-[var(--border)] hover:border-[#E06D3B] transition space-y-0.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-[var(--ink)]">{item.angle}</span>
+                            <span className="text-[#E06D3B] font-medium">+ 点此加入</span>
+                          </div>
+                          <div className="text-[11px] text-[var(--muted)]">{item.question}</div>
+                          <div className="text-xs text-[var(--ink)] font-medium">{item.appendSnippet}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap gap-1.5">
                   {activeTemplate.guideChips.map((chip) => (
                     <button
@@ -1277,6 +1435,15 @@ export default function StudentWorkspacePage() {
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
+                      disabled={critiqueHelperLoading}
+                      onClick={() => handleFetchCritiqueHelper(critiqueInput)}
+                      className="px-3 py-1.5 rounded-full bg-[#E06D3B] hover:bg-[#cf5e2e] text-white text-xs font-medium inline-flex items-center gap-1 transition disabled:opacity-60"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      <span>{critiqueHelperLoading ? 'AI 构思改稿句式中...' : '让 AI 给我 3 条改稿句式参考'}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
                         setCritiqueInput(activeTemplate.sampleCritique);
                         setCoachBubble(null);
@@ -1297,6 +1464,48 @@ export default function StudentWorkspacePage() {
               </div>
             )}
 
+            {/* AI 批判性改稿句式参考面板（由 DeepSeek V4.1 结合当前画面生成） */}
+            {critiqueHelperData && (
+              <div className="max-w-4xl mx-auto rounded-3xl bg-white border border-[#E06D3B]/35 p-4 shadow-[0_8px_28px_rgb(0,0,0,0.05)] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#E06D3B]">
+                    <Wand2 className="w-4 h-4 shrink-0" />
+                    <span>{critiqueHelperData.encouragement}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCritiqueHelperData(null)}
+                    className="text-xs text-[var(--muted)] hover:text-[var(--ink)] shrink-0"
+                  >
+                    收起
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  {critiqueHelperData.suggestions.map((s, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        setCritiqueInput(s.rewriteSentence);
+                        setCoachBubble(null);
+                        showToast(`已填入「${s.focus}」句式，你可以改几个字再点击重绘`);
+                      }}
+                      className="text-left p-3 rounded-2xl bg-[var(--bg)] border border-[var(--border)] hover:border-[#E06D3B] transition space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-[#E06D3B]">{s.focus}</span>
+                        <span className="text-[var(--muted)]">点选填入</span>
+                      </div>
+                      <div className="text-xs font-medium text-[var(--ink)] leading-relaxed">
+                        {s.rewriteSentence}
+                      </div>
+                      <div className="text-[11px] text-[var(--muted)]">{s.whyItHelps}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* 底部悬浮 iPadOS 创作指挥 Dock */}
             <div className="max-w-4xl mx-auto bg-white border border-[var(--border)] rounded-3xl p-2.5 shadow-[0_10px_35px_rgb(0,0,0,0.06)] space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 pt-1">
@@ -1305,6 +1514,15 @@ export default function StudentWorkspacePage() {
                   ）指出具体破绽并指挥 AI 定向修改
                 </span>
                 <div className="flex items-center gap-3 text-xs">
+                  <button
+                    type="button"
+                    disabled={critiqueHelperLoading}
+                    onClick={() => handleFetchCritiqueHelper()}
+                    className="inline-flex items-center gap-1 text-[#E06D3B] font-medium hover:opacity-80 transition disabled:opacity-50"
+                  >
+                    <Wand2 className="w-3.5 h-3.5" />
+                    <span>{critiqueHelperLoading ? 'AI 构思中...' : 'AI 改稿句式帮手'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1318,7 +1536,7 @@ export default function StudentWorkspacePage() {
                   <button
                     type="button"
                     onClick={() => handleSubmitCritique(activeTemplate.sampleCritique)}
-                    className="text-[#E06D3B] font-medium hover:opacity-80 transition"
+                    className="text-[var(--ink)] font-medium hover:text-[#E06D3B] transition"
                   >
                     一键精准迭代 V{versions.length + 1}
                   </button>
@@ -1330,10 +1548,14 @@ export default function StudentWorkspacePage() {
                   type="button"
                   onClick={() => {
                     setCritiqueInput(activeTemplate.sampleCritique);
-                    showToast('已模拟语音填入具体修改指令，确认后点击右侧重绘');
+                    showToast(
+                      voiceReserved
+                        ? '语音输入已预留：已填入具体修改示范句，可直接编辑或点右侧重绘'
+                        : '已模拟语音填入具体修改指令，确认后点击右侧重绘'
+                    );
                   }}
                   className="w-11 h-11 rounded-2xl bg-[var(--bg)] border border-[var(--border)] hover:border-[#E06D3B] flex items-center justify-center shrink-0 transition"
-                  title="语音说出修改意见"
+                  title={voiceReserved ? '语音输入已预留（点此填入改稿示例）' : '语音说出修改意见'}
                 >
                   <Mic className="w-4 h-4" />
                 </button>

@@ -488,4 +488,51 @@ describe('KidDirector Core Engine & Guardrails', () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it('exposes voice reserved capabilities in /api/health and serves AI inspiration & critique helper endpoints', async () => {
+    const healthRes = await app.request('/api/health');
+    assert.equal(healthRes.status, 200);
+    const health = (await healthRes.json()) as {
+      capabilities: {
+        llm: { status: string };
+        speechAsr: { status: string };
+        speechTts: { status: string };
+        realtimeVoice: { status: string };
+      };
+    };
+    assert.equal(health.capabilities.speechAsr.status, 'reserved');
+    assert.equal(health.capabilities.speechTts.status, 'reserved');
+    assert.equal(health.capabilities.realtimeVoice.status, 'reserved');
+
+    const inspRes = await app.request('/api/ai/inspiration', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'S', currentText: '给爷爷设计的红色醒狮机器人' }),
+    });
+    assert.equal(inspRes.status, 200);
+    const insp = (await inspRes.json()) as { suggestions: Array<{ appendSnippet: string }>; coachTip: string };
+    assert.equal(insp.suggestions.length, 3);
+    assert.ok(insp.coachTip.length > 5);
+
+    const critRes = await app.request('/api/ai/critique-helper', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        templateCode: 'S',
+        currentPrompt: '大红醒狮泡茶机器人',
+        vagueCritique: '不好看，想改温暖一点',
+      }),
+    });
+    assert.equal(critRes.status, 200);
+    const crit = (await critRes.json()) as { suggestions: Array<{ rewriteSentence: string }> };
+    assert.equal(crit.suggestions.length, 3);
+
+    // L1 安全护栏同样覆盖新接口
+    const unsafeInsp = await app.request('/api/ai/inspiration', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'S', currentText: '血腥暴力场景' }),
+    });
+    assert.equal(unsafeInsp.status, 400);
+  });
 });

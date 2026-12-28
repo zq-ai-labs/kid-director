@@ -231,6 +231,45 @@ export interface LiveEasterEggResponse {
   privacyNotice: string;
 }
 
+export interface CapabilityChannelStatus {
+  status: 'active' | 'reserved' | 'mock';
+  label: string;
+  detail: string;
+}
+
+export interface ServiceCapabilities {
+  llm: CapabilityChannelStatus;
+  speechAsr: CapabilityChannelStatus;
+  speechTts: CapabilityChannelStatus;
+  realtimeVoice: CapabilityChannelStatus;
+}
+
+export interface InspirationSuggestion {
+  angle: string;
+  question: string;
+  appendSnippet: string;
+}
+
+export interface InspirationResponse {
+  suggestions: InspirationSuggestion[];
+  coachTip: string;
+  provider: AiProviderName;
+  llmModel: string;
+}
+
+export interface CritiqueSuggestion {
+  focus: string;
+  rewriteSentence: string;
+  whyItHelps: string;
+}
+
+export interface CritiqueHelperResponse {
+  suggestions: CritiqueSuggestion[];
+  encouragement: string;
+  provider: AiProviderName;
+  llmModel: string;
+}
+
 /** Product B (qwen-live-harness 裁剪居家端) 白名单安全工具集合 */
 export type HomeAllowedTool =
   | 'create_or_revise_artwork'

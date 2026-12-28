@@ -3,6 +3,8 @@ import {
   getCourseTemplate,
   type AsrCorrectionResult,
   type ComicPanel,
+  type CritiqueHelperResponse,
+  type InspirationResponse,
   type LiveEasterEggResponse,
   type SpeechTranscribeResult,
   type SpeechTtsResult,
@@ -181,6 +183,66 @@ export class MockModelAdapter implements ModelAdapter {
       provider: 'mock',
       realtimeReady: false,
       privacyNotice: '单路实时识图模式：摄像头画面仅内存推理，绝不落盘存储任何视频或人脸信息。',
+    };
+  }
+
+  async generateInspirationHints(input: {
+    templateCode: TemplateCode;
+    currentText?: string;
+  }): Promise<InspirationResponse> {
+    const tpl = getCourseTemplate(input.templateCode);
+    const chips = tpl?.guideChips ?? ['温暖光影', '主角神情', '生活细节'];
+    return {
+      coachTip: `围绕「${tpl?.title ?? '今日创作'}」，挑 1 个你最想强调的画面细节补充进去，画面会立刻生动起来！`,
+      suggestions: [
+        {
+          angle: '主角细节',
+          question: '主角身上有没有一件代表你心意的小配饰或小工具？',
+          appendSnippet: chips[0] ? `主角身上有${chips[0]}的专属细节` : '主角戴着亮眼的小配饰',
+        },
+        {
+          angle: '故事场景',
+          question: '这个故事发生在一天里的什么时刻，周围有什么温暖灯光？',
+          appendSnippet: chips[1] ? `背景是${chips[1]}的温暖氛围` : '背景是傍晚暖金色灯光下的热闹街角',
+        },
+        {
+          angle: '贴心动作',
+          question: '主角正在做一个什么具体动作，让看画的人一眼感受到爱？',
+          appendSnippet: chips[2] ? `画面里正在展示${chips[2]}` : '主角正微笑着递出一份贴心小礼物',
+        },
+      ],
+      provider: 'mock',
+      llmModel: this.llmModel,
+    };
+  }
+
+  async generateCritiqueSuggestions(input: {
+    templateCode: TemplateCode;
+    currentPrompt: string;
+    vagueCritique?: string;
+  }): Promise<CritiqueHelperResponse> {
+    const tpl = getCourseTemplate(input.templateCode);
+    return {
+      encouragement: '好导演修改画面有三个法宝：先说保留什么，再指出改哪里，最后说明换成什么样！',
+      suggestions: [
+        {
+          focus: '调暖氛围',
+          rewriteSentence: tpl?.sampleCritique || '保留主角造型不变，把背景冷色调换成温暖柔和的暖黄灯光与细腻光影',
+          whyItHelps: '既守住原创主角不走样，又明确告诉 AI 氛围怎么调',
+        },
+        {
+          focus: '突出主体',
+          rewriteSentence: '保留主角表情和姿态，把前景杂乱元素去掉，让画面视觉焦点更集中在主角动作上',
+          whyItHelps: '指出具体位置（前景），减少 AI 乱画多余细节',
+        },
+        {
+          focus: '修正手部/细节',
+          rewriteSentence: '保留整体构图与配色，修正主角手部与道具比例，让材质更有柔和绘本手绘质感',
+          whyItHelps: '精准修复 AI 常见的手部与结构破绽',
+        },
+      ],
+      provider: 'mock',
+      llmModel: this.llmModel,
     };
   }
 }

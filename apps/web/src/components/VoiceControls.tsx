@@ -98,28 +98,44 @@ export function SpeakButton({ text, label = '读给我听' }: { text: string; la
 }
 
 /**
- * Push-to-Talk 耳麦语音输入圆盘（双轨兼容）：
- * 1) Chromium 优先 Web Speech API 实时转写；
- * 2) iPad Safari 无 SpeechRecognition 时自动走 MediaRecorder 录音 -> 后端 /api/speech/transcribe 转写；
- * 3) 无麦克风权限时自动降级儿童口语演示，保证课堂零卡死。
+ * Push-to-Talk 耳麦语音输入圆盘（双轨兼容 + 语音预留态优雅交互）：
+ * 1) 未接入外部云端 ASR 时（voiceReserved=true），保留完整交互位与动效，点击即演示儿童口语录入并交由大模型做同音轻纠偏；
+ * 2) 接入云端或浏览器支持 Web Speech API 时，无缝自动切换真实麦克风识别；
+ * 3) iPad Safari 无 SpeechRecognition 时走 MediaRecorder -> /api/speech/transcribe，零卡死。
  */
 export function VoiceDictationDisc({
   sampleText,
   templateCode = 'S',
   sessionId,
+  voiceReserved = false,
   onTranscript,
 }: {
   sampleText: string;
   templateCode?: TemplateCode;
   sessionId?: string;
+  voiceReserved?: boolean;
   onTranscript: (rawTranscript: string, simulated: boolean) => void;
 }) {
   const [recording, setRecording] = useState(false);
-  const [liveHint, setLiveHint] = useState('点击开始说话（兼容 iPad 与电脑耳麦，识别后先核对再发送）');
+  const [liveHint, setLiveHint] = useState(
+    voiceReserved
+      ? '语音识别接口已预留 · 点此体验口语示例纠偏，或直接在右侧输入文字'
+      : '点击开始说话（兼容 iPad 与电脑耳麦，识别后先核对再发送）'
+  );
   const recogRef = useRef<SpeechRecognitionLike | null>(null);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
   const mediaChunksRef = useRef<Blob[]>([]);
   const collectedRef = useRef('');
+
+  useEffect(() => {
+    if (!recording) {
+      setLiveHint(
+        voiceReserved
+          ? '语音识别接口已预留 · 点此体验口语示例纠偏，或直接在右侧输入文字'
+          : '点击开始说话（兼容 iPad 与电脑耳麦，识别后先核对再发送）'
+      );
+    }
+  }, [voiceReserved, recording]);
 
   const stopRecording = () => {
     if (recogRef.current) {
@@ -194,6 +210,19 @@ export function VoiceDictationDisc({
       return;
     }
 
+    // 当云端语音模型暂未接入且当前为非 HTTPS 局域网/公网纯 IP 时，直接顺滑演示口语纠偏避免浏览器权限报错
+    const isSecure = typeof window !== 'undefined' && window.isSecureContext;
+    if (voiceReserved && !isSecure) {
+      setRecording(true);
+      setLiveHint('语音通道已预留，正在体验儿童口语示例并执行 AI 同音轻纠偏...');
+      setTimeout(() => {
+        setRecording(false);
+        setLiveHint('已填入纠偏后的口语示例，可直接编辑或点选下方 AI 灵感');
+        onTranscript(sampleText, true);
+      }, 850);
+      return;
+    }
+
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       void startServerAudioFallback();
@@ -246,7 +275,13 @@ export function VoiceDictationDisc({
   };
 
   return (
-    <div className="py-8 flex flex-col items-center justify-center">
+    <div className="py-7 flex flex-col items-center justify-center">
+      {voiceReserved && (
+        <span className="mb-4 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg)] border border-[var(--border)] text-[11px] font-medium text-[var(--muted)]">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+          云端语音通道已预留 · 当前支持文字与示例纠偏体验
+        </span>
+      )}
       <div className="relative flex items-center justify-center">
         {recording && <span className="absolute w-40 h-40 rounded-full bg-[#E06D3B]/25 anim-breathe" />}
         <button
@@ -259,10 +294,12 @@ export function VoiceDictationDisc({
           }`}
         >
           {recording ? <Square className="w-5 h-5" /> : <Mic className="w-6 h-6" />}
-          <span className="text-xs font-medium">{recording ? '点此停止' : '按住 / 点击说话'}</span>
+          <span className="text-xs font-medium">
+            {recording ? '点此停止' : voiceReserved ? '语音预留 / 试说' : '按住 / 点击说话'}
+          </span>
         </button>
       </div>
-      <div className="h-7 mt-5 flex items-center gap-1">
+      <div className="min-h-7 mt-5 flex items-center gap-1">
         {recording ? (
           [0, 0.12, 0.24, 0.08, 0.2, 0.32, 0.15].map((delay, i) => (
             <span
@@ -272,7 +309,7 @@ export function VoiceDictationDisc({
             />
           ))
         ) : (
-          <span className="text-xs text-[var(--muted)] text-center px-2">{liveHint}</span>
+          <span className="text-xs text-[var(--muted)] text-center px-2 leading-relaxed">{liveHint}</span>
         )}
       </div>
     </div>

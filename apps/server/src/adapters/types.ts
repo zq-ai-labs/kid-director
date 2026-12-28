@@ -2,6 +2,8 @@ import type {
   AiProviderName,
   AsrCorrectionResult,
   ComicPanel,
+  CritiqueHelperResponse,
+  InspirationResponse,
   LiveEasterEggResponse,
   SpeechTranscribeResult,
   SpeechTtsResult,
@@ -94,4 +96,13 @@ export interface ModelAdapter {
   generateSandboxWebapp(input: WebappGenerateInput): Promise<WebappGenerateResult>;
   analyzeSketchLive(input: SketchLiveInput): Promise<LiveEasterEggResponse>;
   generateCompanionReply?(input: CompanionReplyInput): Promise<CompanionReplyResult>;
+  generateInspirationHints?(input: {
+    templateCode: TemplateCode;
+    currentText?: string;
+  }): Promise<InspirationResponse>;
+  generateCritiqueSuggestions?(input: {
+    templateCode: TemplateCode;
+    currentPrompt: string;
+    vagueCritique?: string;
+  }): Promise<CritiqueHelperResponse>;
 }

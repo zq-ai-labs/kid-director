@@ -27,3 +27,12 @@
   - 明确儿童零隐私匿名代号边界、6 端口隔离（`:3100–:3105`）SSO 与大屏 RFC 8628 设备配对方案、完整 ER 数据库 Schema、API 契约与 STRIDE 安全威胁建模
 - **环境巡检**：火山云 `http://118.145.114.8/api/health` 正常在线（`provider=sub2api`, `llmModel=deepseek-v4.1-flash-1017`）
 - **下一轮建议**：推进 **M2.1**（语音预留界面与双通道顺滑交互升级）与 **M2.2**（管理台能力通道就绪面板），随后依次推进 **M3–M9**（注意：当前时间距 12:00 剩余约 10 轮，每轮高效聚焦 1 个完整全栈闭环）。
+
+### [2026-12-28 10:25] 轮次 #2 — M2（全端语音预留态 + 管理台能力面板）& M3.1/M3.2（DeepSeek 灵感/改稿向导 + 在线手绘画板）
+
+- **改动概要**：
+  - **语音能力预留升级（M2）**：`/api/health` 新增 `capabilities`（`llm`、`speechAsr`、`speechTts`、`realtimeVoice`）就绪元数据；`VoiceDictationDisc`、学生端 Step 2/3、居家端 `/home` 统一升级为诚实温和的「语音接口已预留 · 文本/灵感直出」双态交互，完整保留语音 UI 与契约且零报错；管理台 `/admin` 新增 3 栏「系统能力通道就绪矩阵」。
+  - **DeepSeek V4.1 学生端智能化（M3.1）**：后端新增 `POST /api/ai/inspiration`（AI 灵感小灯塔：围绕主题给 3 个提问式创意细节维度，只启发不代劳）与 `POST /api/ai/critique-helper`（批判性改稿句式帮手：结合当前画面与笼统吐槽生成 3 条「保留+位置+替换」示范句式），双接口均过 L1 儿童安全护栏并由 `Sub2ApiModelAdapter` 接入 `deepseek-v4.1-flash-1017`。
+  - **在线手绘草图画板（M3.2）**：新建 `apps/web/src/components/SketchPad.tsx`（Pointer Events 触屏/鼠标涂鸦、5 色画笔、3 档粗细、橡皮擦、撤销、清空、一键保存为纸面草图），学生端 Step 1 支持「拍照 / 传草图」与「在线画草图」自由切换。
+- **验证结果**：`pnpm typecheck && pnpm test`（8/8 通过）`&& pnpm build` 全绿，推送至 `origin/main` 并同步热部署验证火山云生产服务。
+- **下一轮建议**：推进 **M4（教师中控台 AI 学情洞察与高效控场升级）** 与 **M5（教室大屏展厅演播快捷键与 AI 彩蛋视角增强）**。

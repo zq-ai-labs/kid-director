@@ -4,16 +4,19 @@ import type {
   ClassSession,
   CourseTemplate,
   CreationVersion,
+  CritiqueHelperResponse,
   GrowthArchiveView,
   GrowthProfile,
   HomeBootstrapState,
   HomeCompanionMode,
   HomeGuardrailSettings,
   HomeJobRecord,
+  InspirationResponse,
   LiveEasterEggResponse,
   SafeReviewMode,
   ScreenMode,
   SeatDetail,
+  ServiceCapabilities,
   SessionExportReport,
   SessionOverview,
   SessionStatus,
@@ -110,6 +113,7 @@ export interface HealthInfo {
   llmModel?: string;
   realtimeModel: string;
   realtimeReady: boolean;
+  capabilities?: ServiceCapabilities;
   retentionDays: number;
   homeAllowedTools: string[];
   timestamp: string;
@@ -196,6 +200,22 @@ export const api = {
 
   correctSpeech: (payload: { rawText: string; templateCode: TemplateCode; sessionId?: string }) =>
     request<AsrCorrectionResult>('/api/speech/correct', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getAiInspiration: (payload: { templateCode: TemplateCode; currentText?: string }) =>
+    request<InspirationResponse>('/api/ai/inspiration', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getAiCritiqueHelper: (payload: {
+    templateCode: TemplateCode;
+    currentPrompt?: string;
+    vagueCritique?: string;
+  }) =>
+    request<CritiqueHelperResponse>('/api/ai/critique-helper', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

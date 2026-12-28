@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Home,
   LayoutGrid,
+  Mic,
   Monitor,
   Plus,
   Server,
@@ -150,6 +151,76 @@ export default function AdminHubPage() {
             </h1>
             <p className="text-xs sm:text-sm text-[var(--muted)] max-w-2xl leading-relaxed">
               每个业务模块均分配独立端口（<code className="font-mono">:3100–:3105</code>，启用 403 跨模块物理隔离）以及主端口专属隔离路径，页面之间互不混杂、互不跳转。
+            </p>
+          </div>
+        </section>
+
+        {/* 系统能力通道就绪矩阵（清晰展示大模型在线态、语音预留态、端口隔离态） */}
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="rounded-3xl bg-[var(--surface)] border border-[var(--border)] p-5 space-y-2 shadow-[0_6px_24px_rgb(0,0,0,0.03)]">
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <Sparkles className="w-3.5 h-3.5 text-[#E06D3B]" />
+                智能推理大模型通道
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-700">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                {health?.capabilities?.llm.status === 'active' ? '已接入在线' : '演示模式'}
+              </span>
+            </div>
+            <div className="text-xs font-medium text-[var(--ink)]">
+              {health?.capabilities?.llm.label || formatProviderLabel(health)}
+            </div>
+            <p className="text-[11px] text-[var(--muted)] leading-relaxed">
+              {health?.capabilities?.llm.detail || '驱动口语纠偏、灵感小灯塔、改稿向导、互动沙箱与苏格拉底伴学'}
+            </p>
+          </div>
+
+          <div className="rounded-3xl bg-[var(--surface)] border border-[var(--border)] p-5 space-y-2 shadow-[0_6px_24px_rgb(0,0,0,0.03)]">
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <Mic className="w-3.5 h-3.5 text-[#E06D3B]" />
+                语音 ASR / TTS / 实时音轨
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                  health?.capabilities?.speechAsr.status === 'active'
+                    ? 'bg-emerald-500/10 text-emerald-700'
+                    : 'bg-amber-500/10 text-amber-700'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    health?.capabilities?.speechAsr.status === 'active' ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                />
+                {health?.capabilities?.speechAsr.status === 'active' ? '已接入' : '界面与接口已预留'}
+              </span>
+            </div>
+            <div className="text-xs font-medium text-[var(--ink)]">
+              {health?.capabilities?.speechAsr.label || '语音识别与播报已预留界面与契约'}
+            </div>
+            <p className="text-[11px] text-[var(--muted)] leading-relaxed">
+              {health?.capabilities?.speechAsr.detail ||
+                '暂不依赖外部语音模型，已预留耳麦/播报交互槽位，支持文本与快捷灵感直出'}
+            </p>
+          </div>
+
+          <div className="rounded-3xl bg-[var(--surface)] border border-[var(--border)] p-5 space-y-2 shadow-[0_6px_24px_rgb(0,0,0,0.03)]">
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                隔离与安全护栏状态
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-700">
+                生效中
+              </span>
+            </div>
+            <div className="text-xs font-medium text-[var(--ink)]">
+              6 独立端口 403 物理隔离 · 免注册匿名创作
+            </div>
+            <p className="text-[11px] text-[var(--muted)] leading-relaxed">
+              微信扫码 / 电脑微信一键登录 / 密码账号架构设计稿已归档（v1.0，当前保持零阻力免登录模式）。
             </p>
           </div>
         </section>

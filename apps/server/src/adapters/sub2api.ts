@@ -6,6 +6,8 @@ import {
   validateSandboxHtml,
   type AsrCorrectionResult,
   type ComicPanel,
+  type CritiqueHelperResponse,
+  type InspirationResponse,
   type LiveEasterEggResponse,
   type SpeechTranscribeResult,
   type SpeechTtsResult,
@@ -505,6 +507,145 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
       replyText: rawReply.trim(),
       tag: `${this.llmModel} 伴学导师`,
       provider: 'sub2api',
+    };
+  }
+
+  async generateInspirationHints(input: {
+    templateCode: TemplateCode;
+    currentText?: string;
+  }): Promise<InspirationResponse> {
+    const tpl = getCourseTemplate(input.templateCode);
+    try {
+      const content = await this.chatCompletion(
+        [
+          {
+            role: 'system',
+            content:
+              '你是 6-12 岁少儿创意课堂的「AI 灵感小灯塔」。你的职责是启发孩子把想法说具体，绝不替孩子包办整篇提示词，绝不使用彩色 Emoji。请根据课堂主题和孩子当前已有描述，给出 3 个不同维度（如主角配饰/场景光影/趣味动作或规则）的启发建议。严格输出 JSON：{"coachTip":"一句不超过35字的温柔引导语","suggestions":[{"angle":"4字维度名","question":"一句不超过28字的启发问题","appendSnippet":"一段12-26字可直接补充进描述框的具体画面或规则短句"}]}',
+          },
+          {
+            role: 'user',
+            content: `课堂主题：${tpl?.title ?? input.templateCode}（${tpl?.subtitle ?? ''}）\n孩子目前写的内容：${input.currentText?.trim() || '（刚开始构思，还没动笔）'}`,
+          },
+        ],
+        { temperature: 0.6, maxTokens: 2048, jsonMode: true, timeoutMs: 28_000 }
+      );
+      const parsed = extractJsonObject<{
+        coachTip?: string;
+        suggestions?: Array<{ angle?: string; question?: string; appendSnippet?: string }>;
+      }>(content);
+      if (Array.isArray(parsed?.suggestions) && parsed.suggestions.length > 0) {
+        const clean = parsed.suggestions
+          .slice(0, 3)
+          .map((s) => ({
+            angle: String(s.angle || '创意细节').slice(0, 12),
+            question: String(s.question || '你想给画面加上什么特别细节？').slice(0, 60),
+            appendSnippet: String(s.appendSnippet || '温暖明亮的绘本细节').slice(0, 60),
+          }));
+        return {
+          coachTip: parsed.coachTip?.trim() || `挑 1 个你最喜欢的方向点一下，帮 AI 更懂你的脑洞！`,
+          suggestions: clean,
+          provider: 'sub2api',
+          llmModel: this.llmModel,
+        };
+      }
+    } catch {
+      // 上游波动回退本地温和启发建议
+    }
+
+    const chips = tpl?.guideChips ?? ['暖色灯光', '可爱配饰', '温馨故事'];
+    return {
+      coachTip: `围绕「${tpl?.title ?? '今日创作'}」，挑 1 个你想补充的画面细节点一下吧！`,
+      suggestions: [
+        {
+          angle: '主角亮点',
+          question: '主角身上有没有一件让人一眼记住的专属小物件？',
+          appendSnippet: chips[0] ? `主角带有${chips[0]}的精致细节` : '主角戴着亮眼的原创小徽章',
+        },
+        {
+          angle: '场景氛围',
+          question: '故事发生在白天还是夜晚？周围有什么温暖灯光？',
+          appendSnippet: chips[1] ? `背景融入${chips[1]}的温暖光影` : '背景是温暖夕阳与柔和灯笼光芒',
+        },
+        {
+          angle: '故事动作',
+          question: '主角此刻正在做什么贴心或有趣的动作？',
+          appendSnippet: chips[2] ? `画面突出${chips[2]}的生动瞬间` : '主角正开心地展示它的拿手本领',
+        },
+      ],
+      provider: 'sub2api',
+      llmModel: this.llmModel,
+    };
+  }
+
+  async generateCritiqueSuggestions(input: {
+    templateCode: TemplateCode;
+    currentPrompt: string;
+    vagueCritique?: string;
+  }): Promise<CritiqueHelperResponse> {
+    const tpl = getCourseTemplate(input.templateCode);
+    try {
+      const content = await this.chatCompletion(
+        [
+          {
+            role: 'system',
+            content:
+              '你是少儿 AI 创作课堂的「批判性改稿向导」。孩子需要学会向 AI 提出具体的修改指令，必须同时包含「保留什么 + 修改哪个具体位置/元素 + 换成什么新样子」。请围绕孩子当前的作品内容，给出 3 条不同角度、可直接点选并微调的示范改稿句式（严禁使用彩色 Emoji）。严格输出 JSON：{"encouragement":"一句不超过35字的鼓励语","suggestions":[{"focus":"4-6字修改焦点","rewriteSentence":"24-55字具体修改指令（含保留+位置+替换）","whyItHelps":"12-26字说明为什么这样改更有效"}]}',
+          },
+          {
+            role: 'user',
+            content: `课堂主题：${tpl?.title ?? input.templateCode}\n当前作品描述：${input.currentPrompt}\n孩子刚才的吐槽/想法：${input.vagueCritique?.trim() || '想让作品更贴近我的手绘草图'}`,
+          },
+        ],
+        { temperature: 0.5, maxTokens: 2048, jsonMode: true, timeoutMs: 28_000 }
+      );
+      const parsed = extractJsonObject<{
+        encouragement?: string;
+        suggestions?: Array<{ focus?: string; rewriteSentence?: string; whyItHelps?: string }>;
+      }>(content);
+      if (Array.isArray(parsed?.suggestions) && parsed.suggestions.length > 0) {
+        const clean = parsed.suggestions.slice(0, 3).map((s) => ({
+          focus: String(s.focus || '细节优化').slice(0, 14),
+          rewriteSentence: String(
+            s.rewriteSentence || tpl?.sampleCritique || '保留主角主体不变，把背景光影调得更温暖柔和'
+          ).slice(0, 110),
+          whyItHelps: String(s.whyItHelps || '明确保留主体与修改位置，AI 不会画偏').slice(0, 50),
+        }));
+        return {
+          encouragement:
+            parsed.encouragement?.trim() ||
+            '小导演挑出毛病啦！选一条最贴近你想法的改稿句式，也可以自己再改几个字。',
+          suggestions: clean,
+          provider: 'sub2api',
+          llmModel: this.llmModel,
+        };
+      }
+    } catch {
+      // 上游波动回退本地标准结构化改稿句式
+    }
+
+    return {
+      encouragement: '记住总导演三步法：保留主角 + 指明位置 + 说清换成什么样！',
+      suggestions: [
+        {
+          focus: '背景与光影',
+          rewriteSentence:
+            tpl?.sampleCritique || '保留主角外形和配色不变，把偏冷的背景换成温暖柔和的灯光与温馨场景',
+          whyItHelps: '守住主体不走样，同时让整幅画更有温度',
+        },
+        {
+          focus: '构图聚焦',
+          rewriteSentence: '保留主角动作与神情，去掉画面角落多余的杂物，让视觉中心更突出主角',
+          whyItHelps: '告诉 AI 具体删除位置，画面更干净耐看',
+        },
+        {
+          focus: '细节修复',
+          rewriteSentence: '保留整体故事场景，修正主角手部与关键道具细节，采用更细腻的温暖儿童绘本笔触',
+          whyItHelps: '精准修复 AI 容易画错的结构与手部问题',
+        },
+      ],
+      provider: 'sub2api',
+      llmModel: this.llmModel,
     };
   }
 }

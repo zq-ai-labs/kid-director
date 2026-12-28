@@ -811,22 +811,35 @@ export default function HomeCompanionPage() {
 
             <div className="pt-3 border-t border-[var(--border)] space-y-2.5">
               <div className="flex items-center justify-between px-3 py-2 rounded-2xl bg-[var(--bg)] border border-[var(--border)]">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setMicOn((v) => !v)}
+                    onClick={() => {
+                      setMicOn((v) => !v);
+                      if (!wsStatus.upstreamConnected) {
+                        showToast('云端实时语音通道已预留，当前可使用下方文字框与 DeepSeek V4.1 实时伴学');
+                      }
+                    }}
                     className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition ${
                       micOn ? 'bg-[#E06D3B] text-white' : 'bg-white text-[var(--muted)] border border-[var(--border)]'
                     }`}
-                    title={micOn ? '点击静音' : '点击开麦'}
+                    title={wsStatus.upstreamConnected ? (micOn ? '点击静音' : '点击开麦') : '语音通话接口已预留'}
                   >
                     <Mic className="w-4 h-4" />
                   </button>
                   <div className="min-w-0">
                     <div className="text-xs font-medium truncate">
-                      {micOn ? '全双工通道聆听中 · 随时自然说话或打断' : '麦克风已静音'}
+                      {wsStatus.upstreamConnected
+                        ? micOn
+                          ? '全双工语音通道聆听中 · 随时自然说话或打断'
+                          : '麦克风已静音'
+                        : '语音通话界面已预留 · 当前由大模型实时文字伴学'}
                     </div>
-                    <div className="text-[11px] text-[var(--muted)] truncate">{wsStatus.detail}</div>
+                    <div className="text-[11px] text-[var(--muted)] truncate">
+                      {wsStatus.upstreamConnected
+                        ? wsStatus.detail
+                        : '暂未接入外部语音流，直接在下方输入想法即可获得 DeepSeek V4.1 实时回复'}
+                    </div>
                   </div>
                 </div>
                 {micOn && wsStatus.connected && (
