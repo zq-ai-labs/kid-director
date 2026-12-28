@@ -166,6 +166,11 @@ export function createApp(deps: AppDeps): Hono {
     });
   });
 
+  // 管理台全局运营指标汇总（匿名脱敏统计）
+  app.get('/api/admin/summary', (c) => {
+    return c.json(db.getAdminSummary());
+  });
+
   // 教师排练后一键还原 8429 演示课堂
   app.post('/api/sessions/demo/reset', (c) => {
     const overview = db.resetDemoSession(config.retentionDays);
@@ -227,6 +232,14 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/api/sessions', (c) => {
     const sessions = db.listSessions();
     return c.json({ sessions });
+  });
+
+  app.delete('/api/sessions/:id', (c) => {
+    const res = db.deleteSession(c.req.param('id'));
+    if (!res.ok) {
+      return c.json({ error: res.reason || '删除失败' }, res.reason === '课堂不存在' ? 404 : 400);
+    }
+    return c.json({ ok: true });
   });
 
   app.post('/api/sessions', async (c) => {

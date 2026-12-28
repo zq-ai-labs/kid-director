@@ -1,24 +1,29 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   Check,
   Copy,
+  CopyPlus,
   ExternalLink,
   Home,
   LayoutGrid,
   Mic,
   Monitor,
   Plus,
+  RefreshCw,
+  RotateCcw,
   Server,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Tablet,
+  Trash2,
 } from 'lucide-react';
 import {
   COURSE_TEMPLATES,
+  type AdminSystemSummary,
   type ClassSession,
   type SafeReviewMode,
   type TemplateCode,
@@ -58,9 +63,13 @@ export default function AdminHubPage() {
   const { message, showToast } = useToast();
 
   const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [summary, setSummary] = useState<AdminSystemSummary | null>(null);
   const [sessions, setSessions] = useState<ClassSession[]>([]);
   const [mounted, setMounted] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string>('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [resettingDemo, setResettingDemo] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -68,14 +77,26 @@ export default function AdminHubPage() {
   const [newSafeMode, setNewSafeMode] = useState<SafeReviewMode>('standard');
   const [newQuota, setNewQuota] = useState(6);
 
+  const loadDashboard = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const [h, s, sum] = await Promise.all([
+        api.getHealth().catch(() => null),
+        api.listSessions().catch(() => ({ sessions: [] as ClassSession[] })),
+        api.getAdminSummary().catch(() => null),
+      ]);
+      setHealth(h);
+      setSessions(s.sessions);
+      setSummary(sum);
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
   useEffect(() => {
     setMounted(true);
-    api.getHealth().then(setHealth).catch(() => setHealth(null));
-    api
-      .listSessions()
-      .then((res) => setSessions(res.sessions))
-      .catch(() => {});
-  }, []);
+    void loadDashboard();
+  }, [loadDashboard]);
 
   const handleCopy = async (key: string, text: string) => {
     try {
@@ -101,12 +122,63 @@ export default function AdminHubPage() {
       });
       setSessions((prev) => [res.session, ...prev]);
       showToast(`已创建新课堂，教室码：${res.session.joinCode}`);
+      void loadDashboard();
       const teacherUrl = buildPortalUrl('teacher', `/t/${res.session.id}`);
       window.open(teacherUrl, '_blank', 'noopener,noreferrer');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '建课失败，请确认后端服务已启动');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleCopySessionBundle = async (s: ClassSession) => {
+    const stu = buildGatewayEntryUrl('student', `/s/${s.joinCode}`);
+    const tch = buildGatewayEntryUrl('teacher', `/t/${s.id}`);
+    const scr = buildGatewayEntryUrl('screen', `/screen/${s.id}`);
+    const bundle = [
+      `【KidDirector 课堂分发清单】${s.title}`,
+      `教室码：${s.joinCode}（模块 ${s.templateCode}）`,
+      `- 学生端：${stu} （独立端口：${buildDedicatedPortUrl('student', `/s/${s.joinCode}`)}）`,
+      `- 中控台：${tch} （独立端口：${buildDedicatedPortUrl('teacher', `/t/${s.id}`)}）`,
+      `- 教室大屏：${scr} （独立端口：${buildDedicatedPortUrl('screen', `/screen/${s.id}`)}）`,
+    ].join('\n');
+    await handleCopy(`bundle-${s.id}`, bundle);
+  };
+
+  const handleCloneToForm = (s: ClassSession) => {
+    setNewTitle(`${s.title.replace(/（复用）$/, '')}（复用）`);
+    setNewTemplate(s.templateCode);
+    setNewSafeMode(s.safeMode);
+    setNewQuota(s.maxQuotaPerSeat);
+    showToast(`已载入「${s.title}」的模板配置，点右侧建课即可生成新教室码`);
+  };
+
+  const handleResetDemo = async () => {
+    if (resettingDemo) return;
+    setResettingDemo(true);
+    try {
+      await api.resetDemoSession();
+      await loadDashboard();
+      showToast('演示课堂 8429 已一键还原为标准初始状态');
+    } catch {
+      showToast('还原演示课堂失败');
+    } finally {
+      setResettingDemo(false);
+    }
+  };
+
+  const handleDeleteSession = async (s: ClassSession) => {
+    if (deletingId) return;
+    setDeletingId(s.id);
+    try {
+      await api.deleteSession(s.id);
+      await loadDashboard();
+      showToast(`已归档清理测试课堂：${s.title} (${s.joinCode})`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '删除失败');
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -153,7 +225,71 @@ export default function AdminHubPage() {
               每个业务模块均分配独立端口（<code className="font-mono">:3100–:3105</code>，启用 403 跨模块物理隔离）以及主端口专属隔离路径，页面之间互不混杂、互不跳转。
             </p>
           </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => void loadDashboard()}
+              className="px-3.5 py-2 rounded-xl bg-white border border-[var(--border)] hover:border-[#E06D3B] text-xs font-medium inline-flex items-center gap-1.5 transition disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>刷新全局数据</span>
+            </button>
+            <button
+              type="button"
+              disabled={resettingDemo}
+              onClick={handleResetDemo}
+              className="px-3.5 py-2 rounded-xl bg-white border border-[var(--border)] hover:border-zinc-400 text-xs font-medium inline-flex items-center gap-1.5 transition disabled:opacity-60"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{resettingDemo ? '还原中...' : '还原 8429 演示场'}</span>
+            </button>
+          </div>
         </section>
+
+        {/* 全局运营数据驾驶舱条（脱敏统计） */}
+        {summary && (
+          <section className="bg-[var(--surface)] border border-[var(--border)] rounded-2xl grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[var(--border)] shadow-[0_6px_24px_rgb(0,0,0,0.03)]">
+            <div className="p-4">
+              <div className="text-xs text-[var(--muted)]">活跃 / 累计课堂</div>
+              <div className="flex items-baseline gap-2 mt-1">
+                <span className="text-2xl font-semibold font-mono tabular-nums">
+                  {summary.activeSessions} / {summary.totalSessions}
+                </span>
+                <span className="text-xs text-emerald-600 font-medium">实时在线</span>
+              </div>
+            </div>
+            <div className="p-4">
+              <div className="text-xs text-[var(--muted)]">匿名席位 / 成长档案</div>
+              <div className="flex items-baseline gap-2 mt-1">
+                <span className="text-2xl font-semibold font-mono tabular-nums">
+                  {summary.totalSeats} / {summary.totalProfiles}
+                </span>
+                <span className="text-xs text-[var(--muted)]">零隐私代号</span>
+              </div>
+            </div>
+            <div className="p-4">
+              <div className="text-xs text-[var(--muted)]">累计创作版本 / 同音纠偏</div>
+              <div className="flex items-baseline gap-2 mt-1">
+                <span className="text-2xl font-semibold font-mono tabular-nums">
+                  {summary.totalVersions} / {summary.totalAsrCorrections}
+                </span>
+                <span className="text-xs text-[var(--muted)]">人机迭代沉淀</span>
+              </div>
+            </div>
+            <div className="p-4">
+              <div className="text-xs text-[var(--muted)]">护栏拦截 / 估算费用</div>
+              <div className="flex items-baseline gap-2 mt-1">
+                <span className="text-2xl font-semibold font-mono tabular-nums">
+                  {summary.totalSafetyBlocks} 次
+                </span>
+                <span className="text-xs text-[#E06D3B] font-mono font-medium">
+                  ¥{(summary.totalApiCostCents / 100).toFixed(2)}
+                </span>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* 系统能力通道就绪矩阵（清晰展示大模型在线态、语音预留态、端口隔离态） */}
         <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -356,31 +492,66 @@ export default function AdminHubPage() {
                           </div>
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <a
-                          href={mounted ? buildPortalUrl('student', `/s/${s.joinCode}`) : `/s/${s.joinCode}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-white border border-[var(--border)] hover:border-[#E06D3B] font-medium"
-                        >
-                          学生端
-                        </a>
-                        <a
-                          href={mounted ? buildPortalUrl('teacher', `/t/${s.id}`) : `/t/${s.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-[#18181B] text-white font-medium"
-                        >
-                          中控台
-                        </a>
-                        <a
-                          href={mounted ? buildPortalUrl('screen', `/screen/${s.id}`) : `/screen/${s.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-white border border-[var(--border)] hover:border-[#E06D3B] font-medium"
-                        >
-                          教室大屏
-                        </a>
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <a
+                            href={mounted ? buildPortalUrl('student', `/s/${s.joinCode}`) : `/s/${s.joinCode}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 rounded-lg bg-white border border-[var(--border)] hover:border-[#E06D3B] font-medium"
+                          >
+                            学生端
+                          </a>
+                          <a
+                            href={mounted ? buildPortalUrl('teacher', `/t/${s.id}`) : `/t/${s.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 rounded-lg bg-[#18181B] text-white font-medium"
+                          >
+                            中控台
+                          </a>
+                          <a
+                            href={mounted ? buildPortalUrl('screen', `/screen/${s.id}`) : `/screen/${s.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 rounded-lg bg-white border border-[var(--border)] hover:border-[#E06D3B] font-medium"
+                          >
+                            教室大屏
+                          </a>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopySessionBundle(s)}
+                            className="p-1.5 rounded-lg bg-white border border-[var(--border)] hover:border-[#E06D3B] text-[var(--muted)] hover:text-[var(--ink)] transition"
+                            title="一键复制本场全套分发清单"
+                          >
+                            {copiedKey === `bundle-${s.id}` ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCloneToForm(s)}
+                            className="p-1.5 rounded-lg bg-white border border-[var(--border)] hover:border-[#E06D3B] text-[var(--muted)] hover:text-[var(--ink)] transition"
+                            title="复用模板配置到右侧表单"
+                          >
+                            <CopyPlus className="w-3.5 h-3.5" />
+                          </button>
+                          {s.id !== 'sess_demo' && (
+                            <button
+                              type="button"
+                              disabled={deletingId === s.id}
+                              onClick={() => void handleDeleteSession(s)}
+                              className="p-1.5 rounded-lg bg-white border border-[var(--border)] hover:border-rose-300 text-[var(--muted)] hover:text-rose-600 disabled:opacity-50 transition"
+                              title="归档清理测试课堂"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ))
@@ -480,6 +651,37 @@ export default function AdminHubPage() {
             </div>
           </form>
         </section>
+
+        {/* 近期脱敏安全审计日志 */}
+        {summary && summary.recentAuditEvents.length > 0 && (
+          <section className="rounded-3xl bg-[var(--surface)] border border-[var(--border)] p-5 space-y-3 shadow-[0_6px_24px_rgb(0,0,0,0.03)]">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                近期脱敏安全护栏与运维审计动态
+              </span>
+              <span className="text-[var(--muted)]">不含任何学生个人隐私信息</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+              {summary.recentAuditEvents.map((ev, idx) => (
+                <div
+                  key={idx}
+                  className="px-3 py-2 rounded-xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0 truncate">
+                    <span className="font-mono text-[11px] font-semibold text-[#E06D3B] mr-1.5">
+                      [{ev.layer}]
+                    </span>
+                    <span className="text-[var(--ink)]">{ev.detail}</span>
+                  </div>
+                  <span className="text-[11px] text-[var(--muted)] shrink-0 font-mono">
+                    {ev.action}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
 
       <ToastBanner message={message} />

@@ -1,4 +1,5 @@
 import type {
+  AdminSystemSummary,
   AiProviderName,
   AsrCorrectionResult,
   ClassSession,
@@ -122,6 +123,13 @@ export interface HealthInfo {
 
 export const api = {
   getHealth: () => request<HealthInfo>('/api/health'),
+
+  getAdminSummary: () => request<AdminSystemSummary>('/api/admin/summary'),
+
+  deleteSession: (sessionId: string) =>
+    request<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    }),
 
   getTemplates: () =>
     request<{ templates: CourseTemplate[]; badges: string[] }>('/api/templates'),

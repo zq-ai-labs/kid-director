@@ -286,6 +286,24 @@ export interface ClassroomInsightsResponse {
   generatedAt: string;
 }
 
+export interface AdminSystemSummary {
+  totalSessions: number;
+  activeSessions: number;
+  totalSeats: number;
+  totalProfiles: number;
+  totalVersions: number;
+  totalSafetyBlocks: number;
+  totalAsrCorrections: number;
+  totalApiCostCents: number;
+  recentAuditEvents: Array<{
+    layer: string;
+    action: string;
+    detail: string;
+    createdAt: string;
+  }>;
+  generatedAt: string;
+}
+
 /** Product B (qwen-live-harness 裁剪居家端) 白名单安全工具集合 */
 export type HomeAllowedTool =
   | 'create_or_revise_artwork'

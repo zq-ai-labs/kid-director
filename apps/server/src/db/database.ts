@@ -7,6 +7,7 @@ import {
   HOME_ALLOWED_TOOLS,
   HONOR_BADGES,
   getCourseTemplate,
+  type AdminSystemSummary,
   type AiProviderName,
   type AuditStatus,
   type ClassSession,
@@ -571,6 +572,66 @@ export class KidDirectorDatabase {
   listSessions(): ClassSession[] {
     const rows = this.db.prepare('SELECT * FROM class_sessions ORDER BY created_at DESC').all() as Row[];
     return rows.map((r) => this.mapSession(r));
+  }
+
+  getAdminSummary(): AdminSystemSummary {
+    const sAgg = this.db
+      .prepare(
+        `SELECT
+           COUNT(*) AS total_sessions,
+           SUM(CASE WHEN status != 'ended' THEN 1 ELSE 0 END) AS active_sessions,
+           COALESCE(SUM(safety_block_count), 0) AS total_safety_blocks,
+           COALESCE(SUM(asr_correction_count), 0) AS total_asr_corrections,
+           COALESCE(SUM(api_cost_cents), 0) AS total_api_cost_cents
+         FROM class_sessions`
+      )
+      .get() as Row;
+    const seatRow = this.db.prepare('SELECT COUNT(*) AS cnt FROM student_seats').get() as Row;
+    const profileRow = this.db.prepare('SELECT COUNT(*) AS cnt FROM growth_profiles').get() as Row;
+    const verRow = this.db.prepare('SELECT COUNT(*) AS cnt FROM creation_versions').get() as Row;
+    const auditRows = this.db
+      .prepare(
+        `SELECT layer, action, detail, created_at
+         FROM audit_logs
+         ORDER BY created_at DESC
+         LIMIT 6`
+      )
+      .all() as Row[];
+
+    return {
+      totalSessions: Number(sAgg?.total_sessions ?? 0),
+      activeSessions: Number(sAgg?.active_sessions ?? 0),
+      totalSeats: Number(seatRow?.cnt ?? 0),
+      totalProfiles: Number(profileRow?.cnt ?? 0),
+      totalVersions: Number(verRow?.cnt ?? 0),
+      totalSafetyBlocks: Number(sAgg?.total_safety_blocks ?? 0),
+      totalAsrCorrections: Number(sAgg?.total_asr_corrections ?? 0),
+      totalApiCostCents: Number(sAgg?.total_api_cost_cents ?? 0),
+      recentAuditEvents: auditRows.map((r) => ({
+        layer: String(r.layer ?? ''),
+        action: String(r.action ?? ''),
+        detail: String(r.detail ?? ''),
+        createdAt: String(r.created_at ?? ''),
+      })),
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  deleteSession(sessionId: string): { ok: boolean; reason?: string } {
+    if (sessionId === 'sess_demo') {
+      return { ok: false, reason: '默认演示课堂（8429）受保护不可删除，可使用一键还原功能重置' };
+    }
+    const existing = this.findSession(sessionId);
+    if (!existing) {
+      return { ok: false, reason: '课堂不存在' };
+    }
+    this.db.prepare('DELETE FROM class_sessions WHERE id = ?').run(existing.id);
+    this.logAudit({
+      layer: 'ADMIN_SESSION_CLEANUP',
+      action: 'deleted',
+      detail: `管理员归档清理课堂 ${existing.title} (${existing.joinCode})`,
+    });
+    return { ok: true };
   }
 
   findSession(idOrCode: string): ClassSession | null {

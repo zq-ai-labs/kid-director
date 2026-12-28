@@ -548,5 +548,24 @@ describe('KidDirector Core Engine & Guardrails', () => {
     assert.ok(insights.priorityGroups.length >= 1);
     assert.ok(insights.nextTalkTrack.length > 5);
     assert.ok(insights.showcaseHighlight.length > 5);
+
+    // 管理台全局汇总指标与测试课堂安全归档清理（且保护默认演示课不可删）
+    const sumRes = await app.request('/api/admin/summary');
+    assert.equal(sumRes.status, 200);
+    const summary = (await sumRes.json()) as { totalSessions: number; totalSeats: number; totalVersions: number };
+    assert.ok(summary.totalSessions >= 1);
+    assert.ok(summary.totalSeats >= 4);
+
+    const delDemoRes = await app.request('/api/sessions/sess_demo', { method: 'DELETE' });
+    assert.equal(delDemoRes.status, 400);
+
+    const tmpCreate = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '临时清理测试课', templateCode: 'C' }),
+    });
+    const tmpJson = (await tmpCreate.json()) as { session: { id: string } };
+    const delTmpRes = await app.request(`/api/sessions/${tmpJson.session.id}`, { method: 'DELETE' });
+    assert.equal(delTmpRes.status, 200);
   });
 });
