@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeftRight } from 'lucide-react';
+import { ArrowDown, ArrowLeftRight, ArrowRight, Sparkles } from 'lucide-react';
 import type { BugPin } from '@kid-director/shared';
 import { resolveMediaUrl } from '@/lib/api';
 
@@ -50,6 +50,7 @@ interface CompareCurtainProps {
   isGenerating?: boolean;
   generatingNote?: string;
   compact?: boolean;
+  changeNote?: string;
 }
 
 export function CompareCurtain({
@@ -59,43 +60,80 @@ export function CompareCurtain({
   rightLabel,
   position,
   onPositionChange,
-  layout = 'curtain',
+  layout = 'side',
   bugPins = [],
   showPinsOnLeft = false,
   showPinsOnRight = false,
   isGenerating = false,
   generatingNote = '保留主体创意 · 按你的导演指令定向重绘中...',
   compact = false,
+  changeNote,
 }: CompareCurtainProps) {
   const leftSrc = resolveMediaUrl(leftImage);
   const rightSrc = resolveMediaUrl(rightImage);
 
   if (layout === 'side') {
     return (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="relative aspect-[16/9] rounded-2xl overflow-hidden bg-black/5">
-          <img src={leftSrc} alt={leftLabel} className="w-full h-full object-cover" />
-          <BugPinsOverlay pins={bugPins} visible={showPinsOnLeft} />
-          <div className="absolute bottom-3 left-3 px-3 py-1 rounded-full glass-dark text-white text-xs font-medium">
-            {leftLabel}
+      <div className={compact ? 'space-y-2.5' : 'space-y-3'}>
+        <div className={compact ? 'grid grid-cols-1 gap-2' : 'relative grid grid-cols-1 md:grid-cols-2 gap-4'}>
+          <div className="relative aspect-[16/9] rounded-2xl overflow-hidden bg-black/5 border border-[var(--border)]">
+            <img src={leftSrc} alt={leftLabel} className="w-full h-full object-cover" />
+            <BugPinsOverlay pins={bugPins} visible={showPinsOnLeft} />
+            <div
+              className={`absolute ${
+                compact ? 'bottom-2 left-2 px-2.5 py-0.5 text-[11px]' : 'bottom-3 left-3 px-3 py-1 text-xs'
+              } rounded-full glass-dark text-white font-medium`}
+            >
+              {leftLabel}
+            </div>
           </div>
-        </div>
-        <div className="relative aspect-[16/9] rounded-2xl overflow-hidden bg-black/5">
-          <img src={rightSrc} alt={rightLabel} className="w-full h-full object-cover" />
-          <BugPinsOverlay pins={bugPins} visible={showPinsOnRight} />
-          <div className="absolute bottom-3 left-3 px-3 py-1 rounded-full glass-dark text-white text-xs font-medium flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            <span>{rightLabel}</span>
-          </div>
-          {isGenerating && (
-            <div className="absolute inset-0 z-20 glass-dark flex flex-col items-center justify-center text-white gap-2.5 p-4 text-center">
-              <div className="w-36 h-1.5 rounded-full bg-white/15 overflow-hidden">
-                <div className="h-full w-full shimmer-bar" />
-              </div>
-              <div className="text-xs font-medium">{generatingNote}</div>
+
+          {compact ? (
+            <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#E06D3B] font-medium py-0.5">
+              <ArrowDown className="w-3.5 h-3.5" />
+              <span>小导演挑错并指挥 AI 定向修改</span>
+            </div>
+          ) : (
+            <div className="hidden md:flex pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white text-[#E06D3B] shadow-md border border-[#E06D3B]/30 items-center justify-center">
+              <ArrowRight className="w-4 h-4" />
             </div>
           )}
+
+          <div className="relative aspect-[16/9] rounded-2xl overflow-hidden bg-black/5 border border-[#E06D3B]/30">
+            <img src={rightSrc} alt={rightLabel} className="w-full h-full object-cover" />
+            <BugPinsOverlay pins={bugPins} visible={showPinsOnRight} />
+            <div
+              className={`absolute ${
+                compact ? 'bottom-2 left-2 px-2.5 py-0.5 text-[11px]' : 'bottom-3 left-3 px-3 py-1 text-xs'
+              } rounded-full glass-dark text-white font-medium flex items-center gap-1.5`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              <span>{rightLabel}</span>
+            </div>
+            {isGenerating && (
+              <div className="absolute inset-0 z-20 glass-dark flex flex-col items-center justify-center text-white gap-2.5 p-4 text-center">
+                <div className="w-36 h-1.5 rounded-full bg-white/15 overflow-hidden">
+                  <div className="h-full w-full shimmer-bar" />
+                </div>
+                <div className="text-xs font-medium">{generatingNote}</div>
+              </div>
+            )}
+          </div>
         </div>
+
+        {changeNote && (
+          <div
+            className={`rounded-2xl bg-[var(--bg)] border border-[var(--border)] ${
+              compact ? 'px-3 py-2 text-[11px]' : 'px-4 py-2.5 text-xs'
+            } flex items-start gap-2 text-[var(--muted)] leading-relaxed`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[#E06D3B] shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold text-[var(--ink)]">本次导演修改指令：</span>
+              <span>{changeNote}</span>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

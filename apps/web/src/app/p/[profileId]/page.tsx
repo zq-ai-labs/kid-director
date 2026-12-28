@@ -79,7 +79,8 @@ export default function ParentArchivePage() {
 
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [compareMode, setCompareMode] = useState<'v1_v2' | 'sketch_v2'>('v1_v2');
-  const [sliderPos, setSliderPos] = useState(45);
+  const [compareLayout, setCompareLayout] = useState<'side' | 'curtain'>('side');
+  const [sliderPos, setSliderPos] = useState(48);
   const [exporting, setExporting] = useState(false);
   const [showKitModal, setShowKitModal] = useState(false);
   const [aiSummary, setAiSummary] = useState<ParentGrowthSummaryResponse | null>(null);
@@ -385,31 +386,55 @@ export default function ParentArchivePage() {
                 </div>
               </div>
 
-              {/* 丝滑真实画作对比幕布 */}
+              {/* 真实画作前后对照（默认完整双图对照，支持切换滑动幕布） */}
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-[var(--muted)]">左右拖动，看孩子如何改对 AI</span>
-                  <div className="flex p-0.5 rounded-lg bg-[var(--bg)] border border-[var(--border)]">
-                    <button
-                      type="button"
-                      onClick={() => setCompareMode('v1_v2')}
-                      className={`px-2 py-0.5 rounded-md font-medium transition ${
-                        compareMode === 'v1_v2' ? 'bg-white shadow-sm text-[var(--ink)]' : 'text-[var(--muted)]'
-                      }`}
-                    >
-                      初稿↔终版
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCompareMode('sketch_v2')}
-                      className={`px-2 py-0.5 rounded-md font-medium transition ${
-                        compareMode === 'sketch_v2'
-                          ? 'bg-white shadow-sm text-[var(--ink)]'
-                          : 'text-[var(--muted)]'
-                      }`}
-                    >
-                      草图↔终版
-                    </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-[var(--muted)]">
+                    {compareLayout === 'side' ? '前后对照，看孩子如何改对 AI' : '左右拖动，看孩子如何改对 AI'}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex p-0.5 rounded-lg bg-[var(--bg)] border border-[var(--border)]">
+                      <button
+                        type="button"
+                        onClick={() => setCompareLayout('side')}
+                        className={`px-2 py-0.5 rounded-md font-medium transition ${
+                          compareLayout === 'side' ? 'bg-white shadow-sm text-[var(--ink)]' : 'text-[var(--muted)]'
+                        }`}
+                      >
+                        双图
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCompareLayout('curtain')}
+                        className={`px-2 py-0.5 rounded-md font-medium transition ${
+                          compareLayout === 'curtain' ? 'bg-white shadow-sm text-[var(--ink)]' : 'text-[var(--muted)]'
+                        }`}
+                      >
+                        幕布
+                      </button>
+                    </div>
+                    <div className="flex p-0.5 rounded-lg bg-[var(--bg)] border border-[var(--border)]">
+                      <button
+                        type="button"
+                        onClick={() => setCompareMode('v1_v2')}
+                        className={`px-2 py-0.5 rounded-md font-medium transition ${
+                          compareMode === 'v1_v2' ? 'bg-white shadow-sm text-[var(--ink)]' : 'text-[var(--muted)]'
+                        }`}
+                      >
+                        初稿↔终版
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCompareMode('sketch_v2')}
+                        className={`px-2 py-0.5 rounded-md font-medium transition ${
+                          compareMode === 'sketch_v2'
+                            ? 'bg-white shadow-sm text-[var(--ink)]'
+                            : 'text-[var(--muted)]'
+                        }`}
+                      >
+                        草图↔终版
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -420,6 +445,8 @@ export default function ParentArchivePage() {
                   rightLabel="修改终版"
                   position={sliderPos}
                   onPositionChange={setSliderPos}
+                  layout={compareLayout}
+                  changeNote={activeItem?.reflection?.myChangeText || finalVer?.critiqueReason || undefined}
                   compact
                 />
               </div>

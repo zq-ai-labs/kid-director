@@ -70,8 +70,8 @@ export default function StudentWorkspacePage() {
   const [inspirationLoading, setInspirationLoading] = useState(false);
   const [inspirationData, setInspirationData] = useState<InspirationResponse | null>(null);
 
-  // Step 3 画布对比与思考向导
-  const [compareLayout, setCompareLayout] = useState<'curtain' | 'side'>('curtain');
+  // Step 3 画布对比与思考向导（默认左右并排完整对照，支持切换滑动幕布）
+  const [compareLayout, setCompareLayout] = useState<'curtain' | 'side'>('side');
   const [compareLeft, setCompareLeft] = useState<'v1' | 'sketch'>('v1');
   const [curtainPos, setCurtainPos] = useState(42);
   const [selectedVerNo, setSelectedVerNo] = useState<number>(2);
@@ -424,15 +424,14 @@ export default function StudentWorkspacePage() {
       syncSeatInOverview(res.seatDetail);
       setSelectedVerNo(res.version.versionNo);
       setCompareLeft('v1');
-      setCompareLayout('curtain');
-      setCurtainPos(42);
+      setCurtainPos(48);
       setCritiqueInput('');
       showToast(
         res.version.auditStatus === 'pending'
           ? '严审模式：新版本等待老师人工放行'
           : activeTemplate.mode === 'mini_web_app'
             ? '沙箱网页已按你的产品需求热更新为新版本！'
-            : `V${res.version.versionNo} 迭代版已生成，左右拖动幕布验收修改效果！`
+            : `V${res.version.versionNo} 迭代版已生成，对照验收你的定向修改效果！`
       );
     } catch (err) {
       if (err instanceof ApiError && (err.status === 422 || err.status === 400)) {
@@ -1296,18 +1295,6 @@ export default function StudentWorkspacePage() {
                   <div className="flex items-center p-0.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs">
                     <button
                       type="button"
-                      onClick={() => setCompareLayout('curtain')}
-                      className={`px-3 py-1.5 rounded-[10px] font-medium flex items-center gap-1.5 transition ${
-                        compareLayout === 'curtain'
-                          ? 'bg-white text-[var(--ink)] shadow-sm'
-                          : 'text-[var(--muted)]'
-                      }`}
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5" />
-                      <span>滑动幕布对比</span>
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => setCompareLayout('side')}
                       className={`px-3 py-1.5 rounded-[10px] font-medium flex items-center gap-1.5 transition ${
                         compareLayout === 'side'
@@ -1317,6 +1304,18 @@ export default function StudentWorkspacePage() {
                     >
                       <Columns2 className="w-3.5 h-3.5" />
                       <span>左右并排对照</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompareLayout('curtain')}
+                      className={`px-3 py-1.5 rounded-[10px] font-medium flex items-center gap-1.5 transition ${
+                        compareLayout === 'curtain'
+                          ? 'bg-white text-[var(--ink)] shadow-sm'
+                          : 'text-[var(--muted)]'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      <span>滑动幕布对比</span>
                     </button>
                   </div>
 
@@ -1396,7 +1395,9 @@ export default function StudentWorkspacePage() {
                 leftLabel={leftLabel}
                 rightLabel={
                   currentVer && currentVer.versionNo >= 2
-                    ? `小导演修改终稿 V${currentVer.versionNo}（拖动中间手柄对比）`
+                    ? compareLayout === 'curtain'
+                      ? `小导演修改终稿 V${currentVer.versionNo}（拖动中间手柄对比）`
+                      : `小导演修改终稿 V${currentVer.versionNo}（已按指令优化）`
                     : 'AI 初稿 V1（待你指出具体破绽）'
                 }
                 position={curtainPos}
@@ -1406,6 +1407,11 @@ export default function StudentWorkspacePage() {
                 showPinsOnLeft={showPins && compareLeft === 'v1'}
                 showPinsOnRight={showPins && currentVer?.versionNo === 1}
                 isGenerating={isGenerating}
+                changeNote={
+                  currentVer && currentVer.versionNo >= 2
+                    ? currentVer.critiqueReason || activeTemplate.sampleCritique
+                    : undefined
+                }
               />
             </div>
 
