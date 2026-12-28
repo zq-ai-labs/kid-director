@@ -38,7 +38,8 @@ describe('KidDirector Core Engine & Guardrails', () => {
       dashscopeAsrModel: 'paraformer-realtime-v2',
       dashscopeTtsModel: 'cosyvoice-v2',
       dashscopeVisionModel: 'qwen-vl-plus',
-      dashscopeRealtimeModel: 'qwen3-omni-flash-realtime',
+      dashscopeRealtimeModel: 'qwen-audio-3.1-realtime-flash',
+      dashscopeRealtimeVoice: 'longpaopao_v3.6',
       dashscopeRealtimeUrl: 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime',
       sub2apiApiKey: '',
       sub2apiBaseUrl: 'http://127.0.0.1:8320/v1',
@@ -47,6 +48,7 @@ describe('KidDirector Core Engine & Guardrails', () => {
       defaultMaxQuota: 3,
       homeDailyLimitMinutes: 30,
       homeDailyCostCapCents: 500,
+      rtVoiceAllowedOrigins: [],
     };
 
     db = new KidDirectorDatabase(config.dbPath);

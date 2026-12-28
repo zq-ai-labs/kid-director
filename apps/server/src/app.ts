@@ -26,6 +26,8 @@ import { retrieveRelevantMemories } from './home/memory.js';
 import { ParentAuthTokenStore } from './home/parent-auth.js';
 import { HomeQuotaExceededError, HomeToolEngine, SecurityToolBlockedError } from './home/tool-engine.js';
 import type { HomeRealtimeGateway } from './home/ws-gateway.js';
+import { RtVoiceCoordinator } from './rt-voice/coordinator.js';
+import { createRtVoiceRoutes } from './rt-voice/routes.js';
 import type { LocalMediaStorage } from './services/storage.js';
 import type { ClassroomWsHub } from './ws/hub.js';
 
@@ -38,6 +40,7 @@ export interface AppDeps {
   homeToolEngine?: HomeToolEngine;
   homeGateway?: HomeRealtimeGateway;
   parentAuth?: ParentAuthTokenStore;
+  rtVoiceCoordinator?: RtVoiceCoordinator;
 }
 
 export function createApp(deps: AppDeps): Hono {
@@ -45,6 +48,8 @@ export function createApp(deps: AppDeps): Hono {
   const homeToolEngine = deps.homeToolEngine ?? new HomeToolEngine(db, adapter);
   const parentAuth = deps.parentAuth ?? new ParentAuthTokenStore();
   const homeGateway = deps.homeGateway;
+  const rtVoiceCoordinator =
+    deps.rtVoiceCoordinator ?? new RtVoiceCoordinator(config, db, adapter, storage, homeToolEngine);
   const app = new Hono();
 
   app.use(
@@ -65,9 +70,12 @@ export function createApp(deps: AppDeps): Hono {
         return config.webOrigin;
       },
       allowMethods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization'],
+      allowHeaders: ['Content-Type', 'Authorization', 'If-Match'],
     })
   );
+
+  // V2.3 跨系统实时流式语音标准路由（/api/rt-voice/v1/*）
+  app.route('/api/rt-voice/v1', createRtVoiceRoutes(rtVoiceCoordinator));
 
   // 本地上传媒体静态读取（草图 & 15 秒童声音频）
   app.get('/uploads/:filename', (c) => {
@@ -83,16 +91,18 @@ export function createApp(deps: AppDeps): Hono {
     });
   });
 
-  // 健康检查 & 元数据（含各能力通道就绪态，方便前端诚实展示语音预留态与大模型接入态）
+  // 健康检查 & 元数据（含各能力通道就绪态与 V2 实时语音网关状态）
   app.get('/api/health', (c) => {
-    const hasDashscopeVoice = config.aiProvider === 'dashscope' && Boolean(config.dashscopeApiKey);
+    const hasDashscopeKey = Boolean(config.dashscopeApiKey);
+    const hasDashscopeAsrTts = config.aiProvider === 'dashscope' && hasDashscopeKey;
+    const rtV2 = rtVoiceCoordinator.getHealthSummary();
     return c.json({
       ok: true,
       service: 'kid-director-server',
       provider: adapter.providerName,
       llmModel: adapter.llmModel,
-      realtimeModel: adapter.realtimeModel,
-      realtimeReady: adapter.realtimeReady,
+      realtimeModel: hasDashscopeKey ? config.dashscopeRealtimeModel : adapter.realtimeModel,
+      realtimeReady: hasDashscopeKey || adapter.realtimeReady,
       capabilities: {
         llm: {
           status: adapter.providerName === 'mock' ? 'mock' : 'active',
@@ -108,25 +118,43 @@ export function createApp(deps: AppDeps): Hono {
               : '通过统一 ModelAdapter 无缝切换模型通道',
         },
         speechAsr: {
-          status: hasDashscopeVoice ? 'active' : 'reserved',
-          label: hasDashscopeVoice ? '云端语音转写（Paraformer）在线' : '语音转写（ASR）已预留界面与接口',
-          detail: hasDashscopeVoice
-            ? '支持耳麦按住说话与后端录音实时转写'
+          status: hasDashscopeKey ? 'active' : 'reserved',
+          label: hasDashscopeKey
+            ? hasDashscopeAsrTts
+              ? '云端语音转写（Paraformer）在线'
+              : `百炼 V2 流式实时语音在线 · ${config.dashscopeRealtimeModel}`
+            : '语音转写（ASR）已预留界面与接口',
+          detail: hasDashscopeKey
+            ? '支持 AudioWorklet 16kHz 实时采集与 V2 双向流式语音交互（非 HTTPS 环境自动平滑降级）'
             : '暂未接入外部云端语音模型，已预留耳麦交互位并支持文字/灵感一键输入与语义纠偏',
         },
         speechTts: {
-          status: hasDashscopeVoice ? 'active' : 'reserved',
-          label: hasDashscopeVoice ? '云端童声播报（CosyVoice）在线' : '童声播报（TTS）已预留接口',
-          detail: hasDashscopeVoice
-            ? '已启用柔和中文语音合成播报'
+          status: hasDashscopeKey ? 'active' : 'reserved',
+          label: hasDashscopeKey
+            ? `原音色流式播报在线 · ${rtV2.realtimeVoice}`
+            : '童声播报（TTS）已预留接口',
+          detail: hasDashscopeKey
+            ? '采用 V2 单音色实时出口（24kHz PCM 环形播报，P0 模式支持物理纯文本静默）'
             : '暂未接入云端 TTS，核对门控自动平滑降级为浏览器原生中文朗读',
         },
         realtimeVoice: {
-          status: hasDashscopeVoice ? 'active' : 'reserved',
-          label: hasDashscopeVoice ? '全双工实时音视频在线' : '全双工语音伴学已预留界面与通道',
-          detail: hasDashscopeVoice
-            ? `已连接 ${adapter.realtimeModel}`
-            : `暂未接入实时音频流模型，当前由 ${adapter.llmModel} 提供低延迟文字伴学与草图互动`,
+          status: hasDashscopeKey ? 'active' : 'reserved',
+          label: hasDashscopeKey
+            ? `V2 流式全双工在线 · ${config.dashscopeRealtimeModel}`
+            : 'V2 协议兼容双脑在线（待填百炼 Key 切真音流）',
+          detail: hasDashscopeKey
+            ? `已启用 /api/rt-voice/v1 协议（6纪元+7维开关+三态控制权+少儿硬熔断禁C3/I4）`
+            : `已启用 /api/rt-voice/v1 协议兼容双脑（${adapter.llmModel}），填入 DASHSCOPE_API_KEY 即秒切真全双工语音`,
+        },
+        rtVoiceV2: {
+          protocol: rtV2.protocol,
+          wsPath: rtV2.wsPath,
+          activeEngine: rtV2.activeEngine,
+          realtimeModel: rtV2.realtimeModel,
+          realtimeVoice: rtV2.realtimeVoice,
+          dashScopeConfigured: rtV2.dashScopeConfigured,
+          activeSessions: rtV2.activeSessions,
+          operationsRecorded: rtV2.operationsRecorded,
         },
       },
       retentionDays: config.retentionDays,
@@ -305,6 +333,8 @@ export function createApp(deps: AppDeps): Hono {
         locked: updated.status === 'paused',
         status: updated.status,
       });
+      // 同步触发 V2 流式语音 ≤50ms 收权降档或解锁
+      rtVoiceCoordinator.syncClassSessionLock(updated.id, updated.status === 'paused');
     }
 
     if (
@@ -1093,6 +1123,11 @@ export function createApp(deps: AppDeps): Hono {
     }
     const profile = db.updateProfileMemory(c.req.param('codeOrId'), sanitized);
     if (!profile) return c.json({ error: '未找到该成长档案' }, 404);
+    // 记忆变更/删敏触发 V2 强制换连洗忆，杜绝已删内容在后续推理中残留召回
+    rtVoiceCoordinator.purgePrivacyOrSwitchPrincipal({
+      profileIdOrCode: profile.id,
+      reason: 'profile_memory_updated',
+    });
     return c.json({ profile });
   });
 
@@ -1243,6 +1278,11 @@ export function createApp(deps: AppDeps): Hono {
     const body = (await c.req.json().catch(() => ({}))) as { clearMemory?: boolean };
     const guardrails = db.clearHomeDailyUsageAndCache(archive.profile.id, body.clearMemory !== false)!;
     homeToolEngine.resetBoard(archive.profile.id);
+    rtVoiceCoordinator.purgePrivacyOrSwitchPrincipal({
+      profileIdOrCode: archive.profile.id,
+      switchPrincipal: true,
+      reason: 'parent_clear_cache_and_memory',
+    });
     homeGateway?.broadcastToProfile(archive.profile.id, {
       type: 'home:guardrails_updated',
       guardrails,

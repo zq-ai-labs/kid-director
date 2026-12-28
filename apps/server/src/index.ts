@@ -10,6 +10,8 @@ import { KidDirectorDatabase } from './db/database.js';
 import { ParentAuthTokenStore } from './home/parent-auth.js';
 import { HomeToolEngine } from './home/tool-engine.js';
 import { HomeRealtimeGateway } from './home/ws-gateway.js';
+import { RtVoiceCoordinator } from './rt-voice/coordinator.js';
+import { RtVoiceWsTransport } from './rt-voice/ws-transport.js';
 import { LocalMediaStorage } from './services/storage.js';
 import { ClassroomWsHub } from './ws/hub.js';
 
@@ -53,6 +55,8 @@ const wsHub = new ClassroomWsHub();
 const parentAuth = new ParentAuthTokenStore();
 const homeToolEngine = new HomeToolEngine(db, adapter);
 const homeGateway = new HomeRealtimeGateway(config, db, homeToolEngine, adapter);
+const rtVoiceCoordinator = new RtVoiceCoordinator(config, db, adapter, storage, homeToolEngine);
+const rtVoiceWs = new RtVoiceWsTransport(rtVoiceCoordinator);
 
 const app = createApp({
   config,
@@ -63,6 +67,7 @@ const app = createApp({
   homeToolEngine,
   homeGateway,
   parentAuth,
+  rtVoiceCoordinator,
 });
 
 const server = serve(
@@ -72,19 +77,22 @@ const server = serve(
     hostname: '0.0.0.0',
   },
   (info) => {
+    const rtSummary = rtVoiceCoordinator.getHealthSummary();
     console.log(
-      `[kid-director-server] listening on http://0.0.0.0:${info.port} (provider=${adapter.providerName}, llm=${adapter.llmModel}, ws=/ws & /ws/home, db=${config.dbPath})`
+      `[kid-director-server] listening on http://0.0.0.0:${info.port} (provider=${adapter.providerName}, llm=${adapter.llmModel}, rtVoiceV2=${rtSummary.activeEngine}:${rtSummary.realtimeModel}, ws=/ws & /ws/home & /api/rt-voice/v1/stream/rt, db=${config.dbPath})`
     );
   }
 ) as HttpServer;
 
-// 统一 Upgrade 分发：干净支持 Product A (/ws) 与 Product B (/ws/home) 零冲突共存
+// 统一 Upgrade 分发：支持 Product A (/ws)、Product B (/ws/home) 与 V2 流式语音 (/api/rt-voice/v1/stream/rt)
 server.on('upgrade', (req, socket, head) => {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
   if (pathname === '/ws') {
     wsHub.handleUpgrade(req, socket, head);
   } else if (pathname === '/ws/home') {
     homeGateway.handleUpgrade(req, socket, head);
+  } else if (pathname === '/api/rt-voice/v1/stream/rt') {
+    rtVoiceWs.handleUpgrade(req, socket, head);
   } else {
     socket.destroy();
   }
@@ -102,6 +110,8 @@ function shutdown() {
   clearInterval(cleanupTimer);
   wsHub.close();
   homeGateway.close();
+  rtVoiceWs.close();
+  rtVoiceCoordinator.closeAll();
   server.close();
   db.close();
   process.exit(0);

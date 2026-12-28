@@ -27,6 +27,7 @@ import {
   COURSE_TEMPLATES,
   type CritiqueHelperResponse,
   type InspirationResponse,
+  type RtCapabilityManifest,
   type SeatDetail,
   type SessionOverview,
   type TemplateCode,
@@ -34,12 +35,98 @@ import {
 } from '@kid-director/shared';
 import { ApiError, api, resolveMediaUrl } from '@/lib/api';
 import { buildPortalUrl } from '@/lib/portals';
+import { useRtVoice } from '@/lib/rt-voice/useRtVoice';
 import { useClassroomWs } from '@/lib/useClassroomWs';
 import { AppHeader } from '@/components/AppHeader';
 import { CompareCurtain } from '@/components/CompareCurtain';
+import { GuideOverlay } from '@/components/GuideOverlay';
+import { RtVoiceControlBar } from '@/components/RtVoiceControlBar';
 import { SketchPad } from '@/components/SketchPad';
 import { ToastBanner, useToast } from '@/components/Toast';
 import { SpeakButton, VoiceDeclarationBar, VoiceDictationDisc } from '@/components/VoiceControls';
+
+const STUDIO_RT_CAPABILITIES: RtCapabilityManifest[] = [
+  {
+    id: 'studio.switch_step',
+    version: 1,
+    source: 'ui',
+    title: '切换四步画室步骤',
+    description: '在 01手绘草图、02语音确认、03对比打磨、04复盘发布 之间切换',
+    minTier: 'I1',
+    effects: ['ui'],
+    modes: ['auto', 'guide_only'],
+    scope: 'studio_nav',
+    anchor: 'studio.stepBar',
+    verify: 'stepSwitched',
+    timeoutMs: 1500,
+    parameters: {
+      type: 'object',
+      properties: { step: { type: 'integer', enum: [1, 2, 3, 4] } },
+      required: ['step'],
+      additionalProperties: false,
+    },
+  },
+  {
+    id: 'studio.switch_compare_layout',
+    version: 1,
+    source: 'ui',
+    title: '切换左右并排 / 滑动幕布对照',
+    description: '切换 Step 3 作品对比视图布局',
+    minTier: 'I1',
+    effects: ['ui'],
+    modes: ['auto', 'guide_only'],
+    scope: 'compare',
+    anchor: 'studio.compareToggle',
+    parentAnchor: 'studio.stepBar',
+    verify: 'layoutSwitched',
+    timeoutMs: 1500,
+    parameters: {
+      type: 'object',
+      properties: { layout: { type: 'string', enum: ['side', 'curtain'] } },
+      required: ['layout'],
+      additionalProperties: false,
+    },
+  },
+  {
+    id: 'studio.request_inspiration',
+    version: 1,
+    source: 'tool',
+    title: '点亮 AI 灵感小灯塔',
+    description: '围绕当前主题给出 3 个启发提问，只启发不代劳',
+    minTier: 'I2',
+    effects: ['read'],
+    modes: ['auto', 'guide_only'],
+    scope: 'inspiration',
+    anchor: 'studio.inspirationBtn',
+    parentAnchor: 'studio.stepBar',
+    verify: 'inspirationLoaded',
+    timeoutMs: 6000,
+    parameters: {
+      type: 'object',
+      properties: { hint: { type: 'string' } },
+      additionalProperties: false,
+    },
+  },
+  {
+    id: 'studio.capture_sketch_c1',
+    version: 1,
+    source: 'ui',
+    title: 'C1 拍纸面手绘草图',
+    description: '打开短租 C1 摄像头拍录纸面草图并做本地人脸拒拍',
+    minTier: 'I2',
+    effects: ['local_write'],
+    modes: ['auto', 'guide_only'],
+    scope: 'sketch',
+    anchor: 'studio.stepBar',
+    verify: 'sketchSaved',
+    timeoutMs: 4000,
+    parameters: {
+      type: 'object',
+      properties: { reason: { type: 'string' } },
+      additionalProperties: false,
+    },
+  },
+];
 
 export default function StudentWorkspacePage() {
   const params = useParams<{ code: string }>();
@@ -81,6 +168,7 @@ export default function StudentWorkspacePage() {
   const [critiqueHelperLoading, setCritiqueHelperLoading] = useState(false);
   const [critiqueHelperData, setCritiqueHelperData] = useState<CritiqueHelperResponse | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [editRev, setEditRev] = useState(0);
 
   // 模块 B 三格故事专属分镜草稿与定向改格选择
   const [comicDrafts, setComicDrafts] = useState<[string, string, string]>([
@@ -512,6 +600,58 @@ export default function StudentWorkspacePage() {
     }
   };
 
+  const studioPinnedState = useMemo(
+    () => ({
+      product: 'class' as const,
+      sessionCode: code,
+      seatId: activeSeatDetail?.seat.id,
+      step,
+      templateCode: activeTemplate.code,
+      compareLayout,
+      latestVersionNo: selectedVerNo,
+    }),
+    [code, activeSeatDetail?.seat.id, step, activeTemplate.code, compareLayout, selectedVerNo]
+  );
+
+  const studioRtVoice = useRtVoice({
+    product: 'class',
+    sessionIdOrCode: code,
+    seatId: activeSeatDetail?.seat.id,
+    profileCode: activeSeatDetail?.seat.anonCode || 'SZ-028',
+    route: `/s/${code}`,
+    viewState: `step_${step}`,
+    pinnedDomainState: studioPinnedState,
+    capabilities: STUDIO_RT_CAPABILITIES,
+    editRev,
+    executeCapability: async (act) => {
+      if (act.capabilityId === 'studio.switch_step') {
+        const targetStep = Number(act.args.step);
+        if (targetStep >= 1 && targetStep <= 4) {
+          await handleChangeStep(targetStep as 1 | 2 | 3 | 4);
+          return { ok: true, message: `已切到第 ${targetStep} 步` };
+        }
+      }
+      if (act.capabilityId === 'studio.switch_compare_layout') {
+        const nextLayout = act.args.layout === 'curtain' ? 'curtain' : 'side';
+        setCompareLayout(nextLayout);
+        if (step !== 3) await handleChangeStep(3);
+        return { ok: true, message: nextLayout === 'side' ? '已切到左右并排对照视图' : '已切到滑动幕布对比视图' };
+      }
+      if (act.capabilityId === 'studio.request_inspiration') {
+        if (step !== 2) await handleChangeStep(2);
+        await handleFetchInspiration();
+        return { ok: true, message: 'AI 灵感小灯塔已点亮，选 1 个提问维度来丰富你的作品吧！' };
+      }
+      return { ok: true, message: '请使用上方「C1 拍纸面草图」完成拍摄' };
+    },
+    onAssistantText: ({ text, final }) => {
+      if (final && text.trim()) {
+        showToast(text.slice(0, 72));
+      }
+    },
+    onGuardrailBlocked: (_c, msg) => showToast(msg),
+  });
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-[var(--muted)]">
@@ -682,12 +822,15 @@ export default function StudentWorkspacePage() {
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
         {/* 学生端极简顶栏：4 步圆点 + 搭档切换 + 能量配额 */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          <div data-rt-anchor="studio.stepBar" className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
             {stepList.map((s, idx) => (
               <div key={s.n} className="flex items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
-                  onClick={() => handleChangeStep(s.n)}
+                  onClick={() => {
+                    void handleChangeStep(s.n);
+                    studioRtVoice.notifyGuideStepVerified('studio.switch_step', `你已亲手切到 0${s.n} ${s.label}！`);
+                  }}
                   className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs transition ${
                     step === s.n
                       ? 'bg-[#18181B] text-white font-medium'
@@ -735,6 +878,40 @@ export default function StudentWorkspacePage() {
             </div>
           </div>
         </div>
+
+        {/* 教室版 V2 流式多模态条（硬锁 PTT 防串音 + Guide-Only 默认引导 + 教师锁屏 423 自动收权） */}
+        <RtVoiceControlBar
+          product="class"
+          connected={studioRtVoice.connected}
+          connecting={studioRtVoice.connecting}
+          epochs={studioRtVoice.epochs}
+          negotiation={studioRtVoice.negotiation}
+          budget={studioRtVoice.budget}
+          engineRuntime={studioRtVoice.engineRuntime}
+          micMode={studioRtVoice.micMode}
+          micActive={studioRtVoice.micActive}
+          vadSpeaking={studioRtVoice.vadSpeaking}
+          timeline={studioRtVoice.timeline}
+          jobs={studioRtVoice.jobs}
+          lastNotice={studioRtVoice.lastNotice}
+          onClearNotice={studioRtVoice.clearNotice}
+          onPatchProfile={studioRtVoice.patchProfile}
+          onResumeControl={studioRtVoice.resumeControl}
+          onStartMic={studioRtVoice.startMic}
+          onStopMic={studioRtVoice.stopMic}
+          onSendUtterance={(text) => studioRtVoice.sendUtterance(text)}
+          onBargeIn={() => studioRtVoice.triggerBargeIn()}
+          onRecallTimeline={() => studioRtVoice.recallTimeline()}
+          onPurgePrivacy={studioRtVoice.purgePrivacy}
+          onUploadCaptureC1={(payload) =>
+            studioRtVoice.uploadCaptureC1({ ...payload, targetSeatId: seat.id })
+          }
+          onCapturedImageAccepted={() => {
+            void fetchOverview();
+            showToast('C1 纸面草图已通过清晰度与人脸拒拍复核并保存！');
+          }}
+        />
+        <GuideOverlay highlight={studioRtVoice.activeGuide} onDismiss={studioRtVoice.clearGuide} />
 
         {/* STEP 1: 纸面手绘草图 */}
         {step === 1 && (
@@ -894,8 +1071,12 @@ export default function StudentWorkspacePage() {
                   <div className="text-xs text-[var(--muted)]">灵感词块 · 点一下补充细节</div>
                   <button
                     type="button"
+                    data-rt-anchor="studio.inspirationBtn"
                     disabled={inspirationLoading}
-                    onClick={handleFetchInspiration}
+                    onClick={() => {
+                      void handleFetchInspiration();
+                      studioRtVoice.notifyGuideStepVerified('studio.request_inspiration', '灵感小灯塔已点亮！');
+                    }}
                     className="px-2.5 py-1 rounded-full bg-[#E06D3B]/10 hover:bg-[#E06D3B]/15 text-[#E06D3B] text-xs font-medium inline-flex items-center gap-1 transition disabled:opacity-60"
                   >
                     <Lightbulb className="w-3.5 h-3.5" />
@@ -1094,7 +1275,10 @@ export default function StudentWorkspacePage() {
                   <input
                     type="text"
                     value={critiqueInput}
-                    onChange={(e) => setCritiqueInput(e.target.value)}
+                    onChange={(e) => {
+                    setCritiqueInput(e.target.value);
+                    setEditRev((v) => v + 1);
+                  }}
                     placeholder="或输入你的自定义产品升级指令..."
                     className="flex-1 h-10 px-3.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs focus:outline-none focus:border-[#E06D3B]"
                   />
@@ -1260,7 +1444,10 @@ export default function StudentWorkspacePage() {
                 <input
                   type="text"
                   value={critiqueInput}
-                  onChange={(e) => setCritiqueInput(e.target.value)}
+                  onChange={(e) => {
+                    setCritiqueInput(e.target.value);
+                    setEditRev((v) => v + 1);
+                  }}
                   placeholder="输入具体改稿意见，例如：保留小橘猫圆眼睛和红围巾，把第 3 格萤火虫光芒改暖..."
                   className="flex-1 h-11 px-4 rounded-2xl bg-[var(--bg)] border border-[var(--border)] text-sm focus:outline-none focus:border-[#E06D3B]"
                 />
@@ -1292,10 +1479,16 @@ export default function StudentWorkspacePage() {
               {/* 画布顶部工具条 */}
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center p-0.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs">
+                  <div
+                    data-rt-anchor="studio.compareToggle"
+                    className="flex items-center p-0.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs"
+                  >
                     <button
                       type="button"
-                      onClick={() => setCompareLayout('side')}
+                      onClick={() => {
+                        setCompareLayout('side');
+                        studioRtVoice.notifyGuideStepVerified('studio.switch_compare_layout', '已切到左右并排对照！');
+                      }}
                       className={`px-3 py-1.5 rounded-[10px] font-medium flex items-center gap-1.5 transition ${
                         compareLayout === 'side'
                           ? 'bg-white text-[var(--ink)] shadow-sm'
@@ -1307,7 +1500,10 @@ export default function StudentWorkspacePage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setCompareLayout('curtain')}
+                      onClick={() => {
+                        setCompareLayout('curtain');
+                        studioRtVoice.notifyGuideStepVerified('studio.switch_compare_layout', '已切到滑动幕布对比！');
+                      }}
                       className={`px-3 py-1.5 rounded-[10px] font-medium flex items-center gap-1.5 transition ${
                         compareLayout === 'curtain'
                           ? 'bg-white text-[var(--ink)] shadow-sm'
@@ -1568,7 +1764,10 @@ export default function StudentWorkspacePage() {
                 <input
                   type="text"
                   value={critiqueInput}
-                  onChange={(e) => setCritiqueInput(e.target.value)}
+                  onChange={(e) => {
+                    setCritiqueInput(e.target.value);
+                    setEditRev((v) => v + 1);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();

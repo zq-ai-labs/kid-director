@@ -316,29 +316,31 @@ export default function AdminHubPage() {
             <div className="flex items-center justify-between text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold">
                 <Mic className="w-3.5 h-3.5 text-[#E06D3B]" />
-                语音 ASR / TTS / 实时音轨
+                V2 流式实时语音与音轨
               </span>
               <span
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                  health?.capabilities?.speechAsr.status === 'active'
+                  health?.capabilities?.rtVoiceV2?.dashScopeConfigured
                     ? 'bg-emerald-500/10 text-emerald-700'
                     : 'bg-amber-500/10 text-amber-700'
                 }`}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    health?.capabilities?.speechAsr.status === 'active' ? 'bg-emerald-500' : 'bg-amber-500'
+                    health?.capabilities?.rtVoiceV2?.dashScopeConfigured ? 'bg-emerald-500' : 'bg-amber-500'
                   }`}
                 />
-                {health?.capabilities?.speechAsr.status === 'active' ? '已接入' : '界面与接口已预留'}
+                {health?.capabilities?.rtVoiceV2?.dashScopeConfigured ? '百炼全双工在线' : 'V2 兼容双脑'}
               </span>
             </div>
             <div className="text-xs font-medium text-[var(--ink)]">
-              {health?.capabilities?.speechAsr.label || '语音识别与播报已预留界面与契约'}
+              {health?.capabilities?.realtimeVoice.label || 'V2 实时多模态协议已就绪'}
             </div>
             <p className="text-[11px] text-[var(--muted)] leading-relaxed">
-              {health?.capabilities?.speechAsr.detail ||
-                '暂不依赖外部语音模型，已预留耳麦/播报交互槽位，支持文本与快捷灵感直出'}
+              {health?.capabilities?.rtVoiceV2
+                ? `协议 ${health.capabilities.rtVoiceV2.protocol} (${health.capabilities.rtVoiceV2.wsPath}) · 音色 ${health.capabilities.rtVoiceV2.realtimeVoice} · 活跃会话 ${health.capabilities.rtVoiceV2.activeSessions} · 幂等账 ${health.capabilities.rtVoiceV2.operationsRecorded}`
+                : health?.capabilities?.speechAsr.detail ||
+                  '已接入 V2 协议与 AudioWorklet 底座，配置百炼 Key 即启真全双工'}
             </p>
           </div>
 
@@ -346,17 +348,17 @@ export default function AdminHubPage() {
             <div className="flex items-center justify-between text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                隔离与安全护栏状态
+                隔离与少儿硬合规护栏
               </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-700">
                 生效中
               </span>
             </div>
             <div className="text-xs font-medium text-[var(--ink)]">
-              6 独立端口 403 物理隔离 · 免注册匿名创作
+              6 独立端口 403 隔离 · 少儿硬熔断（禁 C3 / 禁 I4 / 禁声纹）
             </div>
             <p className="text-[11px] text-[var(--muted)] leading-relaxed">
-              微信扫码 / 电脑微信一键登录 / 密码账号架构设计稿已归档（v1.0，当前保持零阻力免登录模式）。
+              教室强制 PTT 防串音、C1 本地人脸拒拍、6 纪元正交仲裁与删敏强制换连洗忆全部就绪。
             </p>
           </div>
         </section>

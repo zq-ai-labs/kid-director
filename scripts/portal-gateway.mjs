@@ -187,7 +187,13 @@ function proxyWebSocketUpgrade(req, socket, head) {
   const targetHost = isApiPath(pathname) ? API_HOST : WEB_HOST;
   const targetPort = isApiPath(pathname) ? API_PORT : WEB_PORT;
 
+  // V2 音控主通道 TCP_NODELAY：消除 40ms PCM 音频包 Nagle 延迟
+  if (typeof socket.setNoDelay === 'function') {
+    socket.setNoDelay(true);
+  }
+
   const upstream = net.connect(targetPort, targetHost, () => {
+    upstream.setNoDelay(true);
     const rawLines = [`${req.method || 'GET'} ${req.url || '/'} HTTP/1.1`];
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       const k = req.rawHeaders[i];

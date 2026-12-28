@@ -22,6 +22,8 @@ import {
   type HomeSessionSummary,
   type ProductSource,
   type Reflection,
+  type RtOperationRecord,
+  type RtTimelineEntry,
   type SafeReviewMode,
   type ScreenMode,
   type SeatDetail,
@@ -176,6 +178,35 @@ export class KidDirectorDatabase {
         detail TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS rt_voice_operations (
+        operation_id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        profile_id TEXT NOT NULL,
+        principal_epoch INTEGER NOT NULL DEFAULT 1,
+        scope TEXT NOT NULL,
+        generation INTEGER NOT NULL DEFAULT 1,
+        capability_id TEXT NOT NULL,
+        args_hash TEXT NOT NULL,
+        status TEXT NOT NULL,
+        result_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS rt_voice_timeline (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        profile_id TEXT NOT NULL,
+        principal_epoch INTEGER NOT NULL DEFAULT 1,
+        privacy_rev INTEGER NOT NULL DEFAULT 1,
+        scope TEXT NOT NULL,
+        entry_type TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        source_entity_ids TEXT NOT NULL DEFAULT '[]',
+        snapshot_ref TEXT,
+        created_at TEXT NOT NULL
+      );
     `);
 
     // 幂等列迁移：无损兼容 Stage 1 已有本地数据库
@@ -194,6 +225,8 @@ export class KidDirectorDatabase {
       CREATE INDEX IF NOT EXISTS idx_creation_versions_creation_ver ON creation_versions(creation_id, version_no);
       CREATE INDEX IF NOT EXISTS idx_home_sessions_profile_created ON home_live_sessions(growth_profile_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_rt_voice_ops_session ON rt_voice_operations(session_id, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_rt_voice_timeline_part ON rt_voice_timeline(profile_id, session_id, principal_epoch, created_at DESC);
     `);
   }
 
@@ -1663,5 +1696,285 @@ export class KidDirectorDatabase {
         entry.detail.slice(0, 400),
         new Date().toISOString()
       );
+  }
+
+  // ==================== V2 rt-voice 操作幂等账本 & 有界时间线 ====================
+
+  private mapRtOperation(row: Row): RtOperationRecord {
+    return {
+      operationId: String(row.operation_id),
+      sessionId: String(row.session_id),
+      profileId: String(row.profile_id),
+      principalEpoch: Number(row.principal_epoch),
+      scope: String(row.scope),
+      generation: Number(row.generation),
+      capabilityId: String(row.capability_id),
+      argsHash: String(row.args_hash),
+      status: String(row.status) as RtOperationRecord['status'],
+      result: row.result_json ? (JSON.parse(String(row.result_json)) as Record<string, unknown>) : undefined,
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  getRtOperation(operationId: string): RtOperationRecord | null {
+    const row = this.db
+      .prepare('SELECT * FROM rt_voice_operations WHERE operation_id = ?')
+      .get(operationId) as Row | undefined;
+    return row ? this.mapRtOperation(row) : null;
+  }
+
+  countRtOperations(): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS cnt FROM rt_voice_operations').get() as Row | undefined;
+    return Number(row?.cnt ?? 0);
+  }
+
+  commitRtOperationAtomic(input: {
+    operationId: string;
+    sessionId: string;
+    profileId: string;
+    principalEpoch: number;
+    scope: string;
+    generation: number;
+    capabilityId: string;
+    argsHash: string;
+    status: RtOperationRecord['status'];
+    result?: Record<string, unknown>;
+  }): { record: RtOperationRecord; replayed: boolean; conflict: boolean } {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = this.db
+        .prepare('SELECT * FROM rt_voice_operations WHERE operation_id = ?')
+        .get(input.operationId) as Row | undefined;
+
+      if (existing) {
+        const mapped = this.mapRtOperation(existing);
+        if (mapped.argsHash !== input.argsHash) {
+          this.db.exec('COMMIT');
+          return { record: mapped, replayed: false, conflict: true };
+        }
+        if ((mapped.status === 'pending' || mapped.status === 'unknown') && input.status !== mapped.status) {
+          const now = new Date().toISOString();
+          this.db
+            .prepare(
+              'UPDATE rt_voice_operations SET status = ?, result_json = ?, updated_at = ? WHERE operation_id = ?'
+            )
+            .run(
+              input.status,
+              input.result
+                ? JSON.stringify(input.result)
+                : existing.result_json
+                  ? String(existing.result_json)
+                  : null,
+              now,
+              input.operationId
+            );
+          const refreshed = this.db
+            .prepare('SELECT * FROM rt_voice_operations WHERE operation_id = ?')
+            .get(input.operationId) as Row;
+          this.db.exec('COMMIT');
+          return { record: this.mapRtOperation(refreshed), replayed: false, conflict: false };
+        }
+        this.db.exec('COMMIT');
+        return { record: mapped, replayed: true, conflict: false };
+      }
+
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO rt_voice_operations
+           (operation_id, session_id, profile_id, principal_epoch, scope, generation, capability_id, args_hash, status, result_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          input.operationId,
+          input.sessionId,
+          input.profileId,
+          input.principalEpoch,
+          input.scope,
+          input.generation,
+          input.capabilityId,
+          input.argsHash,
+          input.status,
+          input.result ? JSON.stringify(input.result) : null,
+          now,
+          now
+        );
+
+      const inserted = this.db
+        .prepare('SELECT * FROM rt_voice_operations WHERE operation_id = ?')
+        .get(input.operationId) as Row;
+      this.db.exec('COMMIT');
+      return { record: this.mapRtOperation(inserted), replayed: false, conflict: false };
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback error
+      }
+      throw err;
+    }
+  }
+
+  appendRtTimeline(input: {
+    sessionId: string;
+    profileId: string;
+    principalEpoch: number;
+    privacyRev: number;
+    scope: string;
+    entryType: RtTimelineEntry['entryType'];
+    summary: string;
+    sourceEntityIds?: string[];
+    snapshotRef?: string;
+    maxEntries?: number;
+  }): RtTimelineEntry {
+    const id = uid('rtl');
+    const now = new Date().toISOString();
+    const entities = input.sourceEntityIds ?? [];
+    const maxEntries = input.maxEntries ?? 200;
+
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO rt_voice_timeline
+           (id, session_id, profile_id, principal_epoch, privacy_rev, scope, entry_type, summary, source_entity_ids, snapshot_ref, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          id,
+          input.sessionId,
+          input.profileId,
+          input.principalEpoch,
+          input.privacyRev,
+          input.scope,
+          input.entryType,
+          input.summary,
+          JSON.stringify(entities),
+          input.snapshotRef ?? null,
+          now
+        );
+
+      this.db
+        .prepare(
+          `DELETE FROM rt_voice_timeline
+           WHERE id IN (
+             SELECT id FROM rt_voice_timeline
+             WHERE session_id = ? AND profile_id = ? AND principal_epoch = ? AND entry_type != 'version_anchor'
+             ORDER BY created_at DESC
+             LIMIT -1 OFFSET ?
+           )`
+        )
+        .run(input.sessionId, input.profileId, input.principalEpoch, Math.max(10, maxEntries - 20));
+      this.db.exec('COMMIT');
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
+
+    return {
+      id,
+      sessionId: input.sessionId,
+      profileId: input.profileId,
+      principalEpoch: input.principalEpoch,
+      privacyRev: input.privacyRev,
+      scope: input.scope,
+      entryType: input.entryType,
+      summary: input.summary,
+      sourceEntityIds: entities,
+      snapshotRef: input.snapshotRef,
+      createdAt: now,
+    };
+  }
+
+  listRtTimeline(params: {
+    sessionId?: string;
+    profileId: string;
+    principalEpoch: number;
+    minPrivacyRev?: number;
+    scope?: string;
+    query?: string;
+    limit?: number;
+  }): RtTimelineEntry[] {
+    const limit = Math.min(200, Math.max(1, params.limit ?? 30));
+    const clauses = ['profile_id = ?', 'principal_epoch = ?'];
+    const args: (string | number)[] = [params.profileId, params.principalEpoch];
+    if (params.sessionId) {
+      clauses.push('session_id = ?');
+      args.push(params.sessionId);
+    }
+    if (params.minPrivacyRev !== undefined) {
+      clauses.push('privacy_rev >= ?');
+      args.push(params.minPrivacyRev);
+    }
+    if (params.scope) {
+      clauses.push('scope = ?');
+      args.push(params.scope);
+    }
+    const rows = this.db
+      .prepare(`SELECT * FROM rt_voice_timeline WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ?`)
+      .all(...args, limit) as Row[];
+
+    const q = params.query?.trim().toLowerCase();
+    return rows
+      .map((r) => ({
+        id: String(r.id),
+        sessionId: String(r.session_id),
+        profileId: String(r.profile_id),
+        principalEpoch: Number(r.principal_epoch),
+        privacyRev: Number(r.privacy_rev),
+        scope: String(r.scope),
+        entryType: String(r.entry_type) as RtTimelineEntry['entryType'],
+        summary: String(r.summary),
+        sourceEntityIds: JSON.parse(String(r.source_entity_ids || '[]')) as string[],
+        snapshotRef: r.snapshot_ref ? String(r.snapshot_ref) : undefined,
+        createdAt: String(r.created_at),
+      }))
+      .filter((entry) => (!q ? true : entry.summary.toLowerCase().includes(q) || entry.scope.toLowerCase().includes(q)));
+  }
+
+  purgeRtTimeline(params: {
+    profileId: string;
+    sessionId?: string;
+    belowPrivacyRev?: number;
+    entityIds?: string[];
+  }): number {
+    if (params.entityIds && params.entityIds.length > 0) {
+      const rows = this.db
+        .prepare('SELECT id, source_entity_ids FROM rt_voice_timeline WHERE profile_id = ?')
+        .all(params.profileId) as Row[];
+      const targetSet = new Set(params.entityIds);
+      const del = this.db.prepare('DELETE FROM rt_voice_timeline WHERE id = ?');
+      let removed = 0;
+      for (const r of rows) {
+        const ids = JSON.parse(String(r.source_entity_ids || '[]')) as string[];
+        if (ids.some((id) => targetSet.has(id))) {
+          del.run(String(r.id));
+          removed += 1;
+        }
+      }
+      return removed;
+    }
+
+    if (params.sessionId) {
+      const res = this.db
+        .prepare('DELETE FROM rt_voice_timeline WHERE profile_id = ? AND session_id = ?')
+        .run(params.profileId, params.sessionId);
+      return Number(res.changes ?? 0);
+    }
+
+    if (params.belowPrivacyRev !== undefined) {
+      const res = this.db
+        .prepare('DELETE FROM rt_voice_timeline WHERE profile_id = ? AND privacy_rev < ?')
+        .run(params.profileId, params.belowPrivacyRev);
+      return Number(res.changes ?? 0);
+    }
+
+    const res = this.db.prepare('DELETE FROM rt_voice_timeline WHERE profile_id = ?').run(params.profileId);
+    return Number(res.changes ?? 0);
   }
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   BookOpen,
@@ -27,13 +27,125 @@ import {
   type HomeGuardrailSettings,
   type HomeJobRecord,
   type HomeServerWsEvent,
+  type RtCapabilityManifest,
 } from '@kid-director/shared';
 import { ApiError, api } from '@/lib/api';
+import { useRtVoice } from '@/lib/rt-voice/useRtVoice';
 import { useHomeRealtimeWs } from '@/lib/useHomeRealtimeWs';
 import { AppHeader } from '@/components/AppHeader';
+import { GuideOverlay } from '@/components/GuideOverlay';
+import { RtVoiceControlBar } from '@/components/RtVoiceControlBar';
 import { ToastBanner, useToast } from '@/components/Toast';
 
 const PROFILE_CODE = 'SZ-028';
+
+const HOME_RT_CAPABILITIES: RtCapabilityManifest[] = [
+  {
+    id: 'home.switch_mode',
+    version: 1,
+    source: 'ui',
+    title: '切换创意共创 / 费曼讲题模式',
+    description: '在创意共创和费曼反讲白板之间切换',
+    minTier: 'I1',
+    effects: ['ui'],
+    modes: ['auto', 'guide_only'],
+    scope: 'home_nav',
+    anchor: 'home.modeSwitch',
+    verify: 'modeSwitched',
+    timeoutMs: 1500,
+    parameters: {
+      type: 'object',
+      properties: { mode: { type: 'string', enum: ['create', 'feynman'] } },
+      required: ['mode'],
+      additionalProperties: false,
+    },
+  },
+  {
+    id: 'home.select_feynman_topic',
+    version: 1,
+    source: 'ui',
+    title: '切换跨学科费曼题库',
+    description: '在行程相遇、鸡兔同笼、串联并联、春风又绿之间切换白板题目',
+    minTier: 'I1',
+    effects: ['ui'],
+    modes: ['auto', 'guide_only'],
+    scope: 'feynman',
+    anchor: 'home.feynmanTopics',
+    parentAnchor: 'home.modeSwitch',
+    verify: 'topicSwitched',
+    timeoutMs: 1800,
+    parameters: {
+      type: 'object',
+      properties: {
+        topicId: {
+          type: 'string',
+          enum: [
+            'meeting',
+            'chicken_rabbit',
+            'circuit',
+            'poetry',
+            'math_meeting',
+            'math_chicken_rabbit',
+            'science_circuit',
+            'chinese_spring_wind',
+          ],
+        },
+      },
+      required: ['topicId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    id: 'home.dispatch_tool',
+    version: 1,
+    source: 'tool',
+    title: '派发安全创作工具',
+    description: '调用白名单 4 项安全工具异步生成沙箱互动网页或作品',
+    minTier: 'I3',
+    effects: ['server_write'],
+    modes: ['auto', 'guide_only'],
+    scope: 'creative',
+    anchor: 'home.sandboxPanel',
+    verify: 'jobQueued',
+    timeoutMs: 4000,
+    parameters: {
+      type: 'object',
+      properties: {
+        toolName: {
+          type: 'string',
+          enum: [
+            'create_or_revise_artwork',
+            'generate_sandbox_webapp',
+            'feynman_quiz_board',
+            'publish_to_growth_archive',
+          ],
+        },
+        prompt: { type: 'string' },
+      },
+      required: ['toolName', 'prompt'],
+      additionalProperties: false,
+    },
+  },
+  {
+    id: 'home.capture_sketch_c1',
+    version: 1,
+    source: 'ui',
+    title: 'C1 纸面草图高清拍照',
+    description: '按需开启 C1 安全拍照采集纸面草图（端侧人脸拒拍）',
+    minTier: 'I2',
+    effects: ['read'],
+    modes: ['auto', 'guide_only'],
+    scope: 'capture',
+    anchor: 'home.modeSwitch',
+    verify: 'captureDone',
+    timeoutMs: 3000,
+    parameters: {
+      type: 'object',
+      properties: { reason: { type: 'string' } },
+      additionalProperties: false,
+    },
+  },
+];
 
 const INITIAL_CREATE_MESSAGES: HomeChatMessage[] = [
   {
@@ -107,6 +219,7 @@ export default function HomeCompanionPage() {
   const [createMessages, setCreateMessages] = useState<HomeChatMessage[]>(INITIAL_CREATE_MESSAGES);
   const [feynmanMessages, setFeynmanMessages] = useState<HomeChatMessage[]>(INITIAL_FEYNMAN_MESSAGES);
   const [chatInput, setChatInput] = useState('');
+  const [editRev, setEditRev] = useState(0);
 
   const [activeJob, setActiveJob] = useState<HomeJobRecord | null>(null);
   const [previewTab, setPreviewTab] = useState<'sandbox' | 'card'>('sandbox');
@@ -433,7 +546,89 @@ export default function HomeCompanionPage() {
     if (ok) {
       showToast(`费曼白板已切换至：${label}`);
     }
+    rtVoiceRef.current?.notifyGuideStepVerified('home.select_feynman_topic', `已切换费曼白板至「${label}」`);
   };
+
+  const homePinnedState = useMemo(
+    () => ({
+      product: 'home' as const,
+      profileCode: PROFILE_CODE,
+      homeMode: mode,
+      feynmanTopicTitle: feynmanBoard.topicTitle,
+      feynmanStep: feynmanBoard.step,
+      activeJobRef: activeJob?.jobRef,
+      interestMemories: memories,
+    }),
+    [mode, feynmanBoard.topicTitle, feynmanBoard.step, activeJob?.jobRef, memories]
+  );
+
+  const rtVoice = useRtVoice({
+    product: 'home',
+    profileCode: PROFILE_CODE,
+    route: '/home',
+    viewState: mode,
+    pinnedDomainState: homePinnedState,
+    capabilities: HOME_RT_CAPABILITIES,
+    editRev,
+    executeCapability: async (step) => {
+      if (step.capabilityId === 'home.switch_mode') {
+        const nextMode = step.args.mode === 'feynman' ? 'feynman' : 'create';
+        switchMode(nextMode);
+        return {
+          ok: true,
+          message: nextMode === 'feynman' ? '已切到费曼讲题白板，准备听你当小老师讲题！' : '已切到创意共创模式！',
+        };
+      }
+      if (step.capabilityId === 'home.select_feynman_topic') {
+        const raw = String(step.args.topicId || 'meeting');
+        const map: Record<string, { id: 'meeting' | 'chicken_rabbit' | 'circuit' | 'poetry'; label: string }> = {
+          meeting: { id: 'meeting', label: '数学 · 行程相遇' },
+          math_meeting: { id: 'meeting', label: '数学 · 行程相遇' },
+          chicken_rabbit: { id: 'chicken_rabbit', label: '数学 · 鸡兔同笼' },
+          math_chicken_rabbit: { id: 'chicken_rabbit', label: '数学 · 鸡兔同笼' },
+          circuit: { id: 'circuit', label: '科学 · 串联与并联' },
+          science_circuit: { id: 'circuit', label: '科学 · 串联与并联' },
+          poetry: { id: 'poetry', label: '语文 · 春风又绿' },
+          chinese_spring_wind: { id: 'poetry', label: '语文 · 春风又绿' },
+        };
+        const chosen = map[raw] ?? map.meeting;
+        if (modeRef.current !== 'feynman') switchMode('feynman');
+        setActiveTopicId(chosen.id);
+        sendWs({ type: 'home:reset_feynman', topicId: chosen.id });
+        return { ok: true, message: `已切换费曼白板至「${chosen.label}」，你先圈出已知条件讲给我听吧！` };
+      }
+      if (step.capabilityId === 'home.dispatch_tool') {
+        const toolName = String(step.args.toolName || 'generate_sandbox_webapp');
+        const prompt = String(step.args.prompt || '醒狮新春猜灯谜互动小网页');
+        sendWs({ type: 'home:dispatch_tool', toolName, prompt, templateCode: 'E' });
+        return { ok: true, message: '已派发后台安全白名单创作工具，右侧沙箱即将实时渲染！' };
+      }
+      return { ok: true, message: '已准备 C1 纸面草图安全拍照，请点击顶部「C1 拍纸面草图」' };
+    },
+    onAssistantText: ({ text, final, tag }) => {
+      if (!final || !text.trim()) return;
+      const nowStr = new Date().toTimeString().slice(0, 5);
+      const nextMsg: HomeChatMessage = {
+        id: `rtv_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        who: 'ai',
+        time: nowStr,
+        tag: tag || 'V2 实时多模态',
+        text,
+      };
+      if (modeRef.current === 'feynman') {
+        setFeynmanMessages((prev) => [...prev, nextMsg]);
+      } else {
+        setCreateMessages((prev) => [...prev, nextMsg]);
+      }
+    },
+    onGuardrailBlocked: (_code, msg) => {
+      setSecurityBanner(msg);
+      showToast(msg);
+    },
+  });
+
+  const rtVoiceRef = useRef(rtVoice);
+  rtVoiceRef.current = rtVoice;
 
   const usedMin = guardrails?.usedMinutesToday ?? 0;
   const limitMin = guardrails?.dailyLimitMinutes ?? 30;
@@ -679,10 +874,16 @@ export default function HomeCompanionPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center p-0.5 rounded-xl bg-white border border-[var(--border)] text-xs">
+            <div
+              data-rt-anchor="home.modeSwitch"
+              className="flex items-center p-0.5 rounded-xl bg-white border border-[var(--border)] text-xs"
+            >
               <button
                 type="button"
-                onClick={() => switchMode('create')}
+                onClick={() => {
+                  switchMode('create');
+                  rtVoice.notifyGuideStepVerified('home.switch_mode', '已由你亲手切到创意共创模式！');
+                }}
                 className={`px-3 py-1.5 rounded-[10px] font-medium flex items-center gap-1.5 transition ${
                   mode === 'create' ? 'bg-[#18181B] text-white shadow-sm' : 'text-[var(--muted)]'
                 }`}
@@ -692,7 +893,10 @@ export default function HomeCompanionPage() {
               </button>
               <button
                 type="button"
-                onClick={() => switchMode('feynman')}
+                onClick={() => {
+                  switchMode('feynman');
+                  rtVoice.notifyGuideStepVerified('home.switch_mode', '已由你亲手切到费曼讲题白板！');
+                }}
                 className={`px-3 py-1.5 rounded-[10px] font-medium flex items-center gap-1.5 transition ${
                   mode === 'feynman' ? 'bg-[#18181B] text-white shadow-sm' : 'text-[var(--muted)]'
                 }`}
@@ -724,6 +928,54 @@ export default function HomeCompanionPage() {
             </button>
           </div>
         </div>
+
+        {/* V2.3 流式多模态全双工与七维能力开关控制栏 */}
+        <RtVoiceControlBar
+          product="home"
+          connected={rtVoice.connected}
+          connecting={rtVoice.connecting}
+          epochs={rtVoice.epochs}
+          negotiation={rtVoice.negotiation}
+          budget={rtVoice.budget}
+          engineRuntime={rtVoice.engineRuntime}
+          micMode={rtVoice.micMode}
+          micActive={rtVoice.micActive}
+          vadSpeaking={rtVoice.vadSpeaking}
+          timeline={rtVoice.timeline}
+          jobs={rtVoice.jobs}
+          lastNotice={rtVoice.lastNotice}
+          onClearNotice={rtVoice.clearNotice}
+          onPatchProfile={rtVoice.patchProfile}
+          onResumeControl={rtVoice.resumeControl}
+          onStartMic={rtVoice.startMic}
+          onStopMic={rtVoice.stopMic}
+          onSendUtterance={(text) => {
+            const nowStr = new Date().toTimeString().slice(0, 5);
+            const kidMsg: HomeChatMessage = {
+              id: `kid_rt_${Date.now()}`,
+              who: 'kid',
+              time: nowStr,
+              text,
+            };
+            if (modeRef.current === 'feynman') {
+              setFeynmanMessages((prev) => [...prev, kidMsg]);
+            } else {
+              setCreateMessages((prev) => [...prev, kidMsg]);
+            }
+            rtVoice.sendUtterance(text);
+          }}
+          onBargeIn={() => rtVoice.triggerBargeIn()}
+          onRecallTimeline={() => rtVoice.recallTimeline()}
+          onPurgePrivacy={rtVoice.purgePrivacy}
+          onUploadCaptureC1={rtVoice.uploadCaptureC1}
+          onCapturedImageAccepted={(resp) => {
+            setSketchSummary(
+              `C1 高清草图已安全采录（质量 ${Math.round(resp.qualityScore * 100)}%，已通过本地人脸拒拍与 EXIF 清除）`
+            );
+            showToast('C1 纸面草图已安全采录！');
+          }}
+        />
+        <GuideOverlay highlight={rtVoice.activeGuide} onDismiss={rtVoice.clearGuide} />
 
         {securityBanner && (
           <div className="px-4 py-3 rounded-2xl bg-rose-500/8 border border-rose-500/30 text-xs text-rose-700 flex items-center justify-between gap-3">
@@ -908,7 +1160,10 @@ export default function HomeCompanionPage() {
                       <input
                         type="text"
                         value={chatInput}
-                        onChange={(e) => setChatInput(e.target.value)}
+                        onChange={(e) => {
+                    setChatInput(e.target.value);
+                    setEditRev((v) => v + 1);
+                  }}
                         placeholder="对小导演自然说话或输入新创意..."
                         className="flex-1 h-9 px-3 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs focus:outline-none focus:border-[#E06D3B]"
                       />
@@ -964,7 +1219,10 @@ export default function HomeCompanionPage() {
                     <input
                       type="text"
                       value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
+                      onChange={(e) => {
+                    setChatInput(e.target.value);
+                    setEditRev((v) => v + 1);
+                  }}
                       placeholder="输入解题思路或新应用题（绝不直接报答案）..."
                       className="flex-1 h-9 px-3 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs focus:outline-none focus:border-[#E06D3B]"
                     />
@@ -1156,7 +1414,7 @@ export default function HomeCompanionPage() {
                   </div>
 
                   {/* 跨学科小学思维费曼题库快速切换 */}
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <div data-rt-anchor="home.feynmanTopics" className="flex flex-wrap items-center gap-1.5 text-xs">
                     <span className="text-[var(--muted)] mr-1">跨学科题库：</span>
                     {(
                       [

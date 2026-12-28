@@ -36,6 +36,7 @@ export interface ServerConfig {
   dashscopeTtsModel: string;
   dashscopeVisionModel: string;
   dashscopeRealtimeModel: string;
+  dashscopeRealtimeVoice: string;
   dashscopeRealtimeUrl: string;
   sub2apiApiKey: string;
   sub2apiBaseUrl: string;
@@ -44,6 +45,7 @@ export interface ServerConfig {
   defaultMaxQuota: number;
   homeDailyLimitMinutes: number;
   homeDailyCostCapCents: number;
+  rtVoiceAllowedOrigins: string[];
 }
 
 export function loadConfig(): ServerConfig {
@@ -79,7 +81,13 @@ export function loadConfig(): ServerConfig {
     dashscopeAsrModel: process.env.DASHSCOPE_ASR_MODEL ?? 'paraformer-realtime-v2',
     dashscopeTtsModel: process.env.DASHSCOPE_TTS_MODEL ?? 'cosyvoice-v2',
     dashscopeVisionModel: process.env.DASHSCOPE_VISION_MODEL ?? 'qwen-vl-plus',
-    dashscopeRealtimeModel: process.env.DASHSCOPE_REALTIME_MODEL ?? 'qwen3-omni-flash-realtime',
+    // M0 实测：旧 qwen3-omni-flash-realtime 已失效；少儿模式默认禁 C3 上云，首选 qwen-audio-3.1-realtime-flash（省 ~12x Token）
+    dashscopeRealtimeModel: (() => {
+      const raw = (process.env.DASHSCOPE_REALTIME_MODEL ?? '').trim();
+      if (!raw || raw === 'qwen3-omni-flash-realtime') return 'qwen-audio-3.1-realtime-flash';
+      return raw;
+    })(),
+    dashscopeRealtimeVoice: process.env.DASHSCOPE_REALTIME_VOICE?.trim() || 'longpaopao_v3.6',
     dashscopeRealtimeUrl:
       process.env.DASHSCOPE_REALTIME_URL ?? 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime',
     sub2apiApiKey,
@@ -92,5 +100,9 @@ export function loadConfig(): ServerConfig {
       100,
       Math.round(Number(process.env.HOME_DAILY_COST_CAP_CNY ?? 5) * 100)
     ),
+    rtVoiceAllowedOrigins: (process.env.RT_VOICE_ALLOWED_ORIGINS ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
   };
 }

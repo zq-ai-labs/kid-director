@@ -242,6 +242,16 @@ export interface ServiceCapabilities {
   speechAsr: CapabilityChannelStatus;
   speechTts: CapabilityChannelStatus;
   realtimeVoice: CapabilityChannelStatus;
+  rtVoiceV2?: {
+    protocol: 'v1';
+    wsPath: string;
+    activeEngine: 'dashscope-realtime' | 'compat-dual-brain';
+    realtimeModel: string;
+    realtimeVoice: string;
+    dashScopeConfigured: boolean;
+    activeSessions: number;
+    operationsRecorded: number;
+  };
 }
 
 export interface InspirationSuggestion {
