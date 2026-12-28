@@ -1429,9 +1429,7 @@ export class RtVoiceCoordinator {
       maxEntries: RT_TIMELINE_MAX_ENTRIES,
     });
 
-    if (!session.upstream.isConnected) {
-      session.upstream.connect(this.toUpstreamCfg(session));
-    }
+    session.upstream.updateSession(this.toUpstreamCfg(session));
     session.upstream.sendUserText(text);
   }
 

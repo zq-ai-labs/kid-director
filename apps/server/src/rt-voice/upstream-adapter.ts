@@ -86,12 +86,16 @@ function buildSystemInstructions(cfg: RtUpstreamSessionConfig): string {
 }
 
 function toDashScopeTools(capabilities: RtCapabilityManifest[]) {
-  // 工具数量与描述双预算：仅向 System 1 注入最紧凑的候选（上限 12 个）
+  // 工具数量与描述双预算：仅向 System 1 注入最紧凑的候选（上限 12 个），剥离非必要 JSON Schema 扩展字段提高兼容性
   return capabilities.slice(0, 12).map((cap) => ({
     type: 'function' as const,
     name: cap.id.replace(/\./g, '__'),
     description: `${cap.title}：${cap.description.slice(0, 90)}`,
-    parameters: cap.parameters,
+    parameters: {
+      type: cap.parameters.type,
+      properties: cap.parameters.properties,
+      ...(cap.parameters.required ? { required: cap.parameters.required } : {}),
+    },
   }));
 }
 
@@ -118,7 +122,10 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
   private ws: WebSocket | null = null;
   private disposed = false;
   private connected = false;
+  private connecting = false;
+  private sessionUpdatedReady = false;
   private lastCfg: RtUpstreamSessionConfig | null = null;
+  private pendingUserTexts: string[] = [];
   private pendingTurnTools: RtUpstreamToolCall[] = [];
   private turnInvalidated = false;
   private currentTextAcc = '';
@@ -155,7 +162,13 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
   connect(cfg: RtUpstreamSessionConfig): void {
     if (this.disposed) return;
     this.lastCfg = cfg;
+    if (this.connecting || this.isConnected) {
+      if (this.isConnected) this.sendSessionUpdate(cfg);
+      return;
+    }
     this.teardownSocketOnly();
+    this.connecting = true;
+    this.sessionUpdatedReady = false;
 
     const endpoint = `${this.opts.realtimeUrl}?model=${encodeURIComponent(this.opts.model)}`;
     const ws = new WebSocket(endpoint, {
@@ -170,10 +183,11 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
         ws.close();
         return;
       }
+      this.connecting = false;
       this.connected = true;
       this.sessionOpenedAtMs = Date.now();
       this.scheduleLifetimeGuard();
-      this.sendSessionUpdate(cfg);
+      this.sendSessionUpdate(this.lastCfg ?? cfg);
       this.callbacks.onStatus(true, `百炼实时语音已连接 (${this.opts.model})`);
     });
 
@@ -189,7 +203,9 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
 
     ws.on('close', () => {
       if (this.ws !== ws) return;
+      this.connecting = false;
       this.connected = false;
+      this.sessionUpdatedReady = false;
       this.ws = null;
       if (!this.disposed) {
         this.callbacks.onStatus(false, '百炼实时上游连接已关闭');
@@ -198,6 +214,7 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
 
     ws.on('error', (err) => {
       if (this.ws !== ws) return;
+      this.connecting = false;
       this.callbacks.onError('UPSTREAM_WS_ERROR', err.message);
     });
   }
@@ -222,7 +239,17 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
   }
 
   sendUserText(text: string): void {
-    if (!this.isConnected) return;
+    if (!this.isConnected || !this.sessionUpdatedReady) {
+      this.pendingUserTexts.push(text);
+      if (!this.connecting && !this.isConnected && this.lastCfg) {
+        this.connect(this.lastCfg);
+      }
+      return;
+    }
+    this.dispatchUserTextNow(text);
+  }
+
+  private dispatchUserTextNow(text: string): void {
     this.turnInvalidated = false;
     this.pendingTurnTools = [];
     this.currentTextAcc = '';
@@ -280,6 +307,7 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
 
   forceReconnectClean(reason: string, nextCfg: RtUpstreamSessionConfig): void {
     this._reconnectCount += 1;
+    this.pendingUserTexts = [];
     this.pendingTurnTools = [];
     this.turnInvalidated = true;
     this.currentTextAcc = '';
@@ -324,6 +352,15 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
 
   private handleUpstreamMessage(msg: Record<string, unknown>): void {
     const type = String(msg.type ?? '');
+
+    if (type === 'session.updated') {
+      this.sessionUpdatedReady = true;
+      if (this.pendingUserTexts.length > 0) {
+        const queued = this.pendingUserTexts.shift();
+        if (queued) this.dispatchUserTextNow(queued);
+      }
+      return;
+    }
 
     if (type === 'response.created') {
       this.turnInvalidated = false;
@@ -415,7 +452,9 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
   }
 
   private teardownSocketOnly(): void {
+    this.connecting = false;
     this.connected = false;
+    this.sessionUpdatedReady = false;
     if (this.ws) {
       try {
         this.ws.removeAllListeners();
