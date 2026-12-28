@@ -50,7 +50,7 @@ export class KidDirectorDatabase {
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     }
     this.db = new DatabaseSync(dbPath);
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
     this.initSchema();
   }
 
@@ -185,6 +185,16 @@ export class KidDirectorDatabase {
     this.ensureColumn('home_live_sessions', 'mode', "TEXT NOT NULL DEFAULT 'create'");
     this.ensureColumn('home_live_sessions', 'ended_at', 'TEXT');
     this.ensureColumn('creation_versions', 'comic_panels_json', 'TEXT');
+
+    // 高频课中并发查询索引（幂等创建，显著加速多平板实时同步与管理台统计）
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_student_seats_session_group ON student_seats(session_id, group_no);
+      CREATE INDEX IF NOT EXISTS idx_creations_seat_id ON creations(seat_id);
+      CREATE INDEX IF NOT EXISTS idx_creations_profile_updated ON creations(growth_profile_id, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_creation_versions_creation_ver ON creation_versions(creation_id, version_no);
+      CREATE INDEX IF NOT EXISTS idx_home_sessions_profile_created ON home_live_sessions(growth_profile_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+    `);
   }
 
   private ensureColumn(table: string, column: string, definition: string): void {

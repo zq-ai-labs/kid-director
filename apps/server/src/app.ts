@@ -1075,9 +1075,61 @@ export function createApp(deps: AppDeps): Hono {
 
   app.put('/api/profiles/:codeOrId/memory', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { memories?: string[] };
-    const profile = db.updateProfileMemory(c.req.param('codeOrId'), body.memories ?? []);
+    const rawList = Array.isArray(body.memories) ? body.memories : [];
+    const sanitized: string[] = [];
+    for (const item of rawList.slice(0, 10)) {
+      const cleaned = String(item ?? '').trim().slice(0, 28);
+      if (!cleaned) continue;
+      const l1 = checkL1InputGuardrail(cleaned, 'S');
+      if (!l1.allowed && l1.layer === 'L1_SAFETY') {
+        return c.json({ error: l1.gentleRedirect || '仅允许保存温暖正向的儿童兴趣标签' }, 400);
+      }
+      if (/1[3-9]\d{9}/.test(cleaned)) {
+        return c.json({ error: '儿童隐私护栏：兴趣记忆中禁止包含手机号等个人隐私信息' }, 400);
+      }
+      if (!sanitized.includes(cleaned)) {
+        sanitized.push(cleaned);
+      }
+    }
+    const profile = db.updateProfileMemory(c.req.param('codeOrId'), sanitized);
     if (!profile) return c.json({ error: '未找到该成长档案' }, 404);
     return c.json({ profile });
+  });
+
+  // 家长成长档案 AI 温柔成长观察摘要（基于孩子教室+居家全部迭代把关记录）
+  app.post('/api/profiles/:codeOrId/ai-growth-summary', async (c) => {
+    const archive = db.getGrowthArchive(c.req.param('codeOrId'));
+    if (!archive) return c.json({ error: '未找到该匿名成长档案' }, 404);
+
+    const worksSummary = archive.items.map((item) => ({
+      title: item.creation.title,
+      sourceProduct: item.creation.sourceProduct,
+      versionsCount: item.creation.versions.length,
+      myChangeText:
+        item.reflection?.myChangeText ||
+        item.creation.versions[item.creation.versions.length - 1]?.critiqueReason ||
+        '完成主动迭代打磨',
+      teacherBadge: item.reflection?.teacherBadge || '小导演之星',
+    }));
+
+    if (adapter.generateParentGrowthSummary) {
+      const res = await adapter.generateParentGrowthSummary({
+        nickname: archive.profile.nickname,
+        anonCode: archive.profile.anonCode,
+        interestMemory: archive.profile.interestMemory,
+        worksSummary,
+      });
+      return c.json(res);
+    }
+
+    return c.json({
+      summaryText: `${archive.profile.nickname}在最近的创作中主动思考并对照草图完成多轮修改，展现出优秀的批判性判断与人机协同主导意识。`,
+      strengthTags: ['敢对 AI 说不', '生活观察力', '主动改稿把关'],
+      homePlayTip: '今晚可以请孩子当小导演，讲讲自己最满意的一次修改决定！',
+      provider: adapter.providerName,
+      llmModel: adapter.llmModel,
+      generatedAt: new Date().toISOString(),
+    });
   });
 
   // ===========================================================================

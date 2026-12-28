@@ -7,11 +7,16 @@ import {
   Award,
   BookOpen,
   Download,
+  Printer,
   ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react';
-import type { GrowthArchiveItem, GrowthArchiveView } from '@kid-director/shared';
+import type {
+  GrowthArchiveItem,
+  GrowthArchiveView,
+  ParentGrowthSummaryResponse,
+} from '@kid-director/shared';
 import { api, resolveMediaUrl } from '@/lib/api';
 import { buildPortalUrl } from '@/lib/portals';
 import { AppHeader } from '@/components/AppHeader';
@@ -77,6 +82,28 @@ export default function ParentArchivePage() {
   const [sliderPos, setSliderPos] = useState(45);
   const [exporting, setExporting] = useState(false);
   const [showKitModal, setShowKitModal] = useState(false);
+  const [aiSummary, setAiSummary] = useState<ParentGrowthSummaryResponse | null>(null);
+  const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
+
+  const handleGenerateAiSummary = async () => {
+    if (aiSummaryLoading) return;
+    setAiSummaryLoading(true);
+    try {
+      const res = await api.getParentGrowthSummary(profileId);
+      setAiSummary(res);
+      showToast(`已生成 AI 成长观察评语（${res.llmModel}）`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'AI 成长观察生成失败');
+    } finally {
+      setAiSummaryLoading(false);
+    }
+  };
+
+  const handlePrintCard = () => {
+    if (typeof window !== 'undefined') {
+      window.print();
+    }
+  };
 
   const loadArchive = useCallback(async () => {
     try {
@@ -404,13 +431,51 @@ export default function ParentArchivePage() {
                 fallbackSpeakText={`${activeItem?.reflection?.ideaText || ''} ${activeItem?.reflection?.myChangeText || ''}`}
               />
 
-              {/* 老师观察手记 */}
-              <div className="space-y-1.5 pt-1">
-                <div className="text-xs font-semibold">主讲观察评语</div>
+              {/* 老师观察手记 + DeepSeek AI 成长观察报告 */}
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold">主讲观察与 AI 成长评语</span>
+                  <button
+                    type="button"
+                    disabled={aiSummaryLoading}
+                    onClick={handleGenerateAiSummary}
+                    className="no-print px-2.5 py-1 rounded-full bg-[#E06D3B]/10 hover:bg-[#E06D3B]/15 text-[#E06D3B] text-[11px] font-medium inline-flex items-center gap-1 transition disabled:opacity-60"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>{aiSummaryLoading ? 'AI 观察生成中...' : aiSummary ? '刷新 AI 观察' : 'AI 生成成长观察'}</span>
+                  </button>
+                </div>
                 <p className="text-xs text-[var(--muted)] leading-relaxed">
                   {activeItem?.reflection?.teacherComment ||
                     '孩子在面对 AI 初稿时没有盲目接受，而是主动对照手绘草图精准指出漏洞，并用清晰自然语言完成了二次迭代。'}
                 </p>
+
+                {aiSummary && (
+                  <div className="p-3.5 rounded-2xl bg-[var(--bg)] border border-[#E06D3B]/30 space-y-2.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-[#E06D3B] inline-flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" />
+                        AI 温柔成长观察
+                      </span>
+                      <span className="font-mono text-[var(--muted)]">{aiSummary.llmModel}</span>
+                    </div>
+                    <p className="text-xs text-[var(--ink)] leading-relaxed">{aiSummary.summaryText}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {aiSummary.strengthTags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="px-2 py-0.5 rounded-full bg-white border border-[var(--border)] text-[11px] font-medium text-[var(--ink)]"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="pt-2 border-t border-[var(--border)] text-[11px] text-[var(--muted)] leading-relaxed">
+                      <strong className="text-[var(--ink)]">今晚亲子 5 分钟建议：</strong>
+                      {aiSummary.homePlayTip}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 教室 + 居家双轨统一作品时间线 */}
@@ -473,24 +538,34 @@ export default function ParentArchivePage() {
                 </div>
               </div>
 
-              {/* 底部双按钮 */}
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={handleExportLongImage}
-                  className="py-2.5 rounded-xl bg-[#18181B] hover:opacity-90 disabled:opacity-50 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{exporting ? '合成中...' : '保存分享长图'}</span>
-                </button>
+              {/* 底部操作按钮（分享长图 + 打印/PDF纪念卡 + 启蒙资源包） */}
+              <div className="no-print space-y-2 pt-1">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    onClick={handleExportLongImage}
+                    className="py-2.5 rounded-xl bg-[#18181B] hover:opacity-90 disabled:opacity-50 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{exporting ? '合成中...' : '保存分享长图'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrintCard}
+                    className="py-2.5 rounded-xl bg-white border border-[var(--border)] hover:border-[#E06D3B] text-xs font-medium flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-[#E06D3B]" />
+                    <span>打印 / 存 PDF 卡</span>
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => setShowKitModal(true)}
-                  className="py-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] hover:border-zinc-400 text-xs font-medium flex items-center justify-center gap-1.5 transition"
+                  className="w-full py-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] hover:border-zinc-400 text-xs font-medium flex items-center justify-center gap-1.5 transition"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  <span>家庭启蒙资源包</span>
+                  <span>领取家庭免费 AI 启蒙 4 件套</span>
                 </button>
               </div>
             </div>

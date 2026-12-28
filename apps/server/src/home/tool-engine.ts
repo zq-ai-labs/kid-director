@@ -11,7 +11,7 @@ import {
 import { buildLionRiddleSandboxHtml } from '../adapters/sandbox-templates.js';
 import type { ModelAdapter } from '../adapters/types.js';
 import type { KidDirectorDatabase } from '../db/database.js';
-import { createDefaultFeynmanBoard, processFeynmanTurn } from './feynman-engine.js';
+import { createDefaultFeynmanBoard, createFeynmanBoardByTopic, processFeynmanTurn } from './feynman-engine.js';
 
 export class SecurityToolBlockedError extends Error {
   constructor(
@@ -91,8 +91,8 @@ export class HomeToolEngine {
     this.boardByProfile.set(profileId, board);
   }
 
-  resetBoard(profileId: string): FeynmanBoardState {
-    const fresh = createDefaultFeynmanBoard();
+  resetBoard(profileId: string, topicId?: string): FeynmanBoardState {
+    const fresh = topicId ? createFeynmanBoardByTopic(topicId) : createDefaultFeynmanBoard();
     this.boardByProfile.set(profileId, fresh);
     return fresh;
   }

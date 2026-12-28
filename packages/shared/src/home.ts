@@ -116,7 +116,7 @@ export type HomeClientWsMessage =
   | { type: 'home:audio_chunk'; pcm16Base64: string }
   | { type: 'home:dispatch_tool'; toolName: string; prompt: string; templateCode?: TemplateCode }
   | { type: 'home:interrupt'; jobRef?: string; steeringText: string }
-  | { type: 'home:reset_feynman' };
+  | { type: 'home:reset_feynman'; topicId?: string };
 
 export type HomeServerWsEvent =
   | { type: 'pong'; timestamp: number }

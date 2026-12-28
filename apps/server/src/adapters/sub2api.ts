@@ -10,6 +10,7 @@ import {
   type CritiqueHelperResponse,
   type InspirationResponse,
   type LiveEasterEggResponse,
+  type ParentGrowthSummaryResponse,
   type SpeechTranscribeResult,
   type SpeechTtsResult,
   type TemplateCode,
@@ -752,6 +753,68 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
       showcaseHighlight: star
         ? `推荐将 ${String(star.groupNo).padStart(2, '0')} 组「${star.nickname}」的《${star.workTitle}》投至大屏做迭代示范。`
         : '各组正在创作中，可随时挑选优秀对比作品投屏分享。',
+      provider: 'sub2api',
+      llmModel: this.llmModel,
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  async generateParentGrowthSummary(input: {
+    nickname: string;
+    anonCode: string;
+    interestMemory: string[];
+    worksSummary: Array<{
+      title: string;
+      sourceProduct: string;
+      versionsCount: number;
+      myChangeText: string;
+      teacherBadge: string;
+    }>;
+  }): Promise<ParentGrowthSummaryResponse> {
+    try {
+      const content = await this.chatCompletion(
+        [
+          {
+            role: 'system',
+            content:
+              '你是少儿 AI 创造力教育的专业成长观察导师。请根据孩子的匿名档案与作品迭代记录，为家长写一段温暖、具体、有教育洞见的成长观察摘要（严禁使用彩色 Emoji，严禁编造真实姓名，突出孩子“先手绘、敢挑错、自主把关”的反变懒思维进步）。严格输出 JSON：{"summaryText":"85-135字给家长的温暖评语","strengthTags":["4-6字优势标签1","4-6字优势标签2","4-6字优势标签3"],"homePlayTip":"一句35-60字家长今晚在家5分钟就能和孩子一起玩的亲子对话建议"}',
+          },
+          {
+            role: 'user',
+            content: `孩子匿名昵称：${input.nickname}（档案 ${input.anonCode}）\n正向兴趣记忆：${input.interestMemory.join('、') || '暂无'}\n作品迭代记录：${JSON.stringify(input.worksSummary)}`,
+          },
+        ],
+        { temperature: 0.55, maxTokens: 2048, jsonMode: true, timeoutMs: 30_000 }
+      );
+      const parsed = extractJsonObject<{
+        summaryText?: string;
+        strengthTags?: string[];
+        homePlayTip?: string;
+      }>(content);
+      if (parsed?.summaryText) {
+        return {
+          summaryText: parsed.summaryText.trim(),
+          strengthTags:
+            Array.isArray(parsed.strengthTags) && parsed.strengthTags.length > 0
+              ? parsed.strengthTags.slice(0, 3).map((t) => String(t).slice(0, 12))
+              : ['批判性审美', '生活观察力', '自主改稿把关'],
+          homePlayTip:
+            parsed.homePlayTip?.trim() ||
+            `今晚可以让${input.nickname}拖动作品对比条，请他当小导演讲讲最得意的那次修改决定！`,
+          provider: 'sub2api',
+          llmModel: this.llmModel,
+          generatedAt: new Date().toISOString(),
+        };
+      }
+    } catch {
+      // 上游波动回退温暖成长观察
+    }
+
+    const totalVersions = input.worksSummary.reduce((acc, w) => acc + w.versionsCount, 0);
+    return {
+      summaryText: `${input.nickname}在 ${input.worksSummary.length} 件作品中累计完成了 ${totalVersions} 版主动打磨，能够先动笔构思再对照草图向 AI 提出具体修改指令，展现出清晰的人机协同主导力与审美判断力。`,
+      strengthTags: ['敢对 AI 说不', '清晰表达力', '专注迭代打磨'],
+      homePlayTip: `今晚花 5 分钟让${input.nickname}指着草图与终稿，讲讲他亲手改掉的一个小破绽，肯定他的独立判断！`,
       provider: 'sub2api',
       llmModel: this.llmModel,
       generatedAt: new Date().toISOString(),

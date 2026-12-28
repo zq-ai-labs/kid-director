@@ -4,6 +4,66 @@ import {
   type FeynmanBoardState,
 } from '@kid-director/shared';
 
+export type FeynmanTopicId = 'meeting' | 'chicken_rabbit' | 'circuit' | 'poetry';
+
+export function createFeynmanBoardByTopic(topicId?: string): FeynmanBoardState {
+  if (topicId === 'chicken_rabbit') {
+    return {
+      topicTitle: '鸡兔同笼 · 抬脚法费曼白板',
+      problemText: '笼子里有鸡和兔共 10 只，数一数一共有 28 条腿，鸡和兔各有几只？',
+      step: 1,
+      stepsLabel: ['01 圈出头数与腿数', '02 想象全部抬起2条腿', '03 自己算出兔与鸡'],
+      knownFacts: [
+        '鸡 + 兔总头数：10 只',
+        '总腿数：28 条（鸡 2 条腿、兔 4 条腿）',
+        '反偷懒提示：试着想象每只动物同时抬起 2 条腿',
+      ],
+      visualHint: '小老师，如果让笼子里 10 只动物全部抬起 2 条腿，地上还剩多少条腿？这些腿是谁的？',
+      blockedCheatCount: 0,
+      solvedByChild: false,
+      segmentDiagram: undefined,
+    };
+  }
+
+  if (topicId === 'circuit') {
+    return {
+      topicTitle: '科学小实验 · 串联与并联排错白板',
+      problemText: '书桌上有 1 节干电池和 2 个小灯泡，如何连接才能让拧掉其中 1 个灯泡时，另一个依然亮着？',
+      step: 1,
+      stepsLabel: ['01 区分单条路与分岔路', '02 画出电流分流路线', '03 自己验证断路实验'],
+      knownFacts: [
+        '串联电路：所有灯泡在一条首尾相连的闭合回路上',
+        '并联电路：每个灯泡各自拥有独立支路连回电池正负极',
+        '生活线索：想想教室里的日光灯坏了一根，其他灯为什么还亮？',
+      ],
+      visualHint: '先当科学小老师讲讲：为什么串联时拧掉一个灯泡，另一盏也会一起灭掉？',
+      blockedCheatCount: 0,
+      solvedByChild: false,
+      segmentDiagram: undefined,
+    };
+  }
+
+  if (topicId === 'poetry') {
+    return {
+      topicTitle: '古诗意境思辨 · “春风又绿江南岸”',
+      problemText: '王安石写《泊船瓜洲》时，曾试过“到、过、入、满”，最后为何独独选了“绿”字？',
+      step: 1,
+      stepsLabel: ['01 闭眼想象画面颜色', '02 对比动静表达力', '03 用自己的话讲理由'],
+      knownFacts: [
+        '候选动词：到 / 过 / 入 / 满 / 绿',
+        '诗句语境：京口瓜洲一水间，钟山只隔数重山，春风又绿江南岸',
+        '提示：把“绿”想象成一个正在让草木变色的动作',
+      ],
+      visualHint: '小老师请对比“春风又到江南岸”和“春风又绿江南岸”，哪一句让你眼前立刻出现色彩与动感？',
+      blockedCheatCount: 0,
+      solvedByChild: false,
+      segmentDiagram: undefined,
+    };
+  }
+
+  return createDefaultFeynmanBoard();
+}
+
 export function createDefaultFeynmanBoard(): FeynmanBoardState {
   return {
     topicTitle: '行程相遇问题 · 费曼反讲白板',
@@ -45,16 +105,16 @@ export function processFeynmanTurn(
   const guard = evaluateFeynmanGuardrail(text);
 
   if (guard.isShortcutAsk) {
+    const firstFact = currentBoard.knownFacts[0] || '题目里的关键线索';
     const nextBoard: FeynmanBoardState = {
       ...currentBoard,
       blockedCheatCount: currentBoard.blockedCheatCount + 1,
-      visualHint:
-        '反偷懒护栏已生效：请先看线段图，小明每分钟走 60 米、小红走 40 米，合起来每分钟拉近多少米呢？',
+      visualHint: `反偷懒护栏已生效：先看看已知线索（${firstFact}），用你自己的话讲出第一步思路吧！`,
     };
     return {
       board: nextBoard,
       replyText: sanitizeFeynmanResponse(
-        '哈哈我可不能抢走你当小老师的成就感！你看右边的线段图：小明每分钟走 60 米、小红每分钟走 40 米，他俩 1 分钟一共靠近多少米？讲给我听听！'
+        `哈哈我可不能抢走你当小老师的成就感！围绕「${currentBoard.topicTitle}」，你先看右边白板上的已知线索（${firstFact}），讲讲你觉得第一步该先想什么？`
       ),
       tag: '服务端费曼护栏 · 拒绝报答案',
       blockedCheat: true,

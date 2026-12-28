@@ -9,6 +9,7 @@ import { Sub2ApiModelAdapter } from './adapters/sub2api.js';
 import { createApp } from './app.js';
 import type { ServerConfig } from './config.js';
 import { KidDirectorDatabase } from './db/database.js';
+import { createFeynmanBoardByTopic, processFeynmanTurn } from './home/feynman-engine.js';
 import { LocalMediaStorage } from './services/storage.js';
 import { ClassroomWsHub } from './ws/hub.js';
 
@@ -567,5 +568,46 @@ describe('KidDirector Core Engine & Guardrails', () => {
     const tmpJson = (await tmpCreate.json()) as { session: { id: string } };
     const delTmpRes = await app.request(`/api/sessions/${tmpJson.session.id}`, { method: 'DELETE' });
     assert.equal(delTmpRes.status, 200);
+  });
+
+  it('generates parent AI growth summary, guards memory PII, supports multi-subject Feynman topics, and installs DB indexes', async () => {
+    // 1. 家长 AI 温柔成长评语摘要
+    const pSumRes = await app.request('/api/profiles/SZ-028/ai-growth-summary', { method: 'POST' });
+    assert.equal(pSumRes.status, 200);
+    const pSum = (await pSumRes.json()) as { summaryText: string; strengthTags: string[]; homePlayTip: string };
+    assert.ok(pSum.summaryText.length > 20);
+    assert.equal(pSum.strengthTags.length, 3);
+    assert.ok(pSum.homePlayTip.length > 10);
+
+    // 2. 记忆编辑隐私与安全护栏（拦截手机号与敏感词）
+    const piiMem = await app.request('/api/profiles/SZ-028/memory', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memories: ['联系手机 13800138000'] }),
+    });
+    assert.equal(piiMem.status, 400);
+
+    const safeMem = await app.request('/api/profiles/SZ-028/memory', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memories: ['喜欢醒狮与深圳湾夜景', '热爱恐龙科学画'] }),
+    });
+    assert.equal(safeMem.status, 200);
+
+    // 3. 费曼白板跨学科多题库 + 反偷懒护栏
+    const rabbitBoard = createFeynmanBoardByTopic('chicken_rabbit');
+    assert.ok(rabbitBoard.topicTitle.includes('鸡兔同笼'));
+    const circuitBoard = createFeynmanBoardByTopic('circuit');
+    assert.ok(circuitBoard.topicTitle.includes('串联与并联'));
+    const poetryBoard = createFeynmanBoardByTopic('poetry');
+    assert.ok(poetryBoard.topicTitle.includes('春风又绿江南岸'));
+    const cheatCheck = processFeynmanTurn(rabbitBoard, '你直接告诉我鸡和兔各有几只答案吧');
+    assert.equal(cheatCheck.blockedCheat, true);
+
+    // 4. 数据库 WAL 模式与高频索引存在性校验
+    const idxRows = db.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'")
+      .all() as Array<{ name: string }>;
+    assert.ok(idxRows.length >= 6);
   });
 });

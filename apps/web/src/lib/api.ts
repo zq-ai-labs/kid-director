@@ -15,6 +15,7 @@ import type {
   HomeJobRecord,
   InspirationResponse,
   LiveEasterEggResponse,
+  ParentGrowthSummaryResponse,
   SafeReviewMode,
   ScreenMode,
   SeatDetail,
@@ -361,6 +362,12 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ memories }),
     }),
+
+  getParentGrowthSummary: (codeOrId: string) =>
+    request<ParentGrowthSummaryResponse>(
+      `/api/profiles/${encodeURIComponent(codeOrId)}/ai-growth-summary`,
+      { method: 'POST' }
+    ),
 
   checkFeynman: (message: string, profileCode = 'SZ-028') =>
     request<{ isShortcutAsk: boolean; mentorReply: string; allowedTools: string[] }>(

@@ -61,3 +61,12 @@
   - **管理台运维体验升级**：[admin/page.tsx](apps/web/src/app/admin/page.tsx) 顶部新增 4 格全局运营指标驾驶舱条、一键刷新与「还原 8429 演示场」按钮；活跃课堂卡片新增「一键复制本场全套分发清单」「复用模板配置开新课」与「归档清理测试课」；底部新增近期脱敏安全审计动态面板。
 - **验证结果**：`pnpm --filter @kid-director/shared build && pnpm typecheck && pnpm test`（8/8 通过，覆盖汇总统计与演示课防误删保护）`&& pnpm build` 全绿，推送至 `origin/main` 并热部署验收火山云 `:3100` 管理台。
 - **下一轮建议**：推进 **M7（家长端 AI 成长评语摘要 + 可打印成长纪念卡 & 居家端费曼多题库与正向记忆胶囊管理）**。
+
+### [2026-12-28 11:46] 轮次 #6 — M7（家长端 & 居家端智能化升级）& M8（SQLite WAL 索引与安全单测加固）& M9（终期全端验收）
+
+- **改动概要**：
+  - **家长成长档案智能化（M7.1）**：新增 `POST /api/profiles/:codeOrId/ai-growth-summary`（DeepSeek V4.1 基于孩子教室+居家全量作品迭代记录生成温暖成长观察、3 枚核心优势标签与今晚 5 分钟亲子对话建议），前端 [p/[profileId]/page.tsx](apps/web/src/app/p/[profileId]/page.tsx) 接入「AI 生成成长观察」卡片与 `@media print` 优雅「打印 / 存 PDF 卡」。
+  - **居家伴学端多学科费曼题库与记忆管理（M7.2）**：[feynman-engine.ts](apps/server/src/home/feynman-engine.ts) 升级支持 4 道小学跨学科费曼题库（数学行程相遇 / 数学鸡兔同笼 / 科学串联与并联 / 语文春风又绿），通过 `/ws/home` 毫秒级切换；前端 [home/page.tsx](apps/web/src/app/home/page.tsx) 增加跨学科题库切换胶囊与正向兴趣记忆新增/删除管理条。
+  - **全栈性能与安全加固（M8）**：SQLite 启用 `WAL + synchronous=NORMAL + busy_timeout=5000` 并新增 6 个高频并发索引；`PUT /api/profiles/:codeOrId/memory` 增加 L1 内容安全与手机号隐私拦截；`evaluateFeynmanGuardrail` 增强泛化反偷懒正则；自动化测试扩展至 **9/9 全通过**。
+  - **终期总结与上线（M9）**：产出终期交付报告 `docs/roadmap/overnight-sprint-summary.md`，推送 `origin/main` 并完成火山云热部署与 6 大独立端口全端回归验收。
+- **状态**：M1–M9 全部里程碑圆满闭环！

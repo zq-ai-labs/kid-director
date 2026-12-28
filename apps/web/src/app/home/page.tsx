@@ -100,6 +100,8 @@ export default function HomeCompanionPage() {
   const [guardrails, setGuardrails] = useState<HomeGuardrailSettings | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [memories, setMemories] = useState<string[]>([]);
+  const [newMemoryInput, setNewMemoryInput] = useState('');
+  const [activeTopicId, setActiveTopicId] = useState<'meeting' | 'chicken_rabbit' | 'circuit' | 'poetry'>('meeting');
   const [hasSyncedArchive, setHasSyncedArchive] = useState(false);
 
   const [createMessages, setCreateMessages] = useState<HomeChatMessage[]>(INITIAL_CREATE_MESSAGES);
@@ -408,6 +410,28 @@ export default function HomeCompanionPage() {
       showToast('已从成长档案移除该条兴趣记忆');
     } catch {
       // 忽略
+    }
+  };
+
+  const handleAddMemory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newMemoryInput.trim();
+    if (!cleaned) return;
+    try {
+      const res = await api.updateProfileMemory(PROFILE_CODE, [...memories, cleaned]);
+      setMemories(res.profile.interestMemory);
+      setNewMemoryInput('');
+      showToast(`已记录正向兴趣标签：${cleaned}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '添加兴趣标签失败');
+    }
+  };
+
+  const handleSwitchFeynmanTopic = (topicId: 'meeting' | 'chicken_rabbit' | 'circuit' | 'poetry', label: string) => {
+    setActiveTopicId(topicId);
+    const ok = sendWs({ type: 'home:reset_feynman', topicId });
+    if (ok) {
+      showToast(`费曼白板已切换至：${label}`);
     }
   };
 
@@ -1122,13 +1146,39 @@ export default function HomeCompanionPage() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => sendWs({ type: 'home:reset_feynman' })}
+                        onClick={() => sendWs({ type: 'home:reset_feynman', topicId: activeTopicId })}
                         className="p-1.5 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)]"
-                        title="重置费曼白板"
+                        title="重置当前费曼白板"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                       </button>
                     </div>
+                  </div>
+
+                  {/* 跨学科小学思维费曼题库快速切换 */}
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="text-[var(--muted)] mr-1">跨学科题库：</span>
+                    {(
+                      [
+                        { id: 'meeting', label: '数学 · 行程相遇' },
+                        { id: 'chicken_rabbit', label: '数学 · 鸡兔同笼' },
+                        { id: 'circuit', label: '科学 · 串联与并联' },
+                        { id: 'poetry', label: '语文 · 春风又绿' },
+                      ] as const
+                    ).map((topic) => (
+                      <button
+                        key={topic.id}
+                        type="button"
+                        onClick={() => handleSwitchFeynmanTopic(topic.id, topic.label)}
+                        className={`px-2.5 py-1 rounded-full border transition font-medium ${
+                          activeTopicId === topic.id
+                            ? 'bg-[#E06D3B] border-[#E06D3B] text-white'
+                            : 'bg-[var(--bg)] border-[var(--border)] text-[var(--ink)] hover:border-[#E06D3B]/60'
+                        }`}
+                      >
+                        {topic.label}
+                      </button>
+                    ))}
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 text-xs">
@@ -1232,34 +1282,50 @@ export default function HomeCompanionPage() {
               </div>
             )}
 
-            <div className="bg-white border border-[var(--border)] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1.5 min-w-0 flex-1">
+            <div className="bg-white border border-[var(--border)] rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#E06D3B]" />
-                  <span>轻量中文正向兴趣记忆（跨教室与居家共享 · 家长随时可删）</span>
+                  <span>轻量中文正向兴趣记忆（跨教室与居家共享 · 家长随时可增删）</span>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {memories.length > 0 ? (
-                    memories.map((m, i) => (
-                      <span
-                        key={m}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg)] border border-[var(--border)] text-xs"
+                <form onSubmit={handleAddMemory} className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    maxLength={28}
+                    value={newMemoryInput}
+                    onChange={(e) => setNewMemoryInput(e.target.value)}
+                    placeholder="添加兴趣如：喜欢海洋恐龙"
+                    className="h-7 px-2.5 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-xs focus:outline-none focus:border-[#E06D3B]"
+                  />
+                  <button
+                    type="submit"
+                    className="h-7 px-2.5 rounded-lg bg-[#18181B] text-white text-xs font-medium hover:opacity-90 transition shrink-0"
+                  >
+                    + 添加
+                  </button>
+                </form>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {memories.length > 0 ? (
+                  memories.map((m, i) => (
+                    <span
+                      key={m}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg)] border border-[var(--border)] text-xs"
+                    >
+                      <span>{m}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMemory(i)}
+                        className="text-[var(--muted)] hover:text-[var(--ink)]"
+                        title="删除该条记忆"
                       >
-                        <span>{m}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveMemory(i)}
-                          className="text-[var(--muted)] hover:text-[var(--ink)]"
-                          title="删除该条记忆"
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-xs text-[var(--muted)]">记忆已清空，完全零留存</span>
-                  )}
-                </div>
+                        ×
+                      </button>
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-xs text-[var(--muted)]">记忆已清空，完全零留存</span>
+                )}
               </div>
             </div>
           </div>

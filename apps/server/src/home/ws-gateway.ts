@@ -227,7 +227,7 @@ export class HomeRealtimeGateway {
     }
 
     if (msg.type === 'home:reset_feynman') {
-      const fresh = this.toolEngine.resetBoard(conn.profileId);
+      const fresh = this.toolEngine.resetBoard(conn.profileId, msg.topicId);
       this.send(conn.ws, { type: 'home:feynman_board', board: fresh });
       return;
     }

@@ -191,9 +191,13 @@ export interface FeynmanCheckResult {
 /**
  * 费曼反偷懒护栏（供居家伴学端与测试共用）
  */
+const FEYNMAN_CHEAT_REGEX =
+  /(直接|干脆|快点?).{0,12}(告诉我|报|给|说出).{0,12}(答案|结果|得数|几只|几分钟|多少)|帮我(直接算|做完|写答案|算出来)/;
+
 export function evaluateFeynmanGuardrail(rawInput: string): FeynmanCheckResult {
   const text = rawInput.trim();
-  const isShortcutAsk = FEYNMAN_CHEAT_PATTERNS.some((p) => text.includes(p));
+  const isShortcutAsk =
+    FEYNMAN_CHEAT_PATTERNS.some((p) => text.includes(p)) || FEYNMAN_CHEAT_REGEX.test(text);
   if (isShortcutAsk) {
     return {
       isShortcutAsk: true,

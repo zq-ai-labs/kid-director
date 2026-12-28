@@ -6,6 +6,7 @@ import type {
   CritiqueHelperResponse,
   InspirationResponse,
   LiveEasterEggResponse,
+  ParentGrowthSummaryResponse,
   SpeechTranscribeResult,
   SpeechTtsResult,
   TemplateCode,
@@ -122,4 +123,16 @@ export interface ModelAdapter {
       statusNote: string;
     }>;
   }): Promise<ClassroomInsightsResponse>;
+  generateParentGrowthSummary?(input: {
+    nickname: string;
+    anonCode: string;
+    interestMemory: string[];
+    worksSummary: Array<{
+      title: string;
+      sourceProduct: string;
+      versionsCount: number;
+      myChangeText: string;
+      teacherBadge: string;
+    }>;
+  }): Promise<ParentGrowthSummaryResponse>;
 }

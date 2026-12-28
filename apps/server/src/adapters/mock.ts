@@ -7,6 +7,7 @@ import {
   type CritiqueHelperResponse,
   type InspirationResponse,
   type LiveEasterEggResponse,
+  type ParentGrowthSummaryResponse,
   type SpeechTranscribeResult,
   type SpeechTtsResult,
   type TemplateCode,
@@ -291,6 +292,29 @@ export class MockModelAdapter implements ModelAdapter {
       showcaseHighlight: star
         ? `${String(star.groupNo).padStart(2, '0')} 组「${star.nickname}」的《${star.workTitle}》已完成 ${star.versionsCount} 版进化，适合投屏做“人机协同改稿”示范！`
         : '各组正在稳步构思初稿，待出现首份 V2 作品后可开启大屏三联展厅对比。',
+      provider: 'mock',
+      llmModel: this.llmModel,
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  async generateParentGrowthSummary(input: {
+    nickname: string;
+    anonCode: string;
+    interestMemory: string[];
+    worksSummary: Array<{
+      title: string;
+      sourceProduct: string;
+      versionsCount: number;
+      myChangeText: string;
+      teacherBadge: string;
+    }>;
+  }): Promise<ParentGrowthSummaryResponse> {
+    const totalVersions = input.worksSummary.reduce((acc, w) => acc + w.versionsCount, 0);
+    return {
+      summaryText: `${input.nickname}在最近的 ${input.worksSummary.length} 件创作中累计完成了 ${totalVersions} 轮迭代打磨，最令人欣喜的是他面对 AI 初稿时没有照单全收，而是能够对照自己的手绘草图清楚表达修改意见，真正把 AI 当作顺手的小帮手而不是替代思考的工具。`,
+      strengthTags: ['敢对 AI 说不', '生活细节观察力', '主动迭代把关'],
+      homePlayTip: `今晚可以请${input.nickname}指着对比幕布，用 1 分钟当小老师讲讲「我为什么把这一处改成了现在这样」，多夸他的判断力而非画面本身！`,
       provider: 'mock',
       llmModel: this.llmModel,
       generatedAt: new Date().toISOString(),
