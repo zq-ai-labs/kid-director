@@ -5,7 +5,15 @@ import { useParams } from 'next/navigation';
 import {
   Award,
   Camera,
+  ChevronLeft,
+  ChevronRight,
   Eye,
+  Keyboard,
+  Maximize2,
+  Mic,
+  Minimize2,
+  Pause,
+  Play,
   QrCode,
   ShieldCheck,
   Sparkles,
@@ -40,7 +48,7 @@ export default function ScreenShowcasePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // 单路 Qwen Live 摄像头识草图彩蛋状态
+  // 单路摄像头识草图与 AI 现场彩蛋状态
   const [camActive, setCamActive] = useState(false);
   const [liveQuestion, setLiveQuestion] = useState(
     '小导演你看我举起来的手绘醒狮草图！请夸夸亮点并给我一个防翻车提醒'
@@ -48,6 +56,11 @@ export default function ScreenShowcasePage() {
   const [liveLoading, setLiveLoading] = useState(false);
   const [liveReply, setLiveReply] = useState<LiveEasterEggResponse | null>(null);
   const [showParentQr, setShowParentQr] = useState(false);
+  const [autoPlay, setAutoPlay] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showShortcutBar, setShowShortcutBar] = useState(true);
+  const [voiceReserved, setVoiceReserved] = useState(true);
+  const [llmModelLabel, setLlmModelLabel] = useState('deepseek-v4.1-flash-1017');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -65,10 +78,24 @@ export default function ScreenShowcasePage() {
 
   useEffect(() => {
     loadOverview();
+    api
+      .getHealth()
+      .then((h) => {
+        setVoiceReserved(h.capabilities?.realtimeVoice.status !== 'active');
+        if (h.llmModel) setLlmModelLabel(h.llmModel);
+      })
+      .catch(() => {});
   }, [loadOverview]);
 
   useEffect(() => {
+    const onFsChange = () => {
+      if (typeof document !== 'undefined') {
+        setIsFullscreen(Boolean(document.fullscreenElement));
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
     return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, []);
@@ -97,6 +124,101 @@ export default function ScreenShowcasePage() {
     }
     return overview.seats.find((s) => s.seat.id === 'seat_demo_02') ?? overview.seats[0] ?? null;
   }, [overview]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      document.documentElement.requestFullscreen().catch(() => {
+        showToast('当前浏览器环境不支持自动全屏，可手动按系统全屏键');
+      });
+    }
+  }, [showToast]);
+
+  const stepSeat = useCallback(
+    async (delta: 1 | -1) => {
+      if (!overview || overview.seats.length <= 1) return;
+      const list = overview.seats;
+      const curIdx = Math.max(
+        0,
+        list.findIndex((s) => s.seat.id === activeSeatDetail?.seat.id)
+      );
+      const nextSeat = list[(curIdx + delta + list.length) % list.length];
+      if (!nextSeat) return;
+      try {
+        const res = await api.updateSession(overview.session.id, {
+          activeShowcaseSeatId: nextSeat.seat.id,
+        });
+        setOverview(res.overview);
+      } catch {
+        // 忽略偶发切换抖动
+      }
+    },
+    [overview, activeSeatDetail]
+  );
+
+  // 自动美术馆轮播（仅在三联展且未打开扫码浮层时每 8 秒轮播下一组）
+  useEffect(() => {
+    if (!autoPlay || !overview || overview.session.screenMode !== 'triptych' || showParentQr) {
+      return;
+    }
+    const timer = setInterval(() => {
+      void stepSeat(1);
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [autoPlay, overview, showParentQr, stepSeat]);
+
+  // 演播级键盘快捷键（输入框聚焦时自动忽略）
+  useEffect(() => {
+    if (!overview) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        void stepSeat(1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        void stepSeat(-1);
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        setAutoPlay((prev) => {
+          const next = !prev;
+          showToast(next ? '已开启美术馆自动轮播（每 8 秒切换）' : '已暂停自动轮播');
+          return next;
+        });
+      } else if (e.key === '1') {
+        api.updateSession(overview.session.id, { screenMode: 'triptych' }).then((r) => setOverview(r.overview)).catch(() => {});
+      } else if (e.key === '2') {
+        api.updateSession(overview.session.id, { screenMode: 'spot_bug' }).then((r) => setOverview(r.overview)).catch(() => {});
+      } else if (e.key === '3') {
+        api.updateSession(overview.session.id, { screenMode: 'live_easter_egg' }).then((r) => setOverview(r.overview)).catch(() => {});
+      } else if (e.key.toLowerCase() === 'b') {
+        api
+          .updateSession(overview.session.id, { showBugPins: !overview.session.showBugPins })
+          .then((r) => setOverview(r.overview))
+          .catch(() => {});
+      } else if (e.key.toLowerCase() === 'q') {
+        setShowParentQr((v) => !v);
+      } else if (e.key.toLowerCase() === 'f') {
+        toggleFullscreen();
+      } else if (e.key === 'Escape') {
+        setShowParentQr(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [overview, showToast, stepSeat, toggleFullscreen]);
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -128,8 +250,13 @@ export default function ScreenShowcasePage() {
     }
   };
 
-  const handleAskLiveSketch = async () => {
+  const handleAskLiveSketch = async (overrideQuestion?: string) => {
     if (!overview || liveLoading) return;
+    const questionToAsk = (overrideQuestion ?? liveQuestion).trim();
+    if (!questionToAsk) return;
+    if (overrideQuestion) {
+      setLiveQuestion(overrideQuestion);
+    }
     setLiveLoading(true);
     let snapshotDataUrl: string | undefined;
 
@@ -146,7 +273,7 @@ export default function ScreenShowcasePage() {
 
     try {
       const res = await api.liveEasterEgg(overview.session.id, {
-        questionText: liveQuestion,
+        questionText: questionToAsk,
         sketchDataUrl: snapshotDataUrl,
         studentNickname: activeSeatDetail?.seat.nickname ?? '闪电猫',
       });
@@ -268,6 +395,49 @@ export default function ScreenShowcasePage() {
         alertCount={overview.metrics.pendingAlertsCount}
         wsConnected={connected}
         dark
+        rightSlot={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setAutoPlay((prev) => {
+                  const next = !prev;
+                  showToast(next ? '已开启自动美术馆轮播（每 8 秒）' : '已暂停自动轮播');
+                  return next;
+                });
+              }}
+              className={`px-2.5 py-1 rounded-lg border text-xs font-medium inline-flex items-center gap-1 transition ${
+                autoPlay
+                  ? 'bg-[#E06D3B] border-[#E06D3B] text-white'
+                  : 'bg-white/5 border-white/15 text-white/80 hover:text-white'
+              }`}
+              title="空格键开启或暂停自动轮播"
+            >
+              {autoPlay ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{autoPlay ? '轮播中' : '自动轮播'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="p-1.5 rounded-lg bg-white/5 border border-white/15 text-white/80 hover:text-white transition"
+              title="F 键切换全屏沉浸"
+            >
+              {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowShortcutBar((v) => !v)}
+              className={`p-1.5 rounded-lg border transition ${
+                showShortcutBar
+                  ? 'bg-white/15 border-white/25 text-white'
+                  : 'bg-white/5 border-white/15 text-white/60 hover:text-white'
+              }`}
+              title="显示或隐藏演播快捷键提示"
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        }
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-7 space-y-7">
@@ -394,14 +564,50 @@ export default function ScreenShowcasePage() {
 
             <div className="lg:col-span-6 bg-white/[0.04] border border-white/10 rounded-3xl p-6 flex flex-col justify-between gap-5">
               <div className="space-y-4">
-                <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#E06D3B] uppercase tracking-wider">
-                    Qwen Omni Realtime · Single-Stream Spotlight
+                    {voiceReserved ? `AI Spotlight · ${llmModelLabel}` : 'Qwen Omni Realtime · Single-Stream'}
                   </span>
+                  {voiceReserved && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-[11px] text-white/75">
+                      <Mic className="w-3 h-3 text-amber-300" />
+                      单路语音通道已预留 · 当前由大模型即时文字点评
+                    </span>
+                  )}
+                </div>
+                <div>
                   <h2 className="text-xl font-semibold mt-1">把纸面草图举到镜头前，和 AI 实时互动</h2>
                   <p className="text-xs text-white/60 mt-1 leading-relaxed">
-                    家长观摩压轴环节：仅在主讲电脑开启 1 路实时多模态连接，孩子轮流上台举草图对话，既震撼又彻底规避全室串音。
+                    家长观摩压轴环节：仅在主讲电脑开启 1 路聚焦互动，点击下方快捷视角或输入孩子现场描述，即可在大屏弹出高亮点评。
                   </p>
+                </div>
+
+                {/* 多视角一键点评快捷胶囊 */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    {
+                      label: '夸夸创意构图',
+                      prompt: `请看看 ${seat.nickname} 围绕《${seat.workTitle}》画的手绘草图，夸夸最有想象力和生活温度的 2 个构图亮点！`,
+                    },
+                    {
+                      label: '追问故事彩蛋',
+                      prompt: `听了 ${seat.nickname} 讲的《${seat.workTitle}》，请顺着这个创意提一个特别好玩的故事追问，让全班一起猜！`,
+                    },
+                    {
+                      label: '防翻车小挑战',
+                      prompt: `${seat.nickname} 准备指挥 AI 生成《${seat.workTitle}》，请给他一个防止 AI 画翻车的关键细节提醒并反问他怎么把关！`,
+                    },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      disabled={liveLoading}
+                      onClick={() => handleAskLiveSketch(preset.prompt)}
+                      className="px-3 py-1.5 rounded-full bg-white/8 hover:bg-[#E06D3B]/25 border border-white/15 hover:border-[#E06D3B]/50 text-xs font-medium text-white transition disabled:opacity-50"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
                 </div>
 
                 <div className="space-y-2">
@@ -417,9 +623,13 @@ export default function ScreenShowcasePage() {
                 {liveReply && (
                   <div className="p-4 rounded-2xl bg-white/[0.06] border border-[#E06D3B]/40 space-y-3">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-[#E06D3B] font-semibold">AI 实时识图回应</span>
-                      <span className="text-white/45 font-mono">
-                        {liveReply.provider === 'dashscope' ? 'DashScope Live' : 'Mock 演示模式'}
+                      <span className="text-[#E06D3B] font-semibold">AI 现场点评回应</span>
+                      <span className="text-white/55 font-mono">
+                        {liveReply.provider === 'sub2api'
+                          ? `${llmModelLabel} (sub2api)`
+                          : liveReply.provider === 'dashscope'
+                            ? 'DashScope Live'
+                            : 'Mock 演示模式'}
                       </span>
                     </div>
                     <p className="text-sm text-white leading-relaxed">{liveReply.replyText}</p>
@@ -438,11 +648,11 @@ export default function ScreenShowcasePage() {
               <button
                 type="button"
                 disabled={liveLoading}
-                onClick={handleAskLiveSketch}
+                onClick={() => handleAskLiveSketch()}
                 className="w-full py-3.5 rounded-2xl bg-[#E06D3B] hover:bg-[#cf5e2e] disabled:opacity-50 text-white text-sm font-medium flex items-center justify-center gap-2 transition"
               >
                 <Camera className="w-4 h-4" />
-                <span>{liveLoading ? '正在识别草图并生成回应...' : '实时识别当前草图并语音点评'}</span>
+                <span>{liveLoading ? '正在生成大屏现场点评...' : '生成大屏现场亮点点评与反问'}</span>
               </button>
             </div>
           </div>
@@ -451,22 +661,42 @@ export default function ScreenShowcasePage() {
         {/* 模式 C：暗夜美术馆作品进化三联展 */}
         {screenMode === 'triptych' && (
           <>
-            {/* 展品小组选择器 */}
-            <div className="flex flex-wrap items-center gap-2">
-              {seats.map((s) => (
+            {/* 展品小组选择器（带演播左右快速切换） */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {seats.map((s) => (
+                  <button
+                    key={s.seat.id}
+                    type="button"
+                    onClick={() => selectShowcaseSeat(s.seat.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium transition border ${
+                      s.seat.id === seat.id
+                        ? 'bg-[#E06D3B] border-[#E06D3B] text-white'
+                        : 'bg-white/5 border-white/10 text-white/70 hover:text-white'
+                    }`}
+                  >
+                    {String(s.seat.groupNo).padStart(2, '0')} 组 · {s.seat.nickname}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
                 <button
-                  key={s.seat.id}
                   type="button"
-                  onClick={() => selectShowcaseSeat(s.seat.id)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-medium transition border ${
-                    s.seat.id === seat.id
-                      ? 'bg-[#E06D3B] border-[#E06D3B] text-white'
-                      : 'bg-white/5 border-white/10 text-white/70 hover:text-white'
-                  }`}
+                  onClick={() => stepSeat(-1)}
+                  className="p-1.5 rounded-full bg-white/5 border border-white/10 text-white/80 hover:text-white hover:border-white/25 transition"
+                  title="上一组 (←)"
                 >
-                  {String(s.seat.groupNo).padStart(2, '0')} 组 · {s.seat.nickname}
+                  <ChevronLeft className="w-4 h-4" />
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => stepSeat(1)}
+                  className="p-1.5 rounded-full bg-white/5 border border-white/10 text-white/80 hover:text-white hover:border-white/25 transition"
+                  title="下一组 (→)"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* 小作者展签与互动控制 */}
@@ -640,6 +870,41 @@ export default function ScreenShowcasePage() {
           </>
         )}
       </main>
+
+      {/* 可折叠底部演播快捷键提示条 */}
+      {showShortcutBar && (
+        <footer className="border-t border-white/10 bg-white/[0.02] px-4 py-2.5">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/55">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>
+                <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono">← / →</kbd> 切换小组
+              </span>
+              <span>
+                <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono">Space</kbd> 自动轮播
+              </span>
+              <span>
+                <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono">1 / 2 / 3</kbd> 切换展厅模式
+              </span>
+              <span>
+                <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono">B</kbd> 翻车标点
+              </span>
+              <span>
+                <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono">Q</kbd> 家长画册码
+              </span>
+              <span>
+                <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono">F</kbd> 全屏沉浸
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowShortcutBar(false)}
+              className="text-white/45 hover:text-white transition"
+            >
+              收起提示
+            </button>
+          </div>
+        </footer>
+      )}
 
       <ToastBanner message={message} />
 
