@@ -124,6 +124,7 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
   private connected = false;
   private connecting = false;
   private sessionUpdatedReady = false;
+  private hasActiveResponse = false;
   private lastCfg: RtUpstreamSessionConfig | null = null;
   private pendingUserTexts: string[] = [];
   private pendingTurnTools: RtUpstreamToolCall[] = [];
@@ -300,7 +301,8 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
   cancelResponse(): void {
     this.turnInvalidated = true;
     this.pendingTurnTools = [];
-    if (this.isConnected) {
+    if (this.isConnected && this.hasActiveResponse) {
+      this.hasActiveResponse = false;
       this.sendJson({ type: 'response.cancel' });
     }
   }
@@ -363,6 +365,7 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
     }
 
     if (type === 'response.created') {
+      this.hasActiveResponse = true;
       this.turnInvalidated = false;
       this.pendingTurnTools = [];
       this.currentTextAcc = '';
@@ -413,6 +416,7 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
     }
 
     if (type === 'response.done') {
+      this.hasActiveResponse = false;
       const resp = msg.response as Record<string, unknown> | undefined;
       const usageRaw = resp?.usage as Record<string, unknown> | undefined;
       const inputTokens = Number(usageRaw?.input_tokens ?? 0);
@@ -446,8 +450,11 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
     }
 
     if (type === 'error') {
+      this.hasActiveResponse = false;
       const errObj = msg.error as Record<string, unknown> | undefined;
-      this.callbacks.onError(String(errObj?.code ?? 'UPSTREAM_ERROR'), String(errObj?.message ?? '百炼上游报错'));
+      const errMsg = String(errObj?.message ?? '百炼上游报错');
+      if (/no active response/i.test(errMsg)) return;
+      this.callbacks.onError(String(errObj?.code ?? 'UPSTREAM_ERROR'), errMsg);
     }
   }
 
@@ -455,6 +462,7 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
     this.connecting = false;
     this.connected = false;
     this.sessionUpdatedReady = false;
+    this.hasActiveResponse = false;
     if (this.ws) {
       try {
         this.ws.removeAllListeners();
