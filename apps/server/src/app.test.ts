@@ -534,5 +534,19 @@ describe('KidDirector Core Engine & Guardrails', () => {
       body: JSON.stringify({ templateCode: 'S', currentText: '血腥暴力场景' }),
     });
     assert.equal(unsafeInsp.status, 400);
+
+    // 教师中控台 AI 课中教学洞察接口（匿名脱敏输入）
+    const insightRes = await app.request('/api/sessions/8429/ai-insights', { method: 'POST' });
+    assert.equal(insightRes.status, 200);
+    const insights = (await insightRes.json()) as {
+      headline: string;
+      priorityGroups: Array<{ groupLabel: string; actionTip: string }>;
+      nextTalkTrack: string;
+      showcaseHighlight: string;
+    };
+    assert.ok(insights.headline.length > 5);
+    assert.ok(insights.priorityGroups.length >= 1);
+    assert.ok(insights.nextTalkTrack.length > 5);
+    assert.ok(insights.showcaseHighlight.length > 5);
   });
 });

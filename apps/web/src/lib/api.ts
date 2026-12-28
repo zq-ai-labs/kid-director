@@ -2,6 +2,7 @@ import type {
   AiProviderName,
   AsrCorrectionResult,
   ClassSession,
+  ClassroomInsightsResponse,
   CourseTemplate,
   CreationVersion,
   CritiqueHelperResponse,
@@ -252,6 +253,11 @@ export const api = {
 
   getSessionReport: (idOrCode: string) =>
     request<SessionExportReport>(`/api/sessions/${encodeURIComponent(idOrCode)}/report`),
+
+  getSessionAiInsights: (idOrCode: string) =>
+    request<ClassroomInsightsResponse>(`/api/sessions/${encodeURIComponent(idOrCode)}/ai-insights`, {
+      method: 'POST',
+    }),
 
   generateArtworkOrWebapp: (
     seatId: string,

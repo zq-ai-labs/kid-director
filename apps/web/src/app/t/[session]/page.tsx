@@ -1,11 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useParams } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  Check,
+  Copy,
   Download,
+  ExternalLink,
   Lock,
   Monitor,
   Plus,
@@ -14,18 +17,20 @@ import {
   Send,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Unlock,
   X,
 } from 'lucide-react';
 import {
   COURSE_TEMPLATES,
+  type ClassroomInsightsResponse,
   type SeatDetail,
   type SessionOverview,
   type TemplateCode,
   type WsEvent,
 } from '@kid-director/shared';
 import { api, resolveMediaUrl } from '@/lib/api';
-import { buildPortalUrl } from '@/lib/portals';
+import { buildDedicatedPortUrl, buildPortalUrl } from '@/lib/portals';
 import { useClassroomWs } from '@/lib/useClassroomWs';
 import { AppHeader } from '@/components/AppHeader';
 import { QrCodeCard } from '@/components/QrCodeCard';
@@ -33,7 +38,6 @@ import { ToastBanner, useToast } from '@/components/Toast';
 
 export default function TeacherConsolePage() {
   const params = useParams<{ session: string }>();
-  const router = useRouter();
   const sessionParam = params.session || 'sess_demo';
   const { message, showToast } = useToast();
 
@@ -44,6 +48,12 @@ export default function TeacherConsolePage() {
   const [busySeatId, setBusySeatId] = useState<string | null>(null);
   const [showQrModal, setShowQrModal] = useState(false);
   const [resettingDemo, setResettingDemo] = useState(false);
+
+  // 迭代 M4：AI 课中教学洞察、分组筛选与一键复制分发包
+  const [insights, setInsights] = useState<ClassroomInsightsResponse | null>(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+  const [seatFilter, setSeatFilter] = useState<'all' | 'alerts' | 'active' | 'done'>('all');
+  const [copiedBundle, setCopiedBundle] = useState(false);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -92,6 +102,37 @@ export default function TeacherConsolePage() {
   );
 
   const { connected } = useClassroomWs(overview?.session.id, handleWsEvent);
+
+  const sortedAndFilteredSeats = useMemo(() => {
+    const raw = overview?.seats ?? [];
+    const priorityScore = (status: string) =>
+      status === 'review' ? 0 : status === 'help' ? 1 : status === 'active' ? 2 : 3;
+    const sorted = [...raw].sort((a, b) => {
+      const diff = priorityScore(a.seat.status) - priorityScore(b.seat.status);
+      return diff !== 0 ? diff : a.seat.groupNo - b.seat.groupNo;
+    });
+    if (seatFilter === 'alerts') {
+      return sorted.filter((i) => i.seat.status === 'review' || i.seat.status === 'help');
+    }
+    if (seatFilter === 'active') {
+      return sorted.filter((i) => i.seat.status === 'active');
+    }
+    if (seatFilter === 'done') {
+      return sorted.filter((i) => i.seat.status === 'done');
+    }
+    return sorted;
+  }, [overview?.seats, seatFilter]);
+
+  const stepDistribution = useMemo(() => {
+    const raw = overview?.seats ?? [];
+    const total = Math.max(1, raw.length);
+    return [
+      { step: 1, label: '01 手绘草图', count: raw.filter((i) => i.seat.step === 1).length },
+      { step: 2, label: '02 表达核对', count: raw.filter((i) => i.seat.step === 2).length },
+      { step: 3, label: '03 挑错改稿', count: raw.filter((i) => i.seat.step === 3).length },
+      { step: 4, label: '04 复盘定稿', count: raw.filter((i) => i.seat.step === 4).length },
+    ].map((item) => ({ ...item, percent: Math.round((item.count / total) * 100) }));
+  }, [overview?.seats]);
 
   if (loading) {
     return (
@@ -218,14 +259,53 @@ export default function TeacherConsolePage() {
 
   const handleProjectToScreen = async (item: SeatDetail) => {
     try {
-      await api.updateSession(session.id, {
+      const res = await api.updateSession(session.id, {
         screenMode: 'triptych',
         activeShowcaseSeatId: item.seat.id,
       });
-      showToast(`已将 ${String(item.seat.groupNo).padStart(2, '0')} 组投射到大屏三联展厅`);
-      router.push(`/screen/${session.id}`);
+      setOverview(res.overview);
+      showToast(
+        `已实时推送 ${String(item.seat.groupNo).padStart(2, '0')} 组至大屏三联展厅（大屏端同步刷新）`
+      );
     } catch {
       showToast('投屏失败');
+    }
+  };
+
+  const handleFetchAiInsights = async () => {
+    if (insightsLoading) return;
+    setInsightsLoading(true);
+    try {
+      const data = await api.getSessionAiInsights(session.id);
+      setInsights(data);
+      showToast(`AI 课中教学洞察已更新（${data.llmModel}）`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '生成 AI 教学洞察失败');
+    } finally {
+      setInsightsLoading(false);
+    }
+  };
+
+  const handleCopyDistributionBundle = async () => {
+    const studentPath = `/s/${session.joinCode}`;
+    const screenPath = `/screen/${session.id}`;
+    const parentPath = `/p/${seats[1]?.seat.anonCode || seats[0]?.seat.anonCode || 'SZ-028'}`;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const lines = [
+      `【KidDirector 课堂分发清单】`,
+      `课堂：${session.title}`,
+      `4 位教室码：${session.joinCode}`,
+      `- 学生创作端：${origin ? `${origin.replace(/:3102$/, ':3101')}${studentPath}` : buildDedicatedPortUrl('student', studentPath)}`,
+      `- 教室大屏展厅：${origin ? `${origin.replace(/:3102$/, ':3103')}${screenPath}` : buildDedicatedPortUrl('screen', screenPath)}`,
+      `- 家长成长档案示例：${origin ? `${origin.replace(/:3102$/, ':3104')}${parentPath}` : buildDedicatedPortUrl('parent', parentPath)}`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(lines);
+      setCopiedBundle(true);
+      showToast('已复制本场课堂全套分发链接包，可直接发给助教与大屏电脑');
+      setTimeout(() => setCopiedBundle(false), 1800);
+    } catch {
+      showToast('复制失败，请手动复制弹窗内二维码链接');
     }
   };
 
@@ -320,6 +400,27 @@ export default function TeacherConsolePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={insightsLoading}
+              onClick={handleFetchAiInsights}
+              className="px-3.5 py-2 rounded-xl bg-[#E06D3B]/10 border border-[#E06D3B]/35 text-[#E06D3B] text-xs font-medium flex items-center gap-1.5 hover:bg-[#E06D3B]/15 disabled:opacity-60 transition"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{insightsLoading ? 'AI 分析全班学情中...' : 'AI 课中教学洞察'}</span>
+            </button>
+
+            <a
+              href={buildPortalUrl('screen', `/screen/${session.id}`)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-2 rounded-xl bg-white border border-[var(--border)] text-xs font-medium flex items-center gap-1.5 hover:border-[#E06D3B] transition"
+            >
+              <Monitor className="w-3.5 h-3.5" />
+              <span>独立窗口开大屏</span>
+              <ExternalLink className="w-3 h-3 text-[var(--muted)]" />
+            </a>
+
             <button
               type="button"
               onClick={() => setShowQrModal(true)}
@@ -453,9 +554,128 @@ export default function TeacherConsolePage() {
           </div>
         </div>
 
-        {/* 高画质导演监视器网格 */}
+        {/* AI 课中教学洞察卡片（DeepSeek V4.1 脱敏实时学情分析） */}
+        {insights && (
+          <section className="rounded-3xl bg-white border border-[#E06D3B]/35 p-5 shadow-[0_8px_28px_rgb(0,0,0,0.04)] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E06D3B]/10 text-[#E06D3B] text-xs font-semibold">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  AI 课中教学洞察 · {insights.llmModel}
+                </span>
+                <span className="text-xs font-semibold text-[var(--ink)]">{insights.headline}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInsights(null)}
+                className="text-xs text-[var(--muted)] hover:text-[var(--ink)]"
+              >
+                收起
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 text-xs">
+              <div className="lg:col-span-5 rounded-2xl bg-[var(--bg)] border border-[var(--border)] p-3.5 space-y-2">
+                <div className="font-semibold text-[var(--ink)]">优先巡场辅导建议</div>
+                {insights.priorityGroups.map((pg, idx) => (
+                  <div key={idx} className="p-2.5 rounded-xl bg-white border border-[var(--border)] space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#E06D3B]">{pg.groupLabel}</span>
+                      <span className="text-[11px] text-[var(--muted)]">{pg.issue}</span>
+                    </div>
+                    <p className="text-[11px] text-[var(--ink)] leading-relaxed">{pg.actionTip}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="lg:col-span-4 rounded-2xl bg-[var(--bg)] border border-[var(--border)] p-3.5 flex flex-col justify-between gap-2">
+                <div className="space-y-1.5">
+                  <div className="font-semibold text-[var(--ink)]">下一环节主讲口播参考话术</div>
+                  <p className="text-xs text-[var(--ink)] leading-relaxed">“{insights.nextTalkTrack}”</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(insights.nextTalkTrack);
+                      showToast('已复制引导话术');
+                    } catch {
+                      showToast('复制失败');
+                    }
+                  }}
+                  className="self-start px-2.5 py-1 rounded-lg bg-white border border-[var(--border)] hover:border-[#E06D3B] text-[11px] font-medium inline-flex items-center gap-1 transition"
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>复制话术</span>
+                </button>
+              </div>
+
+              <div className="lg:col-span-3 rounded-2xl bg-[var(--bg)] border border-[var(--border)] p-3.5 space-y-1.5">
+                <div className="font-semibold text-[var(--ink)]">推荐大屏对比示范</div>
+                <p className="text-xs text-[var(--muted)] leading-relaxed">{insights.showcaseHighlight}</p>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 全班 4 步进度漏斗 + 智能待办置顶筛选条 */}
+        <section className="rounded-2xl bg-white border border-[var(--border)] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1">
+            {stepDistribution.map((s) => (
+              <div key={s.step} className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--muted)] font-medium">{s.label}</span>
+                  <span className="font-mono font-semibold text-[var(--ink)]">{s.count} 组</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-[var(--bg)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#E06D3B] transition-all duration-300"
+                    style={{ width: `${s.percent}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+            {(
+              [
+                { key: 'all', label: `全部 (${seats.length})` },
+                { key: 'alerts', label: `待处理 (${metrics.pendingAlertsCount})` },
+                {
+                  key: 'active',
+                  label: `创作中 (${seats.filter((i) => i.seat.status === 'active').length})`,
+                },
+                {
+                  key: 'done',
+                  label: `已定稿 (${seats.filter((i) => i.seat.status === 'done').length})`,
+                },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setSeatFilter(tab.key)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+                  seatFilter === tab.key
+                    ? 'bg-[#18181B] text-white'
+                    : 'bg-[var(--bg)] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* 高画质导演监视器网格（待严审与求助自动置顶） */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {seats.map((item) => {
+          {sortedAndFilteredSeats.length === 0 ? (
+            <div className="md:col-span-2 rounded-3xl bg-white border border-[var(--border)] p-10 text-center text-xs text-[var(--muted)]">
+              当前筛选条件下暂无小组，可切换回「全部」查看实时画面。
+            </div>
+          ) : (
+            sortedAndFilteredSeats.map((item) => {
             const { seat, creation } = item;
             const latestVer = creation?.versions[creation.versions.length - 1];
             const coverImg = latestVer?.outputUrl || creation?.sketchUrl || '/demo/v2.jpg';
@@ -555,25 +775,46 @@ export default function TeacherConsolePage() {
                       </div>
                     </>
                   ) : seat.status === 'help' ? (
-                    <div className="w-full flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={helperDrafts[seat.id] ?? seat.helperRequestText ?? ''}
-                        onChange={(e) =>
-                          setHelperDrafts((prev) => ({ ...prev, [seat.id]: e.target.value }))
-                        }
-                        placeholder="输入修正后的清晰中文描述..."
-                        className="flex-1 px-3 py-2 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs focus:outline-none focus:border-sky-500"
-                      />
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handlePushHelper(item)}
-                        className="px-3.5 py-2 rounded-xl bg-[#18181B] text-white text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5"
-                      >
-                        <Send className="w-3 h-3" />
-                        <span>推送到 {String(seat.groupNo).padStart(2, '0')} 组核对</span>
-                      </button>
+                    <div className="w-full space-y-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={helperDrafts[seat.id] ?? seat.helperRequestText ?? ''}
+                          onChange={(e) =>
+                            setHelperDrafts((prev) => ({ ...prev, [seat.id]: e.target.value }))
+                          }
+                          placeholder="输入修正后的清晰中文描述..."
+                          className="flex-1 px-3 py-2 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs focus:outline-none focus:border-sky-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handlePushHelper(item)}
+                          className="px-3.5 py-2 rounded-xl bg-[#18181B] text-white text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>推送到 {String(seat.groupNo).padStart(2, '0')} 组核对</span>
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="text-[var(--muted)]">助教快捷短语：</span>
+                        {[
+                          '保留主角造型不变，把背景换成温暖灯笼和深圳湾夜景',
+                          '保留草图主体，修正手部与道具细节，改为柔和温暖绘本风',
+                          overview.template.defaultPrompt,
+                        ].map((preset, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() =>
+                              setHelperDrafts((prev) => ({ ...prev, [seat.id]: preset }))
+                            }
+                            className="px-2 py-0.5 rounded-full bg-[var(--bg)] border border-[var(--border)] hover:border-sky-500 text-[var(--ink)] transition"
+                          >
+                            {['+ 调暖背景', '+ 修正细节', '+ 填入本课示范'][idx]}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   ) : (
                     <>
@@ -585,10 +826,14 @@ export default function TeacherConsolePage() {
                         <button
                           type="button"
                           onClick={() => handleProjectToScreen(item)}
-                          className="px-3 py-1.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] hover:border-zinc-400 text-xs font-medium flex items-center gap-1.5 transition"
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition ${
+                            session.activeShowcaseSeatId === seat.id
+                              ? 'bg-[#E06D3B]/10 border-[#E06D3B]/40 text-[#E06D3B]'
+                              : 'bg-[var(--bg)] border-[var(--border)] hover:border-zinc-400'
+                          }`}
                         >
                           <Monitor className="w-3.5 h-3.5" />
-                          <span>投至大屏</span>
+                          <span>{session.activeShowcaseSeatId === seat.id ? '大屏展示中' : '投至大屏'}</span>
                         </button>
                         <a
                           href={buildPortalUrl('parent', `/p/${seat.anonCode || 'SZ-028'}`)}
@@ -605,7 +850,8 @@ export default function TeacherConsolePage() {
                 </div>
               </div>
             );
-          })}
+          })
+          )}
         </div>
       </main>
 
@@ -646,7 +892,15 @@ export default function TeacherConsolePage() {
               />
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+              <button
+                type="button"
+                onClick={handleCopyDistributionBundle}
+                className="px-3.5 py-2 rounded-xl bg-[var(--bg)] border border-[var(--border)] hover:border-[#E06D3B] text-xs font-medium inline-flex items-center gap-1.5 transition"
+              >
+                {copiedBundle ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedBundle ? '已复制本场分发链接包' : '一键复制全套分发链接包'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setShowQrModal(false)}

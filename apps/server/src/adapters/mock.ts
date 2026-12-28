@@ -2,6 +2,7 @@ import {
   buildSafeGenerationPrompt,
   getCourseTemplate,
   type AsrCorrectionResult,
+  type ClassroomInsightsResponse,
   type ComicPanel,
   type CritiqueHelperResponse,
   type InspirationResponse,
@@ -243,6 +244,56 @@ export class MockModelAdapter implements ModelAdapter {
       ],
       provider: 'mock',
       llmModel: this.llmModel,
+    };
+  }
+
+  async generateClassroomInsights(input: {
+    sessionTitle: string;
+    templateCode: TemplateCode;
+    revisedRatePercent: number;
+    pendingAlertsCount: number;
+    seatsSummary: Array<{
+      groupNo: number;
+      nickname: string;
+      partnerNickname: string;
+      step: number;
+      status: string;
+      versionsCount: number;
+      workTitle: string;
+      statusNote: string;
+    }>;
+  }): Promise<ClassroomInsightsResponse> {
+    const needHelp = input.seatsSummary.filter((s) => s.status === 'review' || s.status === 'help');
+    const star = [...input.seatsSummary].sort((a, b) => b.versionsCount - a.versionsCount)[0];
+    return {
+      headline: `全班 ${input.seatsSummary.length} 个匿名小组整体节奏稳健，有效改稿率 ${input.revisedRatePercent}%${
+        needHelp.length > 0 ? `，当前有 ${needHelp.length} 组需要优先响应` : '，暂无需紧急干预的小组'
+      }。`,
+      priorityGroups:
+        needHelp.length > 0
+          ? needHelp.slice(0, 2).map((s) => ({
+              groupLabel: `${String(s.groupNo).padStart(2, '0')} 组 · ${s.nickname}`,
+              issue: s.status === 'review' ? '作品等待严审决策' : '发起了助教代打字求助',
+              actionTip:
+                s.status === 'review'
+                  ? '优先在中控台查看画面并一键放行或安全重绘，避免孩子等待焦虑'
+                  : '用助教快捷短语把孩子口述整理成具体细节并推回核对',
+            }))
+          : [
+              {
+                groupLabel: '全班巡场节奏',
+                issue: '各组创作流畅，可关注仅停留在 V1 初稿的小组',
+                actionTip: '提醒质检官对照纸面草图挑出 1 个具体破绽再发起 V2 修改',
+              },
+            ],
+      nextTalkTrack:
+        '小导演们先停手 10 秒：请质检官指着纸面草图，告诉总导演“哪一个细节 AI 还没画到位”，再按下修改哦！',
+      showcaseHighlight: star
+        ? `${String(star.groupNo).padStart(2, '0')} 组「${star.nickname}」的《${star.workTitle}》已完成 ${star.versionsCount} 版进化，适合投屏做“人机协同改稿”示范！`
+        : '各组正在稳步构思初稿，待出现首份 V2 作品后可开启大屏三联展厅对比。',
+      provider: 'mock',
+      llmModel: this.llmModel,
+      generatedAt: new Date().toISOString(),
     };
   }
 }

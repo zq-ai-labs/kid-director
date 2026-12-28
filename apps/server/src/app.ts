@@ -183,6 +183,44 @@ export function createApp(deps: AppDeps): Hono {
     return c.json(report);
   });
 
+  // AI 课中实时教学洞察（全脱敏匿名学情摘要 -> DeepSeek V4.1 给出控场与巡场建议）
+  app.post('/api/sessions/:idOrCode/ai-insights', async (c) => {
+    const overview = db.getSessionOverview(c.req.param('idOrCode'));
+    if (!overview) return c.json({ error: '课堂不存在' }, 404);
+
+    const seatsSummary = overview.seats.map((item) => ({
+      groupNo: item.seat.groupNo,
+      nickname: item.seat.nickname,
+      partnerNickname: item.seat.partnerNickname,
+      step: item.seat.step,
+      status: item.seat.status,
+      versionsCount: item.creation?.versions.length ?? 0,
+      workTitle: item.seat.workTitle,
+      statusNote: item.seat.statusNote,
+    }));
+
+    if (adapter.generateClassroomInsights) {
+      const insights = await adapter.generateClassroomInsights({
+        sessionTitle: overview.session.title,
+        templateCode: overview.session.templateCode,
+        revisedRatePercent: overview.metrics.revisedRatePercent,
+        pendingAlertsCount: overview.metrics.pendingAlertsCount,
+        seatsSummary,
+      });
+      return c.json(insights);
+    }
+
+    return c.json({
+      headline: `当前全班 ${seatsSummary.length} 组有效改稿率 ${overview.metrics.revisedRatePercent}%，待处理事项 ${overview.metrics.pendingAlertsCount} 项。`,
+      priorityGroups: [],
+      nextTalkTrack: '提醒各组质检官对照纸面草图指出具体细节，共同打磨出更有温度的作品！',
+      showcaseHighlight: '可优先将完成多轮修改的小组投到大屏进行三联进化对比。',
+      provider: adapter.providerName,
+      llmModel: adapter.llmModel,
+      generatedAt: new Date().toISOString(),
+    });
+  });
+
   // ===========================================================================
   // 1. 课堂会话管理（Class Sessions）
   // ===========================================================================

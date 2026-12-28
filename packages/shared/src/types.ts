@@ -270,6 +270,22 @@ export interface CritiqueHelperResponse {
   llmModel: string;
 }
 
+export interface ClassroomInsightPriority {
+  groupLabel: string;
+  issue: string;
+  actionTip: string;
+}
+
+export interface ClassroomInsightsResponse {
+  headline: string;
+  priorityGroups: ClassroomInsightPriority[];
+  nextTalkTrack: string;
+  showcaseHighlight: string;
+  provider: AiProviderName;
+  llmModel: string;
+  generatedAt: string;
+}
+
 /** Product B (qwen-live-harness 裁剪居家端) 白名单安全工具集合 */
 export type HomeAllowedTool =
   | 'create_or_revise_artwork'

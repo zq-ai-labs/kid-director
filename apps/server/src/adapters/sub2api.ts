@@ -5,6 +5,7 @@ import {
   sanitizeFeynmanResponse,
   validateSandboxHtml,
   type AsrCorrectionResult,
+  type ClassroomInsightsResponse,
   type ComicPanel,
   type CritiqueHelperResponse,
   type InspirationResponse,
@@ -646,6 +647,114 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
       ],
       provider: 'sub2api',
       llmModel: this.llmModel,
+    };
+  }
+
+  async generateClassroomInsights(input: {
+    sessionTitle: string;
+    templateCode: TemplateCode;
+    revisedRatePercent: number;
+    pendingAlertsCount: number;
+    seatsSummary: Array<{
+      groupNo: number;
+      nickname: string;
+      partnerNickname: string;
+      step: number;
+      status: string;
+      versionsCount: number;
+      workTitle: string;
+      statusNote: string;
+    }>;
+  }): Promise<ClassroomInsightsResponse> {
+    const tpl = getCourseTemplate(input.templateCode);
+    const compactSeats = input.seatsSummary.map((s) => ({
+      group: `${String(s.groupNo).padStart(2, '0')}组(${s.nickname}&${s.partnerNickname})`,
+      step: s.step,
+      status: s.status,
+      versions: s.versionsCount,
+      work: s.workTitle,
+      note: s.statusNote,
+    }));
+
+    try {
+      const content = await this.chatCompletion(
+        [
+          {
+            role: 'system',
+            content:
+              '你是少儿 AI 创造力课堂的主讲教师实时助教分析师。请根据全班脱敏匿名小组进度，输出简明、实战、立刻能落地的课中控场建议（绝不使用彩色 Emoji，不编造真实姓名）。严格输出 JSON：{"headline":"1句不超过40字的全班节奏总评","priorityGroups":[{"groupLabel":"0X组·匿名昵称","issue":"15字内当前卡点","actionTip":"35字内老师/助教具体干预处理建议"}],"nextTalkTrack":"1句30-55字老师可直接对全班说出口的温暖引导话术","showcaseHighlight":"1句30-55字最推荐投到大屏做对比示范的小组及理由"}',
+          },
+          {
+            role: 'user',
+            content: `课堂：${input.sessionTitle}（主题模块 ${input.templateCode}：${tpl?.title ?? ''}）\n有效改稿率：${input.revisedRatePercent}%，待处理警报：${input.pendingAlertsCount}\n各匿名小组实况：${JSON.stringify(compactSeats)}`,
+          },
+        ],
+        { temperature: 0.4, maxTokens: 2048, jsonMode: true, timeoutMs: 30_000 }
+      );
+
+      const parsed = extractJsonObject<{
+        headline?: string;
+        priorityGroups?: Array<{ groupLabel?: string; issue?: string; actionTip?: string }>;
+        nextTalkTrack?: string;
+        showcaseHighlight?: string;
+      }>(content);
+
+      if (parsed?.headline) {
+        return {
+          headline: parsed.headline.trim(),
+          priorityGroups:
+            Array.isArray(parsed.priorityGroups) && parsed.priorityGroups.length > 0
+              ? parsed.priorityGroups.slice(0, 2).map((p) => ({
+                  groupLabel: String(p.groupLabel || '重点巡场小组').slice(0, 24),
+                  issue: String(p.issue || '需要老师关注进度').slice(0, 40),
+                  actionTip: String(p.actionTip || '先夸奖原创想法，再引导指出 1 处具体改稿细节').slice(0, 90),
+                }))
+              : [
+                  {
+                    groupLabel: '整体节奏良好',
+                    issue: '全班正在有序推进',
+                    actionTip: '鼓励完成 V1 的小组对照草图开启 V2 定向修改',
+                  },
+                ],
+          nextTalkTrack:
+            parsed.nextTalkTrack?.trim() ||
+            '小导演们看黑板：先和质检官确认保留什么，再说出要改的具体位置，这样 AI 才最听你的指挥！',
+          showcaseHighlight:
+            parsed.showcaseHighlight?.trim() || '建议挑选迭代版本最多的小组投到大屏，带领全班感受从草图到终稿的进化。',
+          provider: 'sub2api',
+          llmModel: this.llmModel,
+          generatedAt: new Date().toISOString(),
+        };
+      }
+    } catch {
+      // 上游波动回退确定性课中分析
+    }
+
+    const needHelp = input.seatsSummary.filter((s) => s.status === 'review' || s.status === 'help');
+    const star = [...input.seatsSummary].sort((a, b) => b.versionsCount - a.versionsCount)[0];
+    return {
+      headline: `全班 ${input.seatsSummary.length} 组有效改稿率 ${input.revisedRatePercent}%，待处理事项 ${input.pendingAlertsCount} 项。`,
+      priorityGroups:
+        needHelp.length > 0
+          ? needHelp.slice(0, 2).map((s) => ({
+              groupLabel: `${String(s.groupNo).padStart(2, '0')} 组 · ${s.nickname}`,
+              issue: s.status === 'review' ? '待教师严审确认' : '请求助教协助打字',
+              actionTip: '优先在上方待办卡处理，帮助小组快速恢复创作节奏',
+            }))
+          : [
+              {
+                groupLabel: '巡场建议',
+                issue: '重点关注停留在初稿的小组',
+                actionTip: '引导质检官说出 1 个具体修改点完成首轮迭代',
+              },
+            ],
+      nextTalkTrack: '请各组质检官对照纸面草图，找出 1 处最想修改的细节告诉小导演，准备进入下一轮打磨！',
+      showcaseHighlight: star
+        ? `推荐将 ${String(star.groupNo).padStart(2, '0')} 组「${star.nickname}」的《${star.workTitle}》投至大屏做迭代示范。`
+        : '各组正在创作中，可随时挑选优秀对比作品投屏分享。',
+      provider: 'sub2api',
+      llmModel: this.llmModel,
+      generatedAt: new Date().toISOString(),
     };
   }
 }

@@ -1,6 +1,7 @@
 import type {
   AiProviderName,
   AsrCorrectionResult,
+  ClassroomInsightsResponse,
   ComicPanel,
   CritiqueHelperResponse,
   InspirationResponse,
@@ -105,4 +106,20 @@ export interface ModelAdapter {
     currentPrompt: string;
     vagueCritique?: string;
   }): Promise<CritiqueHelperResponse>;
+  generateClassroomInsights?(input: {
+    sessionTitle: string;
+    templateCode: TemplateCode;
+    revisedRatePercent: number;
+    pendingAlertsCount: number;
+    seatsSummary: Array<{
+      groupNo: number;
+      nickname: string;
+      partnerNickname: string;
+      step: number;
+      status: string;
+      versionsCount: number;
+      workTitle: string;
+      statusNote: string;
+    }>;
+  }): Promise<ClassroomInsightsResponse>;
 }
