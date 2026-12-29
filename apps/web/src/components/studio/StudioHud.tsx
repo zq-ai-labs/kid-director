@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Check, LogOut, Mic, Sparkles, Zap } from 'lucide-react';
+import { ArrowLeft, Check, LogOut, Sparkles, Zap } from 'lucide-react';
 import type { StudentSeat } from '@kid-director/shared';
 
 export type StudioScene = 'lobby' | 'stage' | 'gallery' | 'victory';
@@ -13,12 +13,9 @@ interface StudioHudProps {
   step: 1 | 2 | 3 | 4;
   quotaLeft: number;
   totalQuota: number;
-  voiceOpen: boolean;
-  micActive: boolean;
   onExitClassroom: () => void;
   onBackToLobby: () => void;
   onSelectStep: (step: 1 | 2 | 3 | 4) => void;
-  onToggleVoice: () => void;
 }
 
 const COMPACT_STEPS: Array<{ n: 1 | 2 | 3 | 4; label: string }> = [
@@ -40,12 +37,9 @@ export function StudioHud({
   step,
   quotaLeft,
   totalQuota,
-  voiceOpen,
-  micActive,
   onExitClassroom,
   onBackToLobby,
   onSelectStep,
-  onToggleVoice,
 }: StudioHudProps) {
   const stationNo = seat.stationNo || seat.groupNo;
 
@@ -146,44 +140,22 @@ export function StudioHud({
               <span>退出教室</span>
             </button>
           ) : (
-            <>
-              <div className="hidden md:flex items-center gap-1.5 h-9 px-3 rounded-full bg-slate-50 border border-slate-200/90 text-xs font-extrabold text-slate-700">
-                <span className="text-orange-600">{seat.nickname}</span>
-                <span className="text-slate-300">·</span>
-                <span className="text-[11px] text-slate-500">
-                  {String(stationNo).padStart(2, '0')}号工位 {seat.turnSlot}
-                </span>
-                {scene === 'stage' && (
-                  <>
-                    <span className="text-slate-300">·</span>
-                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-950 font-mono font-black">
-                      <Zap className="w-3 h-3 fill-amber-500 text-amber-700" />
-                      {quotaLeft}/{totalQuota}
-                    </span>
-                  </>
-                )}
-              </div>
-
+            <div className="flex items-center gap-1.5 h-9 px-3 rounded-full bg-slate-50 border border-slate-200/90 text-xs font-extrabold text-slate-700">
+              <span className="text-orange-600">{seat.nickname}</span>
+              <span className="hidden sm:inline text-slate-300">·</span>
+              <span className="hidden sm:inline text-[11px] text-slate-500">
+                {String(stationNo).padStart(2, '0')}号工位 {seat.turnSlot}
+              </span>
               {scene === 'stage' && (
-                <button
-                  type="button"
-                  onClick={onToggleVoice}
-                  className={`btn-game h-9 px-3 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 ${
-                    micActive
-                      ? 'btn-game-orange'
-                      : voiceOpen
-                        ? 'btn-game-sky'
-                        : 'btn-game-white'
-                  }`}
-                  title="打开或收起闪电猫语音小助手"
-                >
-                  <Mic className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">
-                    {micActive ? '倾听中' : voiceOpen ? '收起语音' : '语音助手'}
+                <>
+                  <span className="text-slate-300">·</span>
+                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-950 font-mono font-black">
+                    <Zap className="w-3 h-3 fill-amber-500 text-amber-700" />
+                    {quotaLeft}/{totalQuota}
                   </span>
-                </button>
+                </>
               )}
-            </>
+            </div>
           )}
         </div>
       </div>

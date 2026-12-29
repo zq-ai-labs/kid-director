@@ -48,6 +48,7 @@ import {
 } from '@/components/GameUi';
 import { GuideOverlay } from '@/components/GuideOverlay';
 import { RtVoiceControlBar } from '@/components/RtVoiceControlBar';
+import { FloatingVoiceOrb } from '@/components/FloatingVoiceOrb';
 import { ToastBanner, useToast } from '@/components/Toast';
 
 const PROFILE_CODE = 'SZ-028';
@@ -218,6 +219,7 @@ export default function HomeCompanionPage() {
 
   const [homeScene, setHomeScene] = useState<'lobby' | 'play'>('lobby');
   const [voiceDrawerOpen, setVoiceDrawerOpen] = useState(false);
+  const [latestVoiceReply, setLatestVoiceReply] = useState<string | null>(null);
   const [mode, setMode] = useState<HomeCompanionMode>('create');
   const [leftVisualTab, setLeftVisualTab] = useState<'mascot' | 'camera'>('mascot');
   const [questBatch, setQuestBatch] = useState(0);
@@ -624,6 +626,7 @@ export default function HomeCompanionPage() {
     },
     onAssistantText: ({ text, final, tag }) => {
       if (!final || !text.trim()) return;
+      setLatestVoiceReply(text.trim());
       const nowStr = new Date().toTimeString().slice(0, 5);
       const nextMsg: HomeChatMessage = {
         id: `rtv_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -835,25 +838,6 @@ export default function HomeCompanionPage() {
                 护眼 {usedMin}/{limitMin}m
               </span>
             </div>
-
-            {homeScene === 'play' && (
-              <button
-                type="button"
-                onClick={() => setVoiceDrawerOpen((v) => !v)}
-                className={`btn-game h-9 px-3 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 ${
-                  rtVoice.micActive
-                    ? 'btn-game-orange'
-                    : voiceDrawerOpen
-                      ? 'btn-game-sky'
-                      : 'btn-game-white'
-                }`}
-              >
-                <Mic className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">
-                  {rtVoice.micActive ? '倾听中' : voiceDrawerOpen ? '收起语音' : '实时语音'}
-                </span>
-              </button>
-            )}
 
             <button
               type="button"
@@ -1085,9 +1069,9 @@ export default function HomeCompanionPage() {
         </div>
       )}
 
-      {/* 按需浮层展开的实时语音控制台（默认收起，不占主屏任何垂直空间） */}
-      {homeScene === 'play' && voiceDrawerOpen && (
-        <div className="fixed top-16 right-4 left-4 sm:left-auto sm:w-[700px] z-40">
+      {/* 按需从右下角展开的完整实时语音控制台（全场景可用，绝不占主屏顶部空间） */}
+      {voiceDrawerOpen && (
+        <div className="fixed bottom-20 right-4 left-4 sm:left-auto sm:w-[700px] z-40">
           <div className="relative shadow-2xl rounded-3xl">
             <button
               type="button"
@@ -1150,7 +1134,7 @@ export default function HomeCompanionPage() {
       <GuideOverlay highlight={rtVoice.activeGuide} onDismiss={rtVoice.clearGuide} />
 
       {homeScene === 'lobby' ? (
-        <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-7 space-y-6">
+        <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-7 pb-24 space-y-6">
           {/* 营地大迎宾卡 */}
           <section className="game-card p-6 sm:p-7 flex flex-col sm:flex-row items-center gap-6">
             <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-[28px] overflow-hidden border-[3px] border-white shadow-[0_14px_28px_rgba(30,58,108,0.16)] bg-sky-50 anim-float-slow shrink-0">
@@ -1237,7 +1221,7 @@ export default function HomeCompanionPage() {
           />
         </main>
       ) : (
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 pb-24 space-y-4">
         {securityBanner && (
           <div className="anim-pop px-4 py-3 rounded-2xl bg-rose-50 border-2 border-rose-200 text-xs text-rose-700 font-bold flex items-center justify-between gap-3 shadow-xs">
             <span className="flex items-center gap-2">
@@ -1790,6 +1774,28 @@ export default function HomeCompanionPage() {
           </div>
         </div>
       </main>
+      )}
+
+      {/* 全场景右下角悬浮闪电猫实时语音球（营地 / 魔法台 / 费曼白板随时开聊） */}
+      {!limitReached && (
+        <FloatingVoiceOrb
+          product="home"
+          connected={rtVoice.connected}
+          connecting={rtVoice.connecting}
+          micMode={rtVoice.micMode}
+          micActive={rtVoice.micActive}
+          vadSpeaking={rtVoice.vadSpeaking}
+          captureMode={rtVoice.negotiation?.effective.capture ?? 'single_turn_15s'}
+          voiceDrawerOpen={voiceDrawerOpen}
+          latestReply={latestVoiceReply}
+          lastNotice={rtVoice.lastNotice}
+          onToggleDrawer={() => setVoiceDrawerOpen((v) => !v)}
+          onStartMic={rtVoice.startMic}
+          onStopMic={rtVoice.stopMic}
+          onBargeIn={() => rtVoice.triggerBargeIn()}
+          onDismissReply={() => setLatestVoiceReply(null)}
+          onDismissNotice={rtVoice.clearNotice}
+        />
       )}
 
       <ToastBanner message={message} />

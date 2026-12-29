@@ -15,8 +15,12 @@
  *    - 统一反代 /api/*、/uploads/*、/ws、/ws/home 至后端 :3001，零 CORS、无需公网暴露 3001 端口
  */
 
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
+import path from 'node:path';
 
 const BIND_HOST = process.env.GATEWAY_HOST || '0.0.0.0';
 const WEB_HOST = process.env.WEB_UPSTREAM_HOST || '127.0.0.1';
@@ -24,6 +28,11 @@ const WEB_PORT = Number(process.env.WEB_UPSTREAM_PORT || 3000);
 const API_HOST = process.env.API_UPSTREAM_HOST || '127.0.0.1';
 const API_PORT = Number(process.env.API_UPSTREAM_PORT || 3001);
 const MAIN_PORT = Number(process.env.GATEWAY_MAIN_PORT ?? 80);
+const HTTPS_PORT = Number(process.env.GATEWAY_HTTPS_PORT ?? 0);
+const TLS_CERT_PATH = (process.env.TLS_CERT_PATH || '').trim();
+const TLS_KEY_PATH = (process.env.TLS_KEY_PATH || '').trim();
+const ACME_WEBROOT = (process.env.ACME_WEBROOT || '/opt/kid-director/acme-webroot').trim();
+const FORCE_HTTPS_REDIRECT = process.env.FORCE_HTTPS_REDIRECT === '1';
 
 const PORTALS = [
   {
@@ -137,11 +146,47 @@ function buildBlockedHtml(portal, requestedPath) {
 </html>`;
 }
 
-function proxyHttpRequest(req, res, targetHost, targetPort, extraPortalKey) {
+function tryServeAcmeChallenge(req, res, pathname) {
+  const prefix = '/.well-known/acme-challenge/';
+  if (!pathname.startsWith(prefix)) return false;
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Method Not Allowed');
+    return true;
+  }
+  const token = pathname.slice(prefix.length);
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(token)) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Invalid ACME challenge token');
+    return true;
+  }
+  const challengeFile = path.join(ACME_WEBROOT, '.well-known', 'acme-challenge', token);
+  try {
+    if (!fs.existsSync(challengeFile)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
+      return true;
+    }
+    const content = fs.readFileSync(challengeFile);
+    res.writeHead(200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Length': content.length,
+      'Cache-Control': 'no-store',
+    });
+    res.end(req.method === 'HEAD' ? undefined : content);
+    return true;
+  } catch (err) {
+    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(`ACME challenge read error: ${err instanceof Error ? err.message : String(err)}`);
+    return true;
+  }
+}
+
+function proxyHttpRequest(req, res, targetHost, targetPort, extraPortalKey, proto = 'http') {
   const headers = { ...req.headers };
   headers.host = `${targetHost}:${targetPort}`;
   headers['x-forwarded-host'] = req.headers.host || '';
-  headers['x-forwarded-proto'] = 'http';
+  headers['x-forwarded-proto'] = proto;
   headers['x-forwarded-for'] = req.socket.remoteAddress || '';
   if (extraPortalKey) {
     headers['x-kid-portal'] = extraPortalKey;
@@ -159,7 +204,7 @@ function proxyHttpRequest(req, res, targetHost, targetPort, extraPortalKey) {
       const outHeaders = { ...proxyRes.headers };
       if (extraPortalKey) {
         outHeaders['x-kid-portal'] = extraPortalKey;
-        const cookieVal = `kd_portal=${extraPortalKey}; Path=/; SameSite=Lax`;
+        const cookieVal = `kd_portal=${extraPortalKey}; Path=/; SameSite=Lax${proto === 'https' ? '; Secure' : ''}`;
         if (Array.isArray(outHeaders['set-cookie'])) {
           outHeaders['set-cookie'] = [...outHeaders['set-cookie'], cookieVal];
         } else if (outHeaders['set-cookie']) {
@@ -183,7 +228,7 @@ function proxyHttpRequest(req, res, targetHost, targetPort, extraPortalKey) {
   req.pipe(proxyReq);
 }
 
-function proxyWebSocketUpgrade(req, socket, head) {
+function proxyWebSocketUpgrade(req, socket, head, proto = 'http') {
   const pathname = new URL(req.url || '/', 'http://localhost').pathname;
   const targetHost = isApiPath(pathname) ? API_HOST : WEB_HOST;
   const targetPort = isApiPath(pathname) ? API_PORT : WEB_PORT;
@@ -206,6 +251,7 @@ function proxyWebSocketUpgrade(req, socket, head) {
       }
     }
     rawLines.push(`X-Forwarded-Host: ${req.headers.host || ''}`);
+    rawLines.push(`X-Forwarded-Proto: ${proto}`);
     rawLines.push(`X-Forwarded-For: ${req.socket.remoteAddress || ''}`);
     rawLines.push('', '');
     upstream.write(rawLines.join('\r\n'));
@@ -232,11 +278,62 @@ function proxyWebSocketUpgrade(req, socket, head) {
   });
 }
 
+let httpsServerRef = null;
+let tlsCertMeta = null;
+let tlsLastMtimeMs = 0;
+
+function readTlsMaterials() {
+  if (!TLS_CERT_PATH || !TLS_KEY_PATH) return null;
+  if (!fs.existsSync(TLS_CERT_PATH) || !fs.existsSync(TLS_KEY_PATH)) return null;
+  const cert = fs.readFileSync(TLS_CERT_PATH);
+  const key = fs.readFileSync(TLS_KEY_PATH);
+  const stat = fs.statSync(TLS_CERT_PATH);
+  let meta = null;
+  try {
+    const x509 = new crypto.X509Certificate(cert);
+    meta = {
+      subject: x509.subject,
+      subjectAltName: x509.subjectAltName || null,
+      issuer: x509.issuer,
+      validFrom: x509.validFrom,
+      validTo: x509.validTo,
+    };
+  } catch {
+    meta = null;
+  }
+  return { cert, key, mtimeMs: stat.mtimeMs, meta };
+}
+
+function reloadTlsContext(reason = 'manual') {
+  if (!httpsServerRef) return false;
+  try {
+    const mat = readTlsMaterials();
+    if (!mat) return false;
+    httpsServerRef.setSecureContext({ cert: mat.cert, key: mat.key });
+    tlsCertMeta = mat.meta;
+    tlsLastMtimeMs = mat.mtimeMs;
+    console.log(
+      `[portal-gateway] TLS context hot-reloaded (${reason}), validTo=${mat.meta?.validTo || 'unknown'}`
+    );
+    return true;
+  } catch (err) {
+    console.error(`[portal-gateway] TLS reload failed (${reason}):`, err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
 function createGatewayHealthPayload() {
   return {
     ok: true,
     service: 'kid-director-portal-gateway',
     mainPort: MAIN_PORT > 0 ? MAIN_PORT : null,
+    https: {
+      port: HTTPS_PORT > 0 ? HTTPS_PORT : null,
+      active: Boolean(httpsServerRef),
+      forceRedirect: FORCE_HTTPS_REDIRECT,
+      acmeWebrootConfigured: Boolean(ACME_WEBROOT),
+      cert: tlsCertMeta,
+    },
     upstreams: {
       web: `${WEB_HOST}:${WEB_PORT}`,
       api: `${API_HOST}:${API_PORT}`,
@@ -308,46 +405,83 @@ function createDedicatedPortalServer(portal) {
   return server;
 }
 
-function createMainPortServer() {
-  const server = http.createServer((req, res) => {
-    const parsed = new URL(req.url || '/', 'http://localhost');
-    const pathname = parsed.pathname;
+function handleMainGatewayRequest(req, res, proto) {
+  const parsed = new URL(req.url || '/', 'http://localhost');
+  const pathname = parsed.pathname;
 
-    if (pathname === '/__gateway/health') {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ ...createGatewayHealthPayload(), activePortal: 'main-gateway' }));
-      return;
-    }
+  // ACME HTTP-01 自动签发与续期校验（必须始终允许明文 HTTP 直达）
+  if (tryServeAcmeChallenge(req, res, pathname)) {
+    return;
+  }
 
-    if (isApiPath(pathname)) {
-      proxyHttpRequest(req, res, API_HOST, API_PORT, null);
-      return;
-    }
+  if (pathname === '/__gateway/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(
+      JSON.stringify({
+        ...createGatewayHealthPayload(),
+        activePortal: proto === 'https' ? 'main-gateway-https' : 'main-gateway',
+      })
+    );
+    return;
+  }
 
-    // 快捷独立模块入口路径（写入对应 kd_portal cookie 并跳转）
-    const entry = ENTRY_REDIRECTS.get(pathname);
-    if (entry) {
-      res.writeHead(302, {
-        Location: `${entry.target}${parsed.search}`,
-        'Set-Cookie': `kd_portal=${entry.portal}; Path=/; SameSite=Lax`,
-        'X-Kid-Portal': entry.portal,
+  // 可选 HTTP -> HTTPS 跳转（仅对 GET/HEAD 生效，跳过 ACME 与健康检查）
+  if (
+    proto === 'http' &&
+    FORCE_HTTPS_REDIRECT &&
+    httpsServerRef &&
+    (req.method === 'GET' || req.method === 'HEAD')
+  ) {
+    const rawHost = (req.headers.host || '').split(':')[0];
+    if (rawHost) {
+      const portSuffix = HTTPS_PORT === 443 ? '' : `:${HTTPS_PORT}`;
+      res.writeHead(308, {
+        Location: `https://${rawHost}${portSuffix}${req.url || '/'}`,
       });
       res.end();
       return;
     }
+  }
 
-    let inferredPortal = null;
-    if (pathname === '/admin' || pathname.startsWith('/admin/')) inferredPortal = 'admin';
-    else if (pathname.startsWith('/s/')) inferredPortal = 'student';
-    else if (pathname.startsWith('/t/')) inferredPortal = 'teacher';
-    else if (pathname.startsWith('/screen/')) inferredPortal = 'screen';
-    else if (pathname.startsWith('/p/')) inferredPortal = 'parent';
-    else if (pathname === '/home' || pathname.startsWith('/home/')) inferredPortal = 'home';
+  if (isApiPath(pathname)) {
+    proxyHttpRequest(req, res, API_HOST, API_PORT, null, proto);
+    return;
+  }
 
-    proxyHttpRequest(req, res, WEB_HOST, WEB_PORT, inferredPortal);
-  });
+  // 快捷独立模块入口路径（写入对应 kd_portal cookie 并跳转）
+  const entry = ENTRY_REDIRECTS.get(pathname);
+  if (entry) {
+    res.writeHead(302, {
+      Location: `${entry.target}${parsed.search}`,
+      'Set-Cookie': `kd_portal=${entry.portal}; Path=/; SameSite=Lax${proto === 'https' ? '; Secure' : ''}`,
+      'X-Kid-Portal': entry.portal,
+    });
+    res.end();
+    return;
+  }
 
-  server.on('upgrade', proxyWebSocketUpgrade);
+  let inferredPortal = null;
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) inferredPortal = 'admin';
+  else if (pathname.startsWith('/s/')) inferredPortal = 'student';
+  else if (pathname.startsWith('/t/')) inferredPortal = 'teacher';
+  else if (pathname.startsWith('/screen/')) inferredPortal = 'screen';
+  else if (pathname.startsWith('/p/')) inferredPortal = 'parent';
+  else if (pathname === '/home' || pathname.startsWith('/home/')) inferredPortal = 'home';
+
+  proxyHttpRequest(req, res, WEB_HOST, WEB_PORT, inferredPortal, proto);
+}
+
+function createMainPortServer() {
+  const server = http.createServer((req, res) => handleMainGatewayRequest(req, res, 'http'));
+  server.on('upgrade', (req, socket, head) => proxyWebSocketUpgrade(req, socket, head, 'http'));
+  return server;
+}
+
+function createMainHttpsServer(mat) {
+  const server = https.createServer({ cert: mat.cert, key: mat.key }, (req, res) =>
+    handleMainGatewayRequest(req, res, 'https')
+  );
+  server.on('upgrade', (req, socket, head) => proxyWebSocketUpgrade(req, socket, head, 'https'));
   return server;
 }
 
@@ -368,13 +502,57 @@ if (MAIN_PORT > 0) {
   const mainSrv = createMainPortServer();
   mainSrv.listen(MAIN_PORT, BIND_HOST, () => {
     console.log(
-      `[portal-gateway] :${MAIN_PORT} -> Main Multi-Entry Gateway (/admin /student /teacher /screen /parent /home + /api + /ws)`
+      `[portal-gateway] :${MAIN_PORT} -> Main Multi-Entry Gateway (/admin /student /teacher /screen /parent /home + /api + /ws + /.well-known/acme-challenge)`
     );
   });
   servers.push(mainSrv);
 }
 
+if (HTTPS_PORT > 0) {
+  const mat = readTlsMaterials();
+  if (mat) {
+    const httpsSrv = createMainHttpsServer(mat);
+    httpsServerRef = httpsSrv;
+    tlsCertMeta = mat.meta;
+    tlsLastMtimeMs = mat.mtimeMs;
+    httpsSrv.listen(HTTPS_PORT, BIND_HOST, () => {
+      console.log(
+        `[portal-gateway] :${HTTPS_PORT} (HTTPS+WSS) -> TLS Active (validTo=${mat.meta?.validTo || 'unknown'}, SAN=${mat.meta?.subjectAltName || 'n/a'})`
+      );
+    });
+    servers.push(httpsSrv);
+  } else {
+    console.warn(
+      `[portal-gateway] GATEWAY_HTTPS_PORT=${HTTPS_PORT} configured, but TLS cert/key not found yet (${TLS_CERT_PATH || 'unset'}). Running HTTP-only until cert is issued.`
+    );
+  }
+}
+
+// 定期检测证书 mtime 自动热更新（兜底 Let's Encrypt 6 天短周期 IP 证书续期）
+const tlsWatchTimer =
+  HTTPS_PORT > 0 && TLS_CERT_PATH && TLS_KEY_PATH
+    ? setInterval(() => {
+        if (!httpsServerRef) return;
+        try {
+          const stat = fs.statSync(TLS_CERT_PATH);
+          if (stat.mtimeMs > tlsLastMtimeMs) {
+            reloadTlsContext('mtime-watch');
+          }
+        } catch {
+          // ignore transient write race
+        }
+      }, 5 * 60 * 1000)
+    : null;
+if (tlsWatchTimer && typeof tlsWatchTimer.unref === 'function') {
+  tlsWatchTimer.unref();
+}
+
+process.on('SIGHUP', () => {
+  reloadTlsContext('SIGHUP');
+});
+
 function shutdown() {
+  if (tlsWatchTimer) clearInterval(tlsWatchTimer);
   for (const s of servers) {
     try {
       s.close();

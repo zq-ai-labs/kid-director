@@ -44,6 +44,7 @@ import { CompareCurtain } from '@/components/CompareCurtain';
 import { PraiseSticker } from '@/components/GameUi';
 import { GuideOverlay } from '@/components/GuideOverlay';
 import { RtVoiceControlBar } from '@/components/RtVoiceControlBar';
+import { FloatingVoiceOrb } from '@/components/FloatingVoiceOrb';
 import { SketchPad } from '@/components/SketchPad';
 import { ToastBanner, useToast } from '@/components/Toast';
 import { SpeakButton, VoiceDeclarationBar, VoiceDictationDisc } from '@/components/VoiceControls';
@@ -159,6 +160,7 @@ export default function StudentWorkspacePage() {
   const [critiqueHelperData, setCritiqueHelperData] = useState<CritiqueHelperResponse | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [editRev, setEditRev] = useState(0);
+  const [latestVoiceReply, setLatestVoiceReply] = useState<string | null>(null);
 
   // 模块 B 三格故事草稿
   const [comicDrafts, setComicDrafts] = useState<[string, string, string]>([
@@ -445,6 +447,10 @@ export default function StudentWorkspacePage() {
         return { ok: true, message: 'AI 灵感小灯塔已点亮！' };
       }
       return { ok: true, message: '请在当前画面中操作哦' };
+    },
+    onAssistantText: ({ text, final }) => {
+      if (!text.trim()) return;
+      if (final) setLatestVoiceReply(text.trim());
     },
     onGuardrailBlocked: (_c, msg) => showToast(msg),
   });
@@ -879,8 +885,6 @@ export default function StudentWorkspacePage() {
         step={step}
         quotaLeft={quotaLeft}
         totalQuota={totalQuota}
-        voiceOpen={voiceDrawerOpen}
-        micActive={studioRtVoice.micActive}
         onExitClassroom={() => router.push('/')}
         onBackToLobby={() => {
           setVoiceDrawerOpen(false);
@@ -890,7 +894,6 @@ export default function StudentWorkspacePage() {
           void handleChangeStep(n);
           studioRtVoice.notifyGuideStepVerified('studio.switch_step', `已切到第 ${n} 关`);
         }}
-        onToggleVoice={() => setVoiceDrawerOpen((v) => !v)}
       />
 
       {/* 教师全局冻结锁屏遮罩 */}
@@ -910,9 +913,9 @@ export default function StudentWorkspacePage() {
         </div>
       )}
 
-      {/* 按需唤起的轻量语音助手浮层（默认隐藏，绝不霸占主画布顶部！） */}
-      {scene === 'stage' && voiceDrawerOpen && (
-        <div className="fixed top-16 right-4 left-4 sm:left-auto sm:w-[680px] z-40">
+      {/* 按需从右下角展开的完整实时语音控制台（全场景可用，绝不霸占顶部画布） */}
+      {voiceDrawerOpen && (
+        <div className="fixed bottom-20 right-4 left-4 sm:left-auto sm:w-[680px] z-40">
           <div className="relative shadow-2xl rounded-3xl">
             <button
               type="button"
@@ -1041,7 +1044,7 @@ export default function StudentWorkspacePage() {
       )}
 
       {/* ========= 场景分发 ========= */}
-      <main className="flex-1 flex flex-col">
+      <main className="flex-1 flex flex-col pb-24">
         {/* 场景 1：俱乐部冒险大厅 */}
         {scene === 'lobby' && (
           <StudioLobby
@@ -1954,6 +1957,28 @@ export default function StudentWorkspacePage() {
           </div>
         )}
       </main>
+
+      {/* 全场景右下角悬浮闪电猫实时语音球（大厅 / 关卡 / 同伴画廊随时按住说话） */}
+      {!isPausedAll && (
+        <FloatingVoiceOrb
+          product="class"
+          connected={studioRtVoice.connected}
+          connecting={studioRtVoice.connecting}
+          micMode={studioRtVoice.micMode}
+          micActive={studioRtVoice.micActive}
+          vadSpeaking={studioRtVoice.vadSpeaking}
+          captureMode={studioRtVoice.negotiation?.effective.capture ?? 'ptt'}
+          voiceDrawerOpen={voiceDrawerOpen}
+          latestReply={latestVoiceReply}
+          lastNotice={studioRtVoice.lastNotice}
+          onToggleDrawer={() => setVoiceDrawerOpen((v) => !v)}
+          onStartMic={studioRtVoice.startMic}
+          onStopMic={studioRtVoice.stopMic}
+          onBargeIn={() => studioRtVoice.triggerBargeIn()}
+          onDismissReply={() => setLatestVoiceReply(null)}
+          onDismissNotice={studioRtVoice.clearNotice}
+        />
+      )}
 
       <ToastBanner message={message} />
     </div>
