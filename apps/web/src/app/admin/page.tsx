@@ -230,8 +230,8 @@ export default function AdminHubPage() {
               <span className="font-mono font-black text-orange-600">模块 {tpl.code}</span>
               <span className="text-[11px] font-bold text-slate-500">{tpl.targetAge}</span>
             </div>
-            <div className="text-xs font-black text-slate-800 mt-1 line-clamp-1">{tpl.title}</div>
-            <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{tpl.subtitle}</div>
+            <div className="text-xs font-black text-slate-800 mt-1 leading-snug line-clamp-2">{tpl.title}</div>
+            <div className="text-[11px] text-slate-500 mt-0.5 leading-snug line-clamp-2">{tpl.subtitle}</div>
           </button>
         ))}
       </div>
@@ -279,26 +279,31 @@ export default function AdminHubPage() {
             onChange={(e) => setNewSafeMode(e.target.value as SafeReviewMode)}
             className="w-full h-10 px-3 rounded-xl bg-sky-50/50 border-2 border-sky-100 text-xs font-bold text-slate-700 focus:outline-none focus:border-orange-400"
           >
-            <option value="standard">标准自动护栏 + 实时巡检</option>
+            <option value="standard">自动内容安检 + 教师实时巡检</option>
             <option value="strict_pre_approve">严审模式（先审后显）</option>
           </select>
         </div>
         <div>
           <label className="block text-xs font-bold text-slate-600 mb-1">每人生成配额上限</label>
-          <input
-            type="number"
-            min={2}
-            max={20}
-            value={newQuota}
-            onChange={(e) => setNewQuota(Number(e.target.value))}
-            className="w-full h-10 px-3 rounded-xl bg-sky-50/50 border-2 border-sky-100 text-xs font-mono font-bold text-slate-800 focus:outline-none focus:border-orange-400"
-          />
+          <div className="relative">
+            <input
+              type="number"
+              min={2}
+              max={20}
+              value={newQuota}
+              onChange={(e) => setNewQuota(Number(e.target.value))}
+              className="w-full h-10 pl-3 pr-14 rounded-xl bg-sky-50/50 border-2 border-sky-100 text-xs font-mono font-bold text-slate-800 focus:outline-none focus:border-orange-400"
+            />
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">
+              次 / 人
+            </span>
+          </div>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
         <span className="text-xs font-medium text-slate-500">
-          临时课堂数据 T+{health?.retentionDays ?? 7} 天自动安全清理
+          临时课堂数据将在 {health?.retentionDays ?? 7} 天后自动安全清理
         </span>
         <button
           type="submit"
@@ -748,7 +753,7 @@ export default function AdminHubPage() {
           <form
             onSubmit={handleCreateSession}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto game-card p-6 space-y-4"
+            className="w-full max-w-3xl max-h-[90vh] overflow-y-auto game-card p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
               <div>

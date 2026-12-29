@@ -164,8 +164,8 @@ export function buildLionRiddleSandboxHtml(options: {
   const optBg = isGolden ? 'rgba(255,255,255,0.12)' : '#FFF7ED';
   const optBorder = isGolden ? 'rgba(253,224,71,0.35)' : '#FDBA74';
   const badgeText = isGolden
-    ? 'V2 · 已响应语音打断：金色烟花版'
-    : 'V1 · 由你的纸面醒狮草图变身而来';
+    ? 'V2 · 语音打断：金色烟花版'
+    : 'V1 · 纸面醒狮草图变身';
   const safeRule = (options.customRule || '答错绝不直接报答案，而是点亮 1 条醒狮小线索！')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
@@ -196,6 +196,18 @@ export function buildLionRiddleSandboxHtml(options: {
   .clue-box { display: none; margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: ${isGolden ? 'rgba(245,158,11,0.22)' : '#FEF3C7'}; border: 1.5px dashed ${accent}; font-size: 13px; color: ${isGolden ? '#FEF08A' : '#92400E'}; font-weight: 700; line-height: 1.5; }
   .msg { margin-top: 12px; font-size: 13px; min-height: 20px; color: ${isGolden ? '#FDE68A' : '#C2410C'}; font-weight: 700; }
   .next { display: none; margin-top: 12px; padding: 10px 18px; border: none; border-radius: 14px; background: ${accent}; color: #FFFFFF; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 #9A3412; }
+  @media (max-width: 480px) {
+    body { padding: 8px; align-items: flex-start; }
+    .shell { padding: 14px 14px 16px; border-radius: 18px; }
+    .top { margin-bottom: 10px; gap: 6px; font-size: 11px; }
+    .pill { padding: 4px 10px; white-space: nowrap; }
+    .fireworks { margin-bottom: 8px; }
+    .riddle { font-size: 15px; line-height: 1.5; margin-bottom: 8px; }
+    .rule { font-size: 11px; margin-bottom: 12px; }
+    .opts { grid-template-columns: 1fr; gap: 8px; }
+    .opt { padding: 11px 12px; font-size: 14px; }
+    .msg { margin-top: 10px; font-size: 12px; }
+  }
 </style>
 </head>
 <body>

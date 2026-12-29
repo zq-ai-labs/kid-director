@@ -248,11 +248,18 @@ export default function StudentQuickJoinPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setDigits(['8', '4', '2', '9'])}
+                  onClick={() => {
+                    if (digits.join('') === '8429') {
+                      setDigits(['', '', '', '']);
+                      inputRefs.current[0]?.focus();
+                    } else {
+                      setDigits(['8', '4', '2', '9']);
+                    }
+                  }}
                   className="px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200/80 text-amber-900 text-[11px] font-extrabold inline-flex items-center gap-1 transition shrink-0 whitespace-nowrap"
                 >
                   <Tablet className="w-3 h-3 shrink-0" />
-                  <span>填入体验码 8429</span>
+                  <span>{digits.join('') === '8429' ? '清空重输' : '填入体验码 8429'}</span>
                 </button>
               </div>
 
@@ -291,7 +298,7 @@ export default function StudentQuickJoinPage() {
                   <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
                   <span>无需注册 · 不拍人脸 · 全程匿名代号保护</span>
                 </span>
-                <span className="font-mono text-sky-700 font-bold whitespace-nowrap">HTTPS 安全语音已就绪</span>
+                <span className="text-sky-700 font-bold whitespace-nowrap">安全语音通道已就绪</span>
               </div>
             </form>
           </div>

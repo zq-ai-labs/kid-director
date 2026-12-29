@@ -650,8 +650,10 @@ export default function ParentArchivePage() {
               <h1 className="text-lg sm:text-2xl font-black tracking-tight text-slate-800 sm:truncate leading-snug">
                 {profile.nickname}的 AI 创造力成长绘本
               </h1>
-              <p className="text-xs font-medium text-slate-500 sm:truncate leading-relaxed">
-                {activeItem?.sessionTitle || '线下创造力俱乐部 + 居家伴学统一成长记录'} · 零真名零正脸安全守护
+              <p className="text-xs font-medium text-slate-500 sm:truncate leading-relaxed flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>{activeItem?.sessionTitle || '线下创造力俱乐部 + 居家伴学统一成长记录'}</span>
+                <span className="hidden sm:inline text-slate-300">·</span>
+                <span className="text-emerald-700 font-bold">零真名零正脸安全守护</span>
               </p>
             </div>
           </div>
@@ -689,9 +691,9 @@ export default function ParentArchivePage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* 左页（7列）：作品翻页器 + 前后进化对比画廊 + 童声宣言 + 孩子把关手记 */}
           <section className="lg:col-span-7 game-card p-5 sm:p-6 space-y-5">
-            {/* 作品集锦翻页器 */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-slate-100">
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+            {/* 作品集锦翻页器（移动端单行紧凑排布，省出宝贵首屏空间） */}
+            <div className="flex items-center justify-between gap-2 pb-3 border-b-2 border-slate-100">
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1">
                 {items.map((item, idx) => {
                   const isSelected = idx === selectedIndex;
                   const isHome = item.creation.sourceProduct === 'home';
@@ -757,12 +759,12 @@ export default function ParentArchivePage() {
                       <Gamepad2 className="w-3.5 h-3.5" />
                       可试玩互动小作品
                     </span>
-                    <span className="font-black text-slate-800 truncate">
+                    <span className="hidden sm:inline font-black text-slate-800 truncate">
                       {activeItem?.creation.title}
                     </span>
                   </div>
                   <div className="no-print flex items-center gap-2 shrink-0">
-                    <span className="px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-[11px] font-bold text-sky-700">
+                    <span className="hidden sm:inline-flex px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-[11px] font-bold text-sky-700">
                       零联网安全沙箱 · 点开就能玩
                     </span>
                     <button
@@ -780,7 +782,7 @@ export default function ParentArchivePage() {
                     title={activeItem?.creation.title || '孩子创作的互动小网页'}
                     sandbox="allow-scripts"
                     srcDoc={latestHtmlVer.htmlCode}
-                    className="w-full h-[420px] bg-white"
+                    className="w-full h-[460px] sm:h-[420px] bg-white"
                   />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-500 px-1">
