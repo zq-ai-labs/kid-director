@@ -1404,7 +1404,7 @@ export class RtVoiceCoordinator {
           audioEpoch: session.epochs.audioEpoch,
           scope,
           generation: session.scopeGenerations.get(scope) ?? 1,
-          tag: '服务端费曼护栏 · 禁报答案',
+          tag: '费曼小老师守护 · 绝不直接报答案',
         });
         return;
       }

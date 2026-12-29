@@ -114,9 +114,9 @@ export function processFeynmanTurn(
     return {
       board: nextBoard,
       replyText: sanitizeFeynmanResponse(
-        `哈哈我可不能抢走你当小老师的成就感！围绕「${currentBoard.topicTitle}」，你先看右边白板上的已知线索（${firstFact}），讲讲你觉得第一步该先想什么？`
+        `哈哈我可不能抢走你当小老师的成就感！围绕「${currentBoard.topicTitle}」，你先看互动白板上的已知线索（${firstFact}），讲讲你觉得第一步该先想什么？`
       ),
-      tag: '服务端费曼护栏 · 拒绝报答案',
+      tag: '费曼小老师守护 · 绝不直接报答案',
       blockedCheat: true,
     };
   }
@@ -142,7 +142,7 @@ export function processFeynmanTurn(
     return {
       board: nextBoard,
       replyText: sanitizeFeynmanResponse(
-        '我已经把你的新题目写上右边白板啦！现在换你当小老师：先把题目里最重要的两个已知条件圈出来讲给我听吧。'
+        '我已经把你的新题目写上互动白板啦！现在换你当小老师：先把题目里最重要的两个已知条件圈出来讲给我听吧。'
       ),
       tag: '费曼白板 · 已载入新题',
       blockedCheat: false,
@@ -212,7 +212,7 @@ export function processFeynmanTurn(
   const step2Reply = isChickenRabbit
     ? '讲得太清楚啦！10 只动物全抬起 2 条腿后，地上果然还多出 8 条腿，这些全是兔子的！那每只兔子多 2 条腿，能算出几只兔子呢？'
     : isCircuit
-      ? '分析得很准！串联断一处全灭，我已经把分岔电路画在右边白板上了。那怎么接才能让两颗灯泡互不影响呢？'
+      ? '分析得很准！串联断一处全灭，我已经把分岔电路画在互动白板上了。那怎么接才能让两颗灯泡互不影响呢？'
       : isPoetry
         ? '这个观察真敏锐！「绿」字一下就把春天生机吹活了。再想想，它还悄悄藏着诗人什么样的心情呢？'
         : '讲得太清楚啦！他俩每分钟确实合起来靠近 100 米，我已经把相遇点标在右边的线段图上了。那一共相距 500 米，要走几个 100 米才能碰面呢？';
