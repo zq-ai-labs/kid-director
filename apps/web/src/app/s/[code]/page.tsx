@@ -1994,7 +1994,7 @@ export default function StudentWorkspacePage() {
                           void handleSubmitCritique();
                         }
                       }}
-                      placeholder="说说哪里没画对？例如：保留红醒狮主体，去掉多出的手，把背景换成深圳湾烟花..."
+                      placeholder={`说说哪里没画对？例如：${activeTemplate.sampleCritique.slice(0, 36)}...`}
                       className="flex-1 h-11 px-4 rounded-2xl bg-sky-50/70 border-2 border-sky-200 text-sm font-medium focus:outline-none focus:bg-white focus:border-orange-400"
                     />
                     <button

@@ -225,9 +225,9 @@ export const COURSE_TEMPLATES: readonly CourseTemplate[] = [
     demoDraftUrl: '/demo/crab-v1.svg',
     demoFinalUrl: '/demo/crab-v2.svg',
     bugPins: [
-      { id: 1, label: '尖锐金属剪刀爪不安全', topPercent: 28, leftPercent: 10 },
-      { id: 2, label: '多出第 3 只机械臂', topPercent: 24, leftPercent: 52 },
-      { id: 3, label: '缺少透明待确认草稿托盘', bottomPercent: 16, rightPercent: 6, topPercent: 72 },
+      { id: 1, label: '尖锐金属剪刀爪不安全', topPercent: 48, leftPercent: 6 },
+      { id: 2, label: '多出第 3 只机械臂', topPercent: 16, leftPercent: 60 },
+      { id: 3, label: '缺少透明待确认草稿托盘', bottomPercent: 14, rightPercent: 6, topPercent: 74 },
     ],
     clubWorldTitle: '小小发明家博览会 · 生活解法墙',
     challengeConstraints: [
