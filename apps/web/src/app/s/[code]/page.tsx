@@ -1078,7 +1078,7 @@ export default function StudentWorkspacePage() {
       )}
 
       {/* ========= 场景分发 ========= */}
-      <main className="flex-1 flex flex-col pb-24">
+      <main className="flex-1 flex flex-col pb-28">
         {/* 场景 1：俱乐部冒险大厅 */}
         {scene === 'lobby' && (
           <StudioLobby
@@ -1487,10 +1487,10 @@ export default function StudentWorkspacePage() {
               </div>
             )}
 
-            {/* STEP 3: 抓破绽 + 定向修改 */}
+            {/* STEP 3: 抓破绽 + 定向修改（针对 iPad 1024×768 紧凑垂直优化，底部按钮零遮挡） */}
             {step === 3 && (
-              <div className="space-y-4">
-                <div className="game-card p-4 sm:p-5 space-y-4">
+              <div className="space-y-3">
+                <div className="game-card p-3.5 sm:p-4 space-y-3">
                   {/* 画布顶部极简单行工具条 */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">

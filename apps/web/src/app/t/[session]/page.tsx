@@ -908,21 +908,21 @@ export default function TeacherConsolePage() {
                     </>
                   ) : seat.status === 'help' ? (
                     <div className="w-full space-y-2">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
+                      <div className="flex items-start gap-2">
+                        <textarea
+                          rows={2}
                           value={draftVal}
                           onChange={(e) =>
                             setHelperDrafts((prev) => ({ ...prev, [seat.id]: e.target.value }))
                           }
                           placeholder="输入修正后的清晰中文描述..."
-                          className="flex-1 px-3 py-2 rounded-xl bg-sky-50/70 border-2 border-sky-200 text-xs font-medium focus:outline-none focus:bg-white focus:border-sky-400"
+                          className="flex-1 px-3 py-2 rounded-xl bg-sky-50/70 border-2 border-sky-200 text-xs font-medium focus:outline-none focus:bg-white focus:border-sky-400 resize-none leading-relaxed"
                         />
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => handlePushHelper(item)}
-                          className="btn-game btn-game-sky px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1.5"
+                          className="btn-game btn-game-sky px-3.5 py-2.5 rounded-xl text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0"
                         >
                           <Send className="w-3 h-3" />
                           <span>推送核对</span>

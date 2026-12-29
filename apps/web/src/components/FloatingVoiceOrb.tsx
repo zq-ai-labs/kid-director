@@ -88,7 +88,7 @@ export function FloatingVoiceOrb({
   return (
     <div
       data-rt-voice-control="true"
-      className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 flex flex-col items-end gap-2.5 pointer-events-none max-w-[calc(100vw-2rem)]"
+      className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-40 flex flex-col items-end gap-2 pointer-events-none max-w-[calc(100vw-1.5rem)]"
     >
       {/* 1. 纯 HTTP 环境诚实提示（在 HTTPS 下自动消失） */}
       {isPlainHttpRemote && !httpHintDismissed && !voiceDrawerOpen && (
@@ -162,14 +162,14 @@ export function FloatingVoiceOrb({
       )}
 
       {/* 4. 主悬浮闪电猫实时语音胶囊（抽屉展开时自动收拢为极简头像+状态，消除双按住说话按钮冗余） */}
-      <div className="pointer-events-auto flex items-center gap-2 p-1.5 pr-2 rounded-full bg-gradient-to-r from-white/95 via-[#fffdf8]/95 to-[#fff6ea]/95 backdrop-blur-xl border-2 border-amber-200/80 shadow-[0_14px_34px_rgba(234,88,12,0.16),0_4px_0_rgba(253,186,116,0.45)]">
+      <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 p-1 sm:p-1.5 pr-1.5 sm:pr-2 rounded-full bg-gradient-to-r from-white/95 via-[#fffdf8]/95 to-[#fff6ea]/95 backdrop-blur-xl border-2 border-amber-200/80 shadow-[0_14px_34px_rgba(234,88,12,0.16),0_4px_0_rgba(253,186,116,0.45)]">
         {/* 3D 闪电猫头像 + 实时连线绿点 */}
         <button
           type="button"
           onClick={onToggleDrawer}
           aria-label="展开或收起闪电猫语音面板"
           title="点击展开或收起闪电猫语音面板"
-          className="relative w-11 h-11 rounded-full overflow-hidden border-2 border-white shadow-sm bg-sky-50 shrink-0 hover:scale-105 transition"
+          className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden border-2 border-white shadow-sm bg-sky-50 shrink-0 hover:scale-105 transition"
         >
           <img
             src={micActive ? '/mascots/director-listening.jpg' : '/mascots/director-hero.jpg'}
@@ -207,7 +207,7 @@ export function FloatingVoiceOrb({
                 onPointerLeave={() => {
                   if (micActive) onStopMic(true);
                 }}
-                className={`btn-game h-10 px-4 rounded-full text-xs font-black inline-flex items-center gap-2 select-none touch-none ${
+                className={`btn-game h-9 sm:h-10 px-3 sm:px-3.5 rounded-full text-xs font-black inline-flex items-center gap-1.5 whitespace-nowrap select-none touch-none ${
                   micActive ? 'btn-game-orange' : 'btn-game-cream'
                 }`}
                 title="按住说话，松开发送给闪电猫"
@@ -217,13 +217,14 @@ export function FloatingVoiceOrb({
                 ) : (
                   <Mic className="w-4 h-4 text-orange-600" />
                 )}
-                <span>{micActive ? '正在听 · 松开发送' : '按住和闪电猫说'}</span>
+                <span className="xl:hidden">{micActive ? '松开发送' : '按住说话'}</span>
+                <span className="hidden xl:inline">{micActive ? '正在听 · 松开发送' : '按住和闪电猫说'}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => void handleToggleMic()}
-                className={`btn-game h-10 px-4 rounded-full text-xs font-black inline-flex items-center gap-2 ${
+                className={`btn-game h-9 sm:h-10 px-3 sm:px-3.5 rounded-full text-xs font-black inline-flex items-center gap-1.5 whitespace-nowrap ${
                   micActive ? 'btn-game-orange' : 'btn-game-cream'
                 }`}
                 title={micActive ? '点击结束收音并发送' : '点击开始和闪电猫实时语音对话'}
@@ -233,7 +234,10 @@ export function FloatingVoiceOrb({
                 ) : (
                   <Mic className="w-4 h-4 text-orange-600" />
                 )}
-                <span>
+                <span className="xl:hidden">
+                  {micActive ? (vadSpeaking ? '倾听中...' : '点我发送') : '语音聊'}
+                </span>
+                <span className="hidden xl:inline">
                   {micActive
                     ? vadSpeaking
                       ? '侧耳倾听中...'

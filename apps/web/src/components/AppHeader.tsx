@@ -60,8 +60,8 @@ export function AppHeader({
           : 'bg-white/86 border-white/90 text-slate-800 shadow-[0_6px_22px_rgba(30,58,108,0.06)]'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <div className="w-8 h-8 rounded-2xl bg-gradient-to-br from-[#ff944d] to-[#ea580c] text-white flex items-center justify-center shrink-0 shadow-[0_3px_0_#c2410c,0_6px_14px_rgba(234,88,12,0.28)]">
             <Sparkles className="w-4 h-4" />
           </div>
@@ -70,12 +70,12 @@ export function AppHeader({
               KidDirector
             </span>
             <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold truncate ${
+              className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-full border text-xs font-bold whitespace-nowrap shrink-0 ${
                 dark ? 'bg-white/12 border-white/15 text-white' : meta.pillBg
               }`}
             >
               <Icon className={`w-3.5 h-3.5 shrink-0 ${dark ? 'text-amber-300' : meta.iconColor}`} />
-              <span className="truncate">{meta.label}</span>
+              <span>{meta.label}</span>
               {alertCount > 0 && active === 'teacher' ? (
                 <span className="ml-0.5 min-w-4 h-4 px-1 rounded-full bg-orange-500 text-white text-[11px] font-black inline-flex items-center justify-center shadow-xs">
                   {alertCount}

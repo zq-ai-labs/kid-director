@@ -54,6 +54,14 @@ import { ToastBanner, useToast } from '@/components/Toast';
 
 const PROFILE_CODE = 'SZ-028';
 
+function inferTopicIdFromBoard(board?: FeynmanBoardState | null): 'meeting' | 'chicken_rabbit' | 'circuit' | 'poetry' {
+  const t = board?.topicTitle || '';
+  if (t.includes('鸡兔')) return 'chicken_rabbit';
+  if (t.includes('串联') || t.includes('并联') || t.includes('科学')) return 'circuit';
+  if (t.includes('古诗') || t.includes('春风')) return 'poetry';
+  return 'meeting';
+}
+
 const FEYNMAN_TOPIC_PROMPTS: Record<
   'meeting' | 'chicken_rabbit' | 'circuit' | 'poetry',
   { step1: string; step2: string }
@@ -289,6 +297,7 @@ export default function HomeCompanionPage() {
       setActiveSessionId(data.activeSession.id);
       setMemories(data.profile.interestMemory);
       setFeynmanBoard(data.feynmanBoard);
+      setActiveTopicId(inferTopicIdFromBoard(data.feynmanBoard));
       setHasSyncedArchive(data.hasSyncedHomeArchive);
       if (data.recentJobs.length > 0) {
         setActiveJob(data.recentJobs[0]!);
@@ -330,6 +339,7 @@ export default function HomeCompanionPage() {
         }
       } else if (ev.type === 'home:feynman_board') {
         setFeynmanBoard(ev.board);
+        setActiveTopicId(inferTopicIdFromBoard(ev.board));
       } else if (ev.type === 'home:security_blocked') {
         setSecurityBanner(ev.message);
         showToast('硬安全白名单已拦截高危操作！');
@@ -840,13 +850,16 @@ export default function HomeCompanionPage() {
                 </div>
                 <div className="min-w-0 leading-tight">
                   <div className="text-sm font-black text-slate-800 truncate">闪电猫居家冒险岛</div>
-                  <div className="text-[11px] font-bold text-slate-400 flex items-center gap-1.5">
+                  <div className="text-[11px] font-bold text-slate-400 flex items-center gap-1.5 truncate">
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                         wsStatus.connected ? 'bg-emerald-500' : 'bg-amber-400 animate-pulse'
                       }`}
                     />
-                    <span>档案 {PROFILE_CODE} · 零落盘护眼伴学</span>
+                    <span className="truncate">
+                      档案 {PROFILE_CODE}
+                      <span className="hidden sm:inline"> · 零落盘护眼伴学</span>
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1230,7 +1243,7 @@ export default function HomeCompanionPage() {
       <GuideOverlay highlight={rtVoice.activeGuide} onDismiss={rtVoice.clearGuide} />
 
       {homeScene === 'lobby' ? (
-        <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-7 pb-24 space-y-6">
+        <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 pb-28 space-y-6">
           {/* 营地大迎宾卡 */}
           <section className="game-card p-6 sm:p-7 flex flex-col sm:flex-row items-center gap-6">
             <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-[28px] overflow-hidden border-[3px] border-white shadow-[0_14px_28px_rgba(30,58,108,0.16)] bg-sky-50 anim-float-slow shrink-0">
@@ -1273,7 +1286,9 @@ export default function HomeCompanionPage() {
                     场景一 · 创意魔法台
                   </span>
                 </div>
-                <h2 className="text-xl font-black text-slate-800">语音造互动小网页 & 随时打断改特效</h2>
+                <h2 className="text-lg sm:text-xl font-black text-slate-800 text-balance">
+                  语音造互动小网页 & 随时打断改特效
+                </h2>
                 <p className="text-sm font-medium text-slate-600 leading-relaxed">
                   举起纸面草图给闪电猫看，一句话生成可玩的猜灯谜或科普小网页，中途随时开口让它换背景特效！
                 </p>
@@ -1336,7 +1351,7 @@ export default function HomeCompanionPage() {
           <FeatureWorldHub preset="home" />
         </main>
       ) : (
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 pb-24 space-y-4">
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-3.5 pb-28 space-y-4">
         {securityBanner && (
           <div className="anim-pop px-4 py-3 rounded-2xl bg-rose-50 border-2 border-rose-200 text-xs text-rose-700 font-bold flex items-center justify-between gap-3 shadow-xs">
             <span className="flex items-center gap-2">
@@ -1353,9 +1368,9 @@ export default function HomeCompanionPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] xl:grid-cols-12 gap-4 xl:gap-5 items-start">
           {/* 左栏：3D 闪电猫动态伴学舞台 / 书桌草图镜头 + 单一清爽对话舱 */}
-          <div className="lg:col-span-5 game-card p-4 sm:p-5 flex flex-col justify-between gap-4">
+          <div className="xl:col-span-5 game-card p-4 sm:p-5 flex flex-col justify-between gap-3.5">
             <div className="space-y-3.5">
               {/* 顶部小切换：3D 伴学小伙伴 ↔ 书桌草图镜头 */}
               <div className="flex items-center justify-between gap-2">
@@ -1536,8 +1551,8 @@ export default function HomeCompanionPage() {
                   }}
                   placeholder={
                     mode === 'create'
-                      ? '对闪电猫输入新创意，或点右下角直接说话...'
-                      : '输入你的解题思路（闪电猫绝不直接报答案）...'
+                      ? '对闪电猫输入新创意...'
+                      : '输入你的解题思路...'
                   }
                   className="flex-1 h-11 px-4 rounded-2xl bg-sky-50/70 border-2 border-sky-200/80 text-sm font-medium focus:outline-none focus:bg-white focus:border-orange-400 transition"
                 />
@@ -1553,7 +1568,7 @@ export default function HomeCompanionPage() {
           </div>
 
           {/* 右栏：游戏化魔法创作沙箱 / 跨区荧光费曼互动写字台 */}
-          <div className="lg:col-span-7 flex flex-col gap-4">
+          <div className="xl:col-span-7 flex flex-col gap-3.5 min-w-0">
             {mode === 'create' ? (
               <div
                 data-rt-anchor="home.sandboxPanel"
@@ -1727,26 +1742,26 @@ export default function HomeCompanionPage() {
                 </div>
               </div>
             ) : (
-              <div className="flex-1 game-card p-5 sm:p-6 flex flex-col justify-between gap-4">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2 pb-3 border-b-2 border-slate-100">
-                    <div>
+              <div className="flex-1 game-card p-4 sm:p-5 flex flex-col justify-between gap-3.5">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b-2 border-slate-100">
+                    <div className="min-w-0">
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[11px] font-extrabold">
-                        <BookOpen className="w-3 h-3" />
-                        <span>{feynmanBoard.topicTitle}</span>
+                        <BookOpen className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{feynmanBoard.topicTitle}</span>
                       </span>
-                      <h3 className="text-lg font-black tracking-tight text-slate-800 mt-1">
-                        你当小老师讲给闪电猫听，关键线索自动荧光标亮！
+                      <h3 className="text-base xl:text-lg font-black tracking-tight text-slate-800 mt-1 text-balance">
+                        讲给闪电猫听，关键线索自动荧光标亮！
                       </h3>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-black px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-xs font-black px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 whitespace-nowrap shrink-0">
                         第 {feynmanBoard.step}/3 关
                       </span>
                       <button
                         type="button"
                         onClick={() => sendWs({ type: 'home:reset_feynman', topicId: activeTopicId })}
-                        className="btn-game btn-game-white p-2 rounded-xl text-slate-600"
+                        className="btn-game btn-game-white p-2 rounded-xl text-slate-600 shrink-0"
                         title="重置当前费曼白板"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
@@ -1754,8 +1769,11 @@ export default function HomeCompanionPage() {
                     </div>
                   </div>
 
-                  {/* 4 学科缤纷冒险题库切换 */}
-                  <div data-rt-anchor="home.feynmanTopics" className="flex flex-wrap items-center gap-2 text-xs">
+                  {/* 4 学科缤纷冒险题库切换（1024px 单行横滑不占双行） */}
+                  <div
+                    data-rt-anchor="home.feynmanTopics"
+                    className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-xs"
+                  >
                     {(
                       [
                         { id: 'meeting', label: '数学 · 行程相遇' },
@@ -1768,7 +1786,7 @@ export default function HomeCompanionPage() {
                         key={topic.id}
                         type="button"
                         onClick={() => handleSwitchFeynmanTopic(topic.id, topic.label)}
-                        className={`btn-game px-3.5 py-1.5 rounded-full font-extrabold ${
+                        className={`btn-game px-3 py-1.5 rounded-full font-extrabold whitespace-nowrap shrink-0 ${
                           activeTopicId === topic.id ? 'btn-game-orange' : 'btn-game-white text-slate-700'
                         }`}
                       >

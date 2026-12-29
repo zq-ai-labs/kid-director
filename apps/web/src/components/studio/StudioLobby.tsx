@@ -121,23 +121,23 @@ export function StudioLobby({
           </p>
         </div>
 
-        {/* 工位切换与搭档接力（收纳在大厅营地，不再塞进画画界面的头顶） */}
-        <div className="flex sm:flex-col gap-2 shrink-0 w-full sm:w-auto">
+        {/* 工位切换与搭档接力（窄屏纵向铺满不折字） */}
+        <div className="flex flex-col gap-2 shrink-0 w-full sm:w-auto">
           <button
             type="button"
             onClick={onOpenSeatPicker}
-            className="btn-game btn-game-white flex-1 sm:flex-none px-4 py-2.5 rounded-2xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+            className="btn-game btn-game-white px-4 py-2.5 rounded-2xl text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-1.5"
           >
-            <Compass className="w-3.5 h-3.5 text-sky-600" />
+            <Compass className="w-3.5 h-3.5 text-sky-600 shrink-0" />
             <span>切换工位 / 组号</span>
           </button>
           <button
             type="button"
             disabled={relaying}
             onClick={onRelayPartner}
-            className="btn-game btn-game-sky flex-1 sm:flex-none px-4 py-2.5 rounded-2xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+            className="btn-game btn-game-sky px-4 py-2.5 rounded-2xl text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
-            <Repeat className="w-3.5 h-3.5" />
+            <Repeat className="w-3.5 h-3.5 shrink-0" />
             <span>
               {relaying
                 ? '接力切换中...'
@@ -207,8 +207,8 @@ export function StudioLobby({
                             {item.badge}
                           </span>
                         </div>
-                        <div className="px-2.5 py-2">
-                          <div className="text-xs font-black text-slate-800 leading-snug truncate">
+                        <div className="px-2 py-2">
+                          <div className="text-[11px] sm:text-xs font-black text-slate-800 leading-snug">
                             {item.shortTitle}
                           </div>
                         </div>

@@ -361,9 +361,10 @@ export default function ParentArchivePage() {
         active="parent"
         profileCode={profile.anonCode}
         rightSlot={
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-bold">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            匿名故事画册 · {profile.anonCode}
+          <span className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-bold whitespace-nowrap shrink-0">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">匿名故事画册 ·</span>
+            <span className="font-mono">{profile.anonCode}</span>
           </span>
         }
       />
@@ -446,10 +447,10 @@ export default function ParentArchivePage() {
                   获 {activeItem?.reflection?.stickersCount ?? 0} 枚金点子贴纸
                 </span>
               </div>
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-800 truncate">
+              <h1 className="text-lg sm:text-2xl font-black tracking-tight text-slate-800 sm:truncate leading-snug">
                 {profile.nickname}的 AI 创造力成长绘本
               </h1>
-              <p className="text-xs font-medium text-slate-500 truncate">
+              <p className="text-xs font-medium text-slate-500 sm:truncate leading-relaxed">
                 {activeItem?.sessionTitle || '线下创造力俱乐部 + 居家伴学统一成长记录'} · 零真名零正脸安全守护
               </p>
             </div>
@@ -553,12 +554,12 @@ export default function ParentArchivePage() {
                 <span className="font-black text-slate-800">
                   作品进化对照 · {activeItem?.creation.title}
                 </span>
-                <div className="flex items-center gap-1.5">
-                  <div className="flex p-0.5 rounded-xl bg-sky-50 border border-sky-200">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex p-0.5 rounded-xl bg-sky-50 border border-sky-200 shrink-0">
                     <button
                       type="button"
                       onClick={() => setCompareLayout('side')}
-                      className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                      className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition ${
                         compareLayout === 'side' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
                       }`}
                     >
@@ -567,18 +568,18 @@ export default function ParentArchivePage() {
                     <button
                       type="button"
                       onClick={() => setCompareLayout('curtain')}
-                      className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                      className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition ${
                         compareLayout === 'curtain' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
                       }`}
                     >
                       滑动幕布
                     </button>
                   </div>
-                  <div className="flex p-0.5 rounded-xl bg-sky-50 border border-sky-200">
+                  <div className="flex p-0.5 rounded-xl bg-sky-50 border border-sky-200 shrink-0">
                     <button
                       type="button"
                       onClick={() => setCompareMode('v1_v2')}
-                      className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                      className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition ${
                         compareMode === 'v1_v2' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
                       }`}
                     >
@@ -587,7 +588,7 @@ export default function ParentArchivePage() {
                     <button
                       type="button"
                       onClick={() => setCompareMode('sketch_v2')}
-                      className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                      className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition ${
                         compareMode === 'sketch_v2' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
                       }`}
                     >

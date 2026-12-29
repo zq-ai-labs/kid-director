@@ -141,24 +141,26 @@ export default function StudentQuickJoinPage() {
       <div className="pointer-events-none fixed bottom-16 right-8 w-72 h-72 rounded-full bg-orange-300/20 blur-3xl" />
 
       {/* 极简轻浮顶部品牌条 */}
-      <header className="sticky top-0 z-30 h-14 bg-white/80 backdrop-blur-xl border-b border-white/80 shadow-[0_4px_18px_rgba(30,58,108,0.05)]">
-        <div className="max-w-6xl h-full mx-auto px-4 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 text-white flex items-center justify-center shadow-[0_3px_0_#c2410c]">
+      <header className="sticky top-0 z-30 min-h-14 py-2 bg-white/80 backdrop-blur-xl border-b border-white/80 shadow-[0_4px_18px_rgba(30,58,108,0.05)]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 text-white flex items-center justify-center shadow-[0_3px_0_#c2410c] shrink-0">
               <Sparkles className="w-4 h-4" />
             </div>
-            <div className="leading-tight">
-              <div className="text-sm font-black tracking-tight text-slate-800">
-                KidDirector · 少儿 AI 创造力俱乐部
+            <div className="leading-tight min-w-0">
+              <div className="text-sm font-black tracking-tight text-slate-800 truncate">
+                <span>KidDirector</span>
+                <span className="hidden sm:inline"> · 少儿 AI 创造力俱乐部</span>
               </div>
-              <div className="text-[11px] font-bold text-slate-400">
-                让孩子成为 AI 的小导演，而不是答案搬运工
+              <div className="text-[11px] font-bold text-slate-400 truncate">
+                <span className="sm:hidden">少儿 AI 创造力俱乐部</span>
+                <span className="hidden sm:inline">让孩子成为 AI 的小导演，而不是答案搬运工</span>
               </div>
             </div>
           </div>
 
           {!isIsolatedStudentPort && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <Link
                 href="/home"
                 className="btn-game btn-game-cream h-9 px-3.5 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5"
@@ -203,7 +205,7 @@ export default function StudentQuickJoinPage() {
                   <Compass className="w-3.5 h-3.5 text-orange-500" />
                   <span>线下创意教室 · 零账号匿名入座</span>
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-800 leading-tight">
+                <h1 className="text-2xl sm:text-[26px] xl:text-3xl font-black tracking-tight text-slate-800 leading-tight text-balance">
                   准备好指挥 AI 拍出你的第一件大作了吗？
                 </h1>
                 <div className="relative rounded-2xl bg-amber-50/90 border-2 border-amber-200/90 px-3.5 py-2.5 text-xs font-bold text-amber-950 leading-relaxed shadow-xs">
@@ -213,18 +215,21 @@ export default function StudentQuickJoinPage() {
             </div>
 
             {/* 三大核心玩法亮点胶囊 */}
-            <div className="grid grid-cols-3 gap-2.5 w-full pt-1">
+            <div className="grid grid-cols-3 gap-2 w-full pt-1">
               {[
-                { step: '01', label: '双人接力导演', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
-                { step: '02', label: '质检官抓破绽', cls: 'bg-orange-50 text-orange-800 border-orange-200' },
-                { step: '03', label: '同伴画廊提问', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+                { step: '01', short: '接力导演', label: '双人接力导演', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
+                { step: '02', short: '抓出破绽', label: '质检官抓破绽', cls: 'bg-orange-50 text-orange-800 border-orange-200' },
+                { step: '03', short: '画廊提问', label: '同伴画廊提问', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
               ].map((tag) => (
                 <div
                   key={tag.step}
-                  className={`py-2.5 px-2.5 rounded-2xl border-2 text-center ${tag.cls}`}
+                  className={`py-2.5 px-2 rounded-2xl border-2 text-center ${tag.cls}`}
                 >
                   <div className="text-[10px] font-mono font-black opacity-70">STEP {tag.step}</div>
-                  <div className="text-xs font-black mt-0.5">{tag.label}</div>
+                  <div className="text-xs font-black mt-0.5 whitespace-nowrap">
+                    <span className="sm:hidden">{tag.short}</span>
+                    <span className="hidden sm:inline">{tag.label}</span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -236,17 +241,17 @@ export default function StudentQuickJoinPage() {
               onSubmit={handleJoinClass}
               className="rounded-[26px] bg-gradient-to-b from-sky-50/90 to-white border-2 border-sky-200/90 p-5 sm:p-6 shadow-[inset_0_2px_8px_rgba(14,165,233,0.08)] space-y-5"
             >
-              <div className="flex items-center justify-between gap-2">
-                <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
                   <div className="text-xs font-extrabold text-orange-600">片场检票口</div>
-                  <h2 className="text-lg font-black text-slate-800">输入黑板上的 4 位教室码</h2>
+                  <h2 className="text-base sm:text-lg font-black text-slate-800">输入黑板上的 4 位教室码</h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => setDigits(['8', '4', '2', '9'])}
-                  className="px-2.5 py-1 rounded-xl bg-amber-100 hover:bg-amber-200/80 text-amber-900 text-[11px] font-extrabold inline-flex items-center gap-1 transition"
+                  className="px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200/80 text-amber-900 text-[11px] font-extrabold inline-flex items-center gap-1 transition shrink-0 whitespace-nowrap"
                 >
-                  <Tablet className="w-3 h-3" />
+                  <Tablet className="w-3 h-3 shrink-0" />
                   <span>填入体验码 8429</span>
                 </button>
               </div>
@@ -281,12 +286,12 @@ export default function StudentQuickJoinPage() {
                 <ArrowRight className="w-5 h-5 stroke-[2.5]" />
               </button>
 
-              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-semibold text-slate-500 pt-1">
                 <span className="inline-flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-                  无需注册 · 不拍人脸 · 全程匿名代号保护
+                  <span>无需注册 · 不拍人脸 · 全程匿名代号保护</span>
                 </span>
-                <span className="font-mono text-sky-700 font-bold">HTTPS 安全语音已就绪</span>
+                <span className="font-mono text-sky-700 font-bold whitespace-nowrap">HTTPS 安全语音已就绪</span>
               </div>
             </form>
           </div>
@@ -329,7 +334,7 @@ export default function StudentQuickJoinPage() {
                       </div>
                       <div>
                         <div className="text-sm font-black text-slate-800">{item.title}</div>
-                        <p className="text-[11px] font-medium text-slate-600 mt-1 leading-relaxed">
+                        <p className="text-[11px] font-medium text-slate-600 mt-1 leading-relaxed text-balance">
                           {item.desc}
                         </p>
                       </div>
