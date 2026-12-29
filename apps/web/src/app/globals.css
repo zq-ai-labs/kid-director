@@ -234,6 +234,12 @@ body {
   box-shadow: 0 14px 28px rgba(30, 58, 108, 0.1), inset 0 2px 0 rgba(255, 255, 255, 0.95);
 }
 
+.btn-game:focus-visible,
+.game-card-locked:focus-visible {
+  outline: 3px solid rgba(249, 115, 22, 0.55);
+  outline-offset: 2px;
+}
+
 @keyframes sceneFadeUp {
   0% {
     opacity: 0;

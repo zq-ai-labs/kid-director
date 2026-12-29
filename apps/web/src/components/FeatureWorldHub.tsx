@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Building2,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clapperboard,
   Compass,
   FlaskConical,
@@ -20,10 +22,14 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+export type WorldCategory = 'all' | 'team' | 'stem' | 'story' | 'campus';
+
 export interface LockedWorldModule {
   id: string;
   title: string;
   subtitle: string;
+  category: Exclude<WorldCategory, 'all'>;
+  categoryLabel: string;
   unlockTag: string;
   ageTag: string;
   icon: LucideIcon;
@@ -32,13 +38,58 @@ export interface LockedWorldModule {
   skills: string[];
   highlights: string[];
   baseWishes: number;
+  readinessPct: number;
 }
+
+const ENGLISH_ISLAND_MODULE: LockedWorldModule = {
+  id: 'english_island',
+  title: '英语情景冒险对话岛',
+  subtitle: '在魔法商店、太空站和动物园里和闪电猫沉浸式闯关练口语',
+  category: 'story',
+  categoryLabel: '声音故事',
+  unlockTag: '连续创作 5 天解锁',
+  ageTag: '6–12 岁 · 情景口语',
+  icon: Globe,
+  accentGradient: 'from-sky-400 via-blue-400 to-indigo-400',
+  iconBg: 'bg-sky-100 text-sky-600',
+  skills: ['自然听说', '场景词汇', '勇敢开口'],
+  highlights: [
+    '不再死记硬背单词，而是在点餐、问路、解谜任务中开口对话通关',
+    '闪电猫温柔慢速引导，听不懂随时给画面和双语小线索',
+    '每次冒险结束自动收集 3 张今日情景词卡进成长画册',
+  ],
+  baseWishes: 52,
+  readinessPct: 78,
+};
+
+const SCIENCE_LAB_MODULE: LockedWorldModule = {
+  id: 'science_lab',
+  title: '科学奇思妙想实验室',
+  subtitle: '动手调配光影、齿轮与生态瓶，安全可视化玩懂科学原理',
+  category: 'stem',
+  categoryLabel: '学科探究',
+  unlockTag: '获 200 灵感星解锁',
+  ageTag: '7–12 岁 · 探究实验',
+  icon: FlaskConical,
+  accentGradient: 'from-emerald-400 via-teal-400 to-cyan-400',
+  iconBg: 'bg-emerald-100 text-emerald-600',
+  skills: ['提出假设', '变量观察', '动手验证'],
+  highlights: [
+    '先猜一猜“如果把齿轮变大一倍会怎样”，再点运行立刻看动画结果',
+    '闪电猫用费曼提问陪你总结规律，绝不直接背诵枯燥结论',
+    '支持把实验发现画成科普小海报分享给同学和爸妈',
+  ],
+  baseWishes: 47,
+  readinessPct: 72,
+};
 
 const PORTAL_LOCKED_MODULES: LockedWorldModule[] = [
   {
     id: 'movie_studio',
     title: 'AI 迷你动画电影工坊',
     subtitle: '8 人剧组共创世界观、角色、分镜配音与首映海报',
+    category: 'team',
+    categoryLabel: '团队共创',
     unlockTag: '第 2 期开放',
     ageTag: '7–12 岁 · 剧组协作',
     icon: Clapperboard,
@@ -51,11 +102,14 @@ const PORTAL_LOCKED_MODULES: LockedWorldModule[] = [
       '结营举办迷你电影首映礼，一键生成全家可看的首映纪念页',
     ],
     baseWishes: 48,
+    readinessPct: 82,
   },
   {
     id: 'future_city',
     title: '未来城市设计局 2050',
     subtitle: '分组设计未来交通、绿色能源与机器人，化解城市冲突',
+    category: 'team',
+    categoryLabel: '团队共创',
     unlockTag: '敬请期待',
     ageTag: '8–12 岁 · 项目制',
     icon: Building2,
@@ -68,11 +122,14 @@ const PORTAL_LOCKED_MODULES: LockedWorldModule[] = [
       '由大屏实时合成全班共建的未来城市全景沙盘',
     ],
     baseWishes: 39,
+    readinessPct: 68,
   },
   {
     id: 'detective_ai',
     title: '挑战 AI 侦探社',
     subtitle: '组队给“爱犯糊涂的 AI”找物理、逻辑与科学破绽',
+    category: 'stem',
+    categoryLabel: '学科探究',
     unlockTag: '即将上线',
     ageTag: '6–12 岁 · 批判思维',
     icon: SearchCheck,
@@ -85,11 +142,14 @@ const PORTAL_LOCKED_MODULES: LockedWorldModule[] = [
       '从小建立“AI 也会犯错、必须自己查证判断”的核心数字素养',
     ],
     baseWishes: 56,
+    readinessPct: 88,
   },
   {
     id: 'little_inventor',
     title: '小小发明家公司',
     subtitle: '围绕真实生活难题做产品原型、用户答辩与新品发布会',
+    category: 'team',
+    categoryLabel: '团队共创',
     unlockTag: '敬请期待',
     ageTag: '7–12 岁 · 工程创客',
     icon: Lightbulb,
@@ -102,11 +162,14 @@ const PORTAL_LOCKED_MODULES: LockedWorldModule[] = [
       '完成 3 分钟小小新品发布会，锻炼自信表达与临场应变',
     ],
     baseWishes: 42,
+    readinessPct: 74,
   },
   {
     id: 'audio_storybook',
     title: 'AI 有声绘本剧场',
     subtitle: '孩子自编童话 + 亲自给主角配音，生成可翻页互动绘本',
+    category: 'story',
+    categoryLabel: '声音故事',
     unlockTag: '第 2 期开放',
     ageTag: '5–9 岁 · 语言表达',
     icon: BookOpen,
@@ -119,11 +182,16 @@ const PORTAL_LOCKED_MODULES: LockedWorldModule[] = [
       '睡前全家一起翻看，成为独一无二的童年纪念册',
     ],
     baseWishes: 61,
+    readinessPct: 85,
   },
+  ENGLISH_ISLAND_MODULE,
+  SCIENCE_LAB_MODULE,
   {
     id: 'campus_festival',
     title: '校园 AI 科技节社团中心',
     subtitle: '面向中小学社团的一键开营、教师备课包与校园作品展',
+    category: 'campus',
+    categoryLabel: '校园社团',
     unlockTag: '校园合作版',
     ageTag: '学校 / 社团 · 12–24人',
     icon: Trophy,
@@ -136,6 +204,7 @@ const PORTAL_LOCKED_MODULES: LockedWorldModule[] = [
       '全程匿名护栏，符合校园未成年人信息保护要求',
     ],
     baseWishes: 33,
+    readinessPct: 65,
   },
 ];
 
@@ -147,6 +216,8 @@ const CLUB_LOCKED_MODULES: LockedWorldModule[] = [
     id: 'voice_dubbing',
     title: '角色配音录音棚',
     subtitle: '给你的作品主角录一段专属台词与音效，登台自动播放',
+    category: 'story',
+    categoryLabel: '声音故事',
     unlockTag: '即将解锁',
     ageTag: '全龄 · 声音创作',
     icon: Mic,
@@ -159,49 +230,20 @@ const CLUB_LOCKED_MODULES: LockedWorldModule[] = [
       '教室内同样坚持按住说话与单麦隔离，清晰不串音',
     ],
     baseWishes: 44,
+    readinessPct: 80,
   },
 ];
 
 const HOME_LOCKED_MODULES: LockedWorldModule[] = [
-  {
-    id: 'english_island',
-    title: '英语情景冒险对话岛',
-    subtitle: '在魔法商店、太空站和动物园里和闪电猫沉浸式闯关练口语',
-    unlockTag: '连续创作 5 天解锁',
-    ageTag: '6–12 岁 · 情景口语',
-    icon: Globe,
-    accentGradient: 'from-sky-400 via-blue-400 to-indigo-400',
-    iconBg: 'bg-sky-100 text-sky-600',
-    skills: ['自然听说', '场景词汇', '勇敢开口'],
-    highlights: [
-      '不再死记硬背单词，而是在点餐、问路、解谜任务中开口对话通关',
-      '闪电猫温柔慢速引导，听不懂随时给画面和双语小线索',
-      '每次冒险结束自动收集 3 张今日情景词卡进成长画册',
-    ],
-    baseWishes: 52,
-  },
-  {
-    id: 'science_lab',
-    title: '科学奇思妙想实验室',
-    subtitle: '动手调配光影、齿轮与生态瓶，安全可视化玩懂科学原理',
-    unlockTag: '获 200 灵感星解锁',
-    ageTag: '7–12 岁 · 探究实验',
-    icon: FlaskConical,
-    accentGradient: 'from-emerald-400 via-teal-400 to-cyan-400',
-    iconBg: 'bg-emerald-100 text-emerald-600',
-    skills: ['提出假设', '变量观察', '动手验证'],
-    highlights: [
-      '先猜一猜“如果把齿轮变大一倍会怎样”，再点运行立刻看动画结果',
-      '闪电猫用费曼提问陪你总结规律，绝不直接背诵枯燥结论',
-      '支持把实验发现画成科普小海报分享给同学和爸妈',
-    ],
-    baseWishes: 47,
-  },
+  ENGLISH_ISLAND_MODULE,
+  SCIENCE_LAB_MODULE,
   PORTAL_LOCKED_MODULES[4]!,
   {
     id: 'daily_thinking',
     title: '每日 5 分钟 AI 思维挑战',
     subtitle: '每天一道观察找茬与脑洞小谜题，轻松打卡练出独立判断力',
+    category: 'stem',
+    categoryLabel: '学科探究',
     unlockTag: '即将登岛',
     ageTag: '全龄 · 思维微挑战',
     icon: Compass,
@@ -214,7 +256,16 @@ const HOME_LOCKED_MODULES: LockedWorldModule[] = [
       '点亮连创徽章，逐步解锁新的探索岛屿主题皮肤',
     ],
     baseWishes: 38,
+    readinessPct: 76,
   },
+];
+
+const CATEGORY_TABS: Array<{ key: WorldCategory; label: string }> = [
+  { key: 'all', label: '全部世界' },
+  { key: 'team', label: '团队共创' },
+  { key: 'stem', label: '学科探究' },
+  { key: 'story', label: '声音故事' },
+  { key: 'campus', label: '校园社团' },
 ];
 
 const WISH_STORAGE_KEY = 'kd_locked_module_wishes_v1';
@@ -228,15 +279,30 @@ interface FeatureWorldHubProps {
 /**
  * 游戏化「未来探索世界（锁定预告模块）」共享矩阵：
  * - 以柔和云雾锁定卡片展现长期产品生态蓝图，绝不与当前已解锁主路径争抢焦点
- * - 点击弹出精致「探索预告卡 + 点亮想玩心愿」，零伪造后端、零死链
+ * - 支持门户端分类筛选、预告弹窗内左右翻阅（支持方向键与 Esc）与本地想玩心愿统计，零假后端膨胀
  */
 export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProps) {
-  const modules =
+  const allModules =
     preset === 'portal'
       ? PORTAL_LOCKED_MODULES
       : preset === 'club'
         ? CLUB_LOCKED_MODULES
         : HOME_LOCKED_MODULES;
+
+  const [category, setCategory] = useState<WorldCategory>('all');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [wishedIds, setWishedIds] = useState<string[]>([]);
+
+  const visibleModules = useMemo(
+    () =>
+      preset === 'portal' && category !== 'all'
+        ? allModules.filter((m) => m.category === category)
+        : allModules,
+    [preset, category, allModules]
+  );
+
+  const selectedIndex = selectedId ? visibleModules.findIndex((m) => m.id === selectedId) : -1;
+  const selected = selectedIndex >= 0 ? visibleModules[selectedIndex]! : null;
 
   const heading =
     title ??
@@ -251,9 +317,6 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
     (preset === 'portal'
       ? '点击任意锁定世界预览未来玩法，点亮心愿告诉我们你最想先玩哪一个'
       : '先玩转上面已点亮的主舞台，更多趣味主题世界正在筹备上线中');
-
-  const [selected, setSelected] = useState<LockedWorldModule | null>(null);
-  const [wishedIds, setWishedIds] = useState<string[]>([]);
 
   useEffect(() => {
     try {
@@ -272,11 +335,19 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
   useEffect(() => {
     if (!selected) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelected(null);
+      if (e.key === 'Escape') {
+        setSelectedId(null);
+      } else if (e.key === 'ArrowLeft' && visibleModules.length > 1) {
+        const prevIdx = (selectedIndex - 1 + visibleModules.length) % visibleModules.length;
+        setSelectedId(visibleModules[prevIdx]!.id);
+      } else if (e.key === 'ArrowRight' && visibleModules.length > 1) {
+        const nextIdx = (selectedIndex + 1) % visibleModules.length;
+        setSelectedId(visibleModules[nextIdx]!.id);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selected]);
+  }, [selected, selectedIndex, visibleModules]);
 
   const toggleWish = (id: string) => {
     setWishedIds((prev) => {
@@ -290,9 +361,11 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
     });
   };
 
+  const wishedInSetCount = allModules.filter((m) => wishedIds.includes(m.id)).length;
+
   return (
     <section className="space-y-3.5">
-      <div className="flex flex-wrap items-end justify-between gap-2 px-1">
+      <div className="flex flex-wrap items-end justify-between gap-2.5 px-1">
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-black text-sky-700">
             <Lock className="w-3.5 h-3.5 text-amber-500" />
@@ -300,26 +373,62 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
           </div>
           <p className="text-xs font-medium text-slate-500 mt-0.5">{desc}</p>
         </div>
-        <span className="px-2.5 py-1 rounded-full bg-white/80 border border-sky-200/80 text-[11px] font-bold text-slate-500">
-          已锁定预览 · {modules.length} 个未来模块
-        </span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {wishedInSetCount > 0 && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-[11px] font-extrabold text-rose-600">
+              <Heart className="w-3 h-3 fill-rose-500" />
+              <span>已点亮 {wishedInSetCount} 个心愿</span>
+            </span>
+          )}
+          <span className="px-2.5 py-1 rounded-full bg-white/80 border border-sky-200/80 text-[11px] font-bold text-slate-500">
+            已锁定预览 · {allModules.length} 个未来模块
+          </span>
+        </div>
       </div>
+
+      {/* 门户首页专属分类筛选胶囊（快速按方向浏览 8 大未来生态世界） */}
+      {preset === 'portal' && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 px-1">
+          {CATEGORY_TABS.map((tab) => {
+            const count =
+              tab.key === 'all'
+                ? allModules.length
+                : allModules.filter((m) => m.category === tab.key).length;
+            const active = category === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setCategory(tab.key)}
+                className={`px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap shrink-0 border-2 transition ${
+                  active
+                    ? 'bg-sky-600 border-sky-700 text-white shadow-[0_2px_0_#0369a1]'
+                    : 'bg-white/85 border-sky-100 text-slate-600 hover:border-sky-300'
+                }`}
+              >
+                {tab.label} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div
         className={`grid gap-3.5 ${
           preset === 'portal'
-            ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+            ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
             : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
         }`}
       >
-        {modules.map((mod) => {
+        {visibleModules.map((mod) => {
           const Icon = mod.icon;
           const wished = wishedIds.includes(mod.id);
           return (
             <button
               key={mod.id}
               type="button"
-              onClick={() => setSelected(mod)}
+              onClick={() => setSelectedId(mod.id)}
               className="game-card-locked p-4 text-left flex flex-col justify-between gap-3 group relative overflow-hidden"
             >
               {/* 顶部柔光装饰丝带 */}
@@ -334,8 +443,8 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
                   >
                     <Icon className="w-5 h-5" />
                   </div>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200/90 text-[10px] font-black text-amber-800">
-                    <Lock className="w-2.5 h-2.5" />
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200/90 text-[10px] font-black text-amber-800 whitespace-nowrap">
+                    <Lock className="w-2.5 h-2.5 shrink-0" />
                     <span>{mod.unlockTag}</span>
                   </span>
                 </div>
@@ -351,9 +460,9 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
               </div>
 
               <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between text-[11px]">
-                <span className="font-bold text-slate-400">{mod.ageTag}</span>
+                <span className="font-bold text-slate-400 truncate pr-2">{mod.ageTag}</span>
                 <span
-                  className={`inline-flex items-center gap-1 font-extrabold ${
+                  className={`inline-flex items-center gap-1 font-extrabold whitespace-nowrap shrink-0 ${
                     wished ? 'text-rose-500' : 'text-sky-600 group-hover:text-orange-600'
                   }`}
                 >
@@ -375,11 +484,11 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
         })}
       </div>
 
-      {/* 锁定模块探索预告弹窗 */}
+      {/* 锁定模块探索预告弹窗（支持左右连翻 + 筹备进度条 + 许愿计数） */}
       {selected && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setSelected(null)}
+          className="fixed inset-0 z-[60] bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSelectedId(null)}
         >
           <div
             className="game-card max-w-md w-full overflow-hidden anim-pop"
@@ -388,25 +497,25 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
             <div className={`h-2.5 bg-gradient-to-r ${selected.accentGradient}`} />
             <div className="p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <div
                     className={`w-12 h-12 rounded-2xl ${selected.iconBg} flex items-center justify-center shadow-sm shrink-0`}
                   >
                     <selected.icon className="w-6 h-6" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">
                       <Lock className="w-2.5 h-2.5" />
-                      <span>{selected.unlockTag} · 模块已锁定预告</span>
+                      <span>{selected.unlockTag} · {selected.categoryLabel}</span>
                     </div>
-                    <h3 className="text-lg font-black text-slate-800 mt-1">{selected.title}</h3>
+                    <h3 className="text-lg font-black text-slate-800 mt-1 truncate">{selected.title}</h3>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSelected(null)}
+                  onClick={() => setSelectedId(null)}
                   aria-label="关闭预告弹窗"
-                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500"
+                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -415,6 +524,20 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
               <p className="text-xs font-semibold text-slate-600 leading-relaxed">
                 {selected.subtitle}
               </p>
+
+              {/* 筹备进度感微条 */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span className="text-slate-500">教研与互动筹备进度</span>
+                  <span className="font-mono text-sky-700">{selected.readinessPct}%</span>
+                </div>
+                <div className="h-2 rounded-full bg-sky-100 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full bg-gradient-to-r ${selected.accentGradient} transition-all duration-300`}
+                    style={{ width: `${selected.readinessPct}%` }}
+                  />
+                </div>
+              </div>
 
               <div className="flex flex-wrap gap-1.5">
                 <span className="px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-[11px] font-extrabold text-sky-700">
@@ -442,7 +565,7 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
                 </ul>
               </div>
 
-              <div className="flex items-center justify-between gap-2.5 pt-1">
+              <div className="flex items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => toggleWish(selected.id)}
@@ -459,13 +582,32 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
                       : `我想先玩这个 (${selected.baseWishes})`}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setSelected(null)}
-                  className="btn-game btn-game-white h-11 px-4 rounded-2xl text-xs font-extrabold"
-                >
-                  先玩已开放模块
-                </button>
+                {visibleModules.length > 1 && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prevIdx = (selectedIndex - 1 + visibleModules.length) % visibleModules.length;
+                        setSelectedId(visibleModules[prevIdx]!.id);
+                      }}
+                      aria-label="上一个锁定世界"
+                      className="btn-game btn-game-white w-11 h-11 rounded-2xl flex items-center justify-center"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextIdx = (selectedIndex + 1) % visibleModules.length;
+                        setSelectedId(visibleModules[nextIdx]!.id);
+                      }}
+                      aria-label="下一个锁定世界"
+                      className="btn-game btn-game-white w-11 h-11 rounded-2xl flex items-center justify-center"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
