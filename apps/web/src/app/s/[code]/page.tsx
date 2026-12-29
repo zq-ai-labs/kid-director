@@ -1650,22 +1650,33 @@ export default function StudentWorkspacePage() {
 
                   {/* 核心作品渲染区（严审保护优先） */}
                   {isPendingAudit ? (
-                    <div className="rounded-3xl bg-amber-50/90 border-2 border-amber-300 p-10 text-center space-y-2">
-                      <ShieldCheck className="w-9 h-9 mx-auto text-amber-600" />
-                      <h3 className="text-base font-black text-amber-900">
-                        严审先审后显保护已启动 · V{currentVer?.versionNo} 审核中
+                    <div className="rounded-3xl bg-gradient-to-br from-amber-50/95 via-white to-sky-50/90 border-2 border-amber-300 p-8 text-center space-y-3 shadow-xs">
+                      <div className="w-16 h-16 mx-auto rounded-2xl overflow-hidden border-2 border-white shadow-md">
+                        <img
+                          src="/mascots/director-listening.jpg"
+                          alt="老师安全把关中"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-black">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>安全先审后显保护 · V{currentVer?.versionNo} 审核中</span>
+                      </div>
+                      <h3 className="text-base font-black text-slate-800">
+                        老师正在帮你把关安全画面，放行后立刻亮出大作！
                       </h3>
-                      <p className="text-xs font-medium text-amber-800 max-w-md mx-auto">
-                        作品正在等待主讲老师安全确认，放行前不提前展示未审核画面。
+                      <p className="text-xs font-medium text-slate-500 max-w-md mx-auto leading-relaxed">
+                        为守护小朋友的眼睛，画面经主讲老师确认后会自动解锁呈现，趁这几秒可以先和质检官商量下一步怎么改哦。
                       </p>
                     </div>
                   ) : isRejectedAudit ? (
-                    <div className="rounded-3xl bg-rose-50/90 border-2 border-rose-200 p-10 text-center space-y-2">
+                    <div className="rounded-3xl bg-gradient-to-br from-rose-50/95 via-white to-amber-50/80 border-2 border-rose-200 p-8 text-center space-y-2.5">
+                      <ShieldCheck className="w-9 h-9 mx-auto text-rose-500" />
                       <h3 className="text-base font-black text-rose-800">
-                        V{currentVer?.versionNo} 未通过安全审核，已由系统安全拦截
+                        V{currentVer?.versionNo} 画面不太符合安全小规则，已自动拦下
                       </h3>
-                      <p className="text-xs font-medium text-rose-700">
-                        {currentVer?.auditNote || '请修改下方提示后重新生成更棒的版本！'}
+                      <p className="text-xs font-medium text-rose-700 max-w-md mx-auto leading-relaxed">
+                        {currentVer?.auditNote || '没关系！改一下下面的创意描述，就能重新变出更棒的新画面！'}
                       </p>
                     </div>
                   ) : activeTemplate.mode === 'mini_web_app' && latestHtmlVer?.htmlCode ? (

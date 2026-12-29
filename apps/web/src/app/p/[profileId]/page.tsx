@@ -599,7 +599,7 @@ export default function ParentArchivePage() {
               </div>
 
               {items.length > 1 && (
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="no-print flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     disabled={selectedIndex <= 0}
@@ -628,7 +628,7 @@ export default function ParentArchivePage() {
                 <span className="font-black text-slate-800">
                   作品进化对照 · {activeItem?.creation.title}
                 </span>
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="no-print flex flex-wrap items-center gap-1.5">
                   <div className="flex p-0.5 rounded-xl bg-sky-50 border border-sky-200 shrink-0">
                     <button
                       type="button"

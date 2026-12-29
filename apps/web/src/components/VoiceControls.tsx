@@ -457,11 +457,14 @@ export function VoiceDeclarationBar({
         <button
           type="button"
           onClick={togglePlay}
-          className="btn-game btn-game-orange w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+          className="no-print btn-game btn-game-orange w-10 h-10 rounded-full flex items-center justify-center shrink-0"
           title="播放童声宣言"
         >
           {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5 fill-current" />}
         </button>
+        <div className="print-only w-8 h-8 rounded-full border border-orange-300 text-orange-600 flex items-center justify-center shrink-0">
+          <Mic className="w-4 h-4 mx-auto mt-1.5" />
+        </div>
         <div className="min-w-0">
           <div className="text-xs font-extrabold text-slate-800 truncate">
             {recording
@@ -489,7 +492,7 @@ export function VoiceDeclarationBar({
           <button
             type="button"
             onClick={toggleRecord}
-            className={`btn-game px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 ${
+            className={`no-print btn-game px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 ${
               recording ? 'bg-rose-500 text-white shadow-[0_3px_0_#be123c]' : 'btn-game-white'
             }`}
           >
