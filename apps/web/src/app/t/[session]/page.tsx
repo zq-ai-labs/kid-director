@@ -378,7 +378,7 @@ export default function TeacherConsolePage() {
           >
             {COURSE_TEMPLATES.map((t) => (
               <option key={t.code} value={t.code}>
-                模块 {t.code} · {t.title.slice(0, 10)}
+                模块 {t.code} · {t.title.length > 8 ? `${t.title.slice(0, 8)}…` : t.title}
               </option>
             ))}
           </select>

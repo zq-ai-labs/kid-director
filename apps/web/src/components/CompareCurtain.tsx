@@ -4,7 +4,15 @@ import { ArrowDown, ArrowLeftRight, ArrowRight, Sparkles } from 'lucide-react';
 import type { BugPin } from '@kid-director/shared';
 import { resolveMediaUrl } from '@/lib/api';
 
-export function BugPinsOverlay({ pins, visible }: { pins: BugPin[]; visible: boolean }) {
+export function BugPinsOverlay({
+  pins,
+  visible,
+  compact = false,
+}: {
+  pins: BugPin[];
+  visible: boolean;
+  compact?: boolean;
+}) {
   if (!visible || pins.length === 0) return null;
 
   return (
@@ -21,12 +29,28 @@ export function BugPinsOverlay({ pins, visible }: { pins: BugPin[]; visible: boo
         } else if (pin.leftPercent !== undefined) {
           style.left = `${pin.leftPercent}%`;
         }
+        // 紧凑三联展下将 2 号标点向左展开，彻底避免与右侧 3 号标点重叠
+        const flipLeft = compact && pin.id === 2;
         return (
-          <div key={pin.id} className="absolute flex items-center gap-1.5" style={style}>
-            <span className="w-6 h-6 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 text-white text-xs font-black flex items-center justify-center shadow-lg border-2 border-white anim-beacon">
+          <div
+            key={pin.id}
+            className={`absolute flex items-center gap-1 ${
+              flipLeft ? 'flex-row-reverse -translate-x-full' : ''
+            }`}
+            style={style}
+          >
+            <span
+              className={`${
+                compact ? 'w-5 h-5 text-[10px]' : 'w-6 h-6 text-xs'
+              } rounded-full bg-gradient-to-br from-orange-400 to-orange-600 text-white font-black flex items-center justify-center shadow-lg border-2 border-white anim-beacon shrink-0`}
+            >
               {pin.id}
             </span>
-            <span className="px-3 py-1 rounded-full bg-slate-900/85 backdrop-blur-md border border-white/25 text-white text-xs font-bold shadow-lg whitespace-nowrap">
+            <span
+              className={`${
+                compact ? 'px-2 py-0.5 text-[10px]' : 'px-3 py-1 text-xs'
+              } rounded-full bg-slate-900/85 backdrop-blur-md border border-white/25 text-white font-bold shadow-lg whitespace-nowrap`}
+            >
               {pin.label}
             </span>
           </div>

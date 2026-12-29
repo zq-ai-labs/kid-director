@@ -702,7 +702,7 @@ export default function StudentWorkspacePage() {
     ? 'listening'
     : isGenerating
       ? 'thinking'
-      : step === 4 || versions.length >= 2
+      : step === 4 || (step === 3 && versions.length >= 2)
         ? 'cheering'
         : 'idle';
 

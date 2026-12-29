@@ -810,7 +810,7 @@ export default function ScreenShowcasePage() {
                     alt="AI 初稿"
                     className="w-full h-full object-cover"
                   />
-                  <BugPinsOverlay pins={template.bugPins} visible={showPins} />
+                  <BugPinsOverlay pins={template.bugPins} visible={showPins} compact />
                 </div>
                 <figcaption className="flex items-center justify-between text-xs px-1">
                   <span className="font-semibold text-white/80">02 · AI 初稿（抓错对比基准）</span>

@@ -1118,7 +1118,7 @@ export default function HomeCompanionPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* 左栏：3D 闪电猫动态伴学舞台 / 书桌草图镜头 + 单一清爽对话舱 */}
           <div className="lg:col-span-5 game-card p-4 sm:p-5 flex flex-col justify-between gap-4">
             <div className="space-y-3.5">
@@ -1319,7 +1319,7 @@ export default function HomeCompanionPage() {
                 </button>
               </form>
 
-              {/* 可折叠安全护栏体验囊（日常隐身不干扰儿童，家长/演示 1 键可验） */}
+              {/* 可折叠安全护栏演练锦囊（日常隐身不干扰儿童，家长/演示 1 键可验） */}
               <div className="flex items-center justify-between text-[11px] pt-0.5">
                 <button
                   type="button"
@@ -1327,7 +1327,7 @@ export default function HomeCompanionPage() {
                   className="text-slate-400 hover:text-sky-600 font-bold inline-flex items-center gap-1 transition"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>{showSafetyLab ? '收起安全护栏演练囊' : '家长安全护栏演练囊'}</span>
+                  <span>{showSafetyLab ? '收起安全护栏锦囊' : '家长安全护栏锦囊'}</span>
                 </button>
                 <span className="text-slate-400 font-medium">仅开放 4 项安全工具</span>
               </div>
@@ -1617,8 +1617,8 @@ export default function HomeCompanionPage() {
                     maxLength={28}
                     value={newMemoryInput}
                     onChange={(e) => setNewMemoryInput(e.target.value)}
-                    placeholder="添加爱好如：喜欢海洋恐龙"
-                    className="h-8 px-3 rounded-xl bg-sky-50/70 border border-sky-200 text-xs focus:outline-none focus:bg-white focus:border-orange-400"
+                    placeholder="如：喜欢海洋恐龙"
+                    className="w-40 h-8 px-3 rounded-xl bg-sky-50/70 border border-sky-200 text-xs focus:outline-none focus:bg-white focus:border-orange-400"
                   />
                   <button
                     type="submit"
