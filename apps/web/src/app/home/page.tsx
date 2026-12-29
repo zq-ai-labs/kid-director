@@ -11,7 +11,7 @@ import {
   KeyRound,
   Lock,
   LogOut,
-  Mic,
+  Maximize2,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -53,6 +53,28 @@ import { FeatureWorldHub } from '@/components/FeatureWorldHub';
 import { ToastBanner, useToast } from '@/components/Toast';
 
 const PROFILE_CODE = 'SZ-028';
+
+const FEYNMAN_TOPIC_PROMPTS: Record<
+  'meeting' | 'chicken_rabbit' | 'circuit' | 'poetry',
+  { step1: string; step2: string }
+> = {
+  meeting: {
+    step1: '他们俩每分钟一共靠近 60+40=100 米，总距离是 500 米！',
+    step2: '500 除以 100 等于 5 分钟，原来画线段图这么清楚！',
+  },
+  chicken_rabbit: {
+    step1: '如果 10 只小动物全都是鸡，那应该只有 20 只脚，现在多出了 28-20=8 只脚！',
+    step2: '每只兔子比鸡多 2 只脚，8 除以 2 等于 4 只兔子，剩下 6 只鸡！',
+  },
+  circuit: {
+    step1: '串联电路只有一条路，拧松一颗灯泡电流就断了；并联有两条独立支路！',
+    step2: '所以想让两颗灯泡互不影响、各自独立开关，应该选并联电路！',
+  },
+  poetry: {
+    step1: '「到」和「过」只写了风走过，而「绿」字把形容词当动词用，一眼就能看到满岸青草变绿！',
+    step2: '「春风又绿江南岸」既有动态画面又有春天生机，还能衬托诗人想回家的心情！',
+  },
+};
 
 const HOME_RT_CAPABILITIES: RtCapabilityManifest[] = [
   {
@@ -224,7 +246,7 @@ export default function HomeCompanionPage() {
   const [mode, setMode] = useState<HomeCompanionMode>('create');
   const [leftVisualTab, setLeftVisualTab] = useState<'mascot' | 'camera'>('mascot');
   const [questBatch, setQuestBatch] = useState(0);
-  const [showSafetyLab, setShowSafetyLab] = useState(false);
+  const [sandboxFullscreen, setSandboxFullscreen] = useState(false);
   const [camOn, setCamOn] = useState(true);
   const [liveCameraStream, setLiveCameraStream] = useState(false);
   const [sketchSummary, setSketchSummary] = useState('已识别手绘草图 · 红醒狮 + 紫砂壶 + 烟花');
@@ -292,7 +314,6 @@ export default function HomeCompanionPage() {
         setGuardrails(ev.guardrails);
       } else if (ev.type === 'home:limit_reached') {
         setGuardrails(ev.guardrails);
-        showToast(ev.message);
       } else if (ev.type === 'home:sketch_recognized') {
         setSketchSummary(ev.summary);
         showToast(ev.summary);
@@ -662,9 +683,31 @@ export default function HomeCompanionPage() {
   const limitMin = guardrails?.dailyLimitMinutes ?? 30;
   const usedYuan = ((guardrails?.usedCostCentsToday ?? 0) / 100).toFixed(2);
   const capYuan = ((guardrails?.dailyCostCapCents ?? 500) / 100).toFixed(0);
-  const pct = Math.min(100, Math.round((usedMin / Math.max(1, limitMin)) * 100));
   const limitReached = Boolean(guardrails?.limitReached);
   const msgs = mode === 'create' ? createMessages : feynmanMessages;
+
+  // 护眼锁屏或全屏试玩时锁定底层 body 滚动，并支持 Esc 快捷退出弹窗
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const locked = (limitReached && !showPinDrawer) || showPinDrawer || sandboxFullscreen;
+    const prev = document.body.style.overflow;
+    if (locked) document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [limitReached, showPinDrawer, sandboxFullscreen]);
+
+  useEffect(() => {
+    if (!showPinDrawer && !sandboxFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowPinDrawer(false);
+        setSandboxFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showPinDrawer, sandboxFullscreen]);
 
   const mascotMood: MascotMood = rtVoice.micActive
     ? 'listening'
@@ -881,83 +924,110 @@ export default function HomeCompanionPage() {
       </header>
 
       {limitReached && !showPinDrawer && (
-        <div className="fixed inset-0 z-40 bg-[#F6F5F2]/95 backdrop-blur-xl flex flex-col items-center justify-center p-8 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-[#E06D3B]/12 text-[#E06D3B] flex items-center justify-center mb-5 ring-1 ring-[#E06D3B]/25">
-            <Lock className="w-7 h-7" />
+        <div className="fixed inset-0 z-40 game-world-home/95 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center">
+          <div className="game-card max-w-md w-full p-7 sm:p-8 space-y-5 bg-gradient-to-b from-amber-50/90 via-white to-sky-50/85">
+            <div className="w-24 h-24 mx-auto rounded-[28px] overflow-hidden border-[3px] border-white shadow-[0_14px_28px_rgba(30,58,108,0.16)] bg-sky-50 anim-float-slow">
+              <img
+                src="/mascots/director-listening.jpg"
+                alt="闪电猫陪你远眺护眼"
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-black">
+                <ShieldCheck className="w-3.5 h-3.5 text-orange-500" />
+                护眼休息时间到啦
+              </span>
+              <h2 className="text-2xl font-black tracking-tight text-slate-800">
+                和闪电猫一起远眺休息 10 分钟吧！
+              </h2>
+              <p className="text-sm font-medium text-slate-600 leading-relaxed">
+                {guardrails?.limitReason === 'cost_exceeded'
+                  ? `今日 AI 创作额度已达家长设定的 ¥${capYuan} 安全封顶，系统已自动为你暂停保护。`
+                  : `今天已经专注探索 ${usedMin} / ${limitMin} 分钟啦！看看窗外绿树让眼睛充充电，你的作品和思路都已安全保存。`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPinDrawer(true)}
+              className="btn-game btn-game-orange w-full h-12 rounded-2xl text-sm font-black inline-flex items-center justify-center gap-2"
+            >
+              <KeyRound className="w-4 h-4" />
+              <span>请家长输入 PIN 延长今日时长</span>
+            </button>
           </div>
-          <h2 className="text-2xl font-semibold tracking-tight mb-2">今日居家伴学额度已达护眼上限</h2>
-          <p className="text-sm text-[var(--muted)] max-w-md leading-relaxed mb-6">
-            {guardrails?.limitReason === 'cost_exceeded'
-              ? `今日 API 费用已达家长设定的 ¥${capYuan} 安全封顶，系统已自动熔断保护。`
-              : `今天已经专注伴学 ${usedMin} / ${limitMin} 分钟啦！先离开屏幕远眺 10 分钟保护眼睛，作品与思路都已安全保存。`}
-          </p>
-          <button
-            type="button"
-            onClick={() => setShowPinDrawer(true)}
-            className="px-5 py-2.5 rounded-2xl bg-[#18181B] text-white text-xs font-medium inline-flex items-center gap-2 hover:opacity-90 transition"
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>家长输入 PIN 解锁或延长时长</span>
-          </button>
         </div>
       )}
 
       {showPinDrawer && (
-        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-white border border-[var(--border)] rounded-3xl p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowPinDrawer(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg game-card p-6 space-y-5 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-semibold text-[#E06D3B]">
-                  家长 PIN 安全护栏（基于 qwen-live-harness 硬安全裁剪）
+                <div className="text-xs font-black text-orange-600">
+                  家长安心护航 · 守护孩子安全探索
                 </div>
-                <h3 className="text-lg font-semibold tracking-tight mt-0.5">
-                  5 项硬安全隔离与每日熔断控制
+                <h3 className="text-lg font-black tracking-tight text-slate-800 mt-0.5">
+                  3 道安全守护锁 + 每日护眼控制
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowPinDrawer(false)}
-                className="w-8 h-8 rounded-full bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center"
+                aria-label="关闭家长护栏弹窗"
+                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-2 text-xs">
-              <div className="p-3 rounded-2xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-between">
+            <div className="space-y-2.5 text-xs">
+              <div className="p-3.5 rounded-2xl bg-sky-50/70 border-2 border-sky-100 flex items-center justify-between gap-3">
                 <div>
-                  <div className="font-medium">系统人设锁定：费曼反偷懒少儿导师</div>
-                  <div className="text-[var(--muted)] mt-0.5">严禁直接报作业答案或代写全文</div>
+                  <div className="font-extrabold text-slate-800">思路启发模式 · 绝不直接报答案</div>
+                  <div className="text-slate-500 mt-0.5 font-medium">遇到难题只给线索、引导孩子自己讲出思路，杜绝抄答案</div>
                 </div>
-                <span className="text-emerald-600 font-semibold shrink-0">强制锁定</span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-black shrink-0">
+                  强制开启
+                </span>
               </div>
-              <div className="p-3 rounded-2xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-between">
+              <div className="p-3.5 rounded-2xl bg-sky-50/70 border-2 border-sky-100 flex items-center justify-between gap-3">
                 <div>
-                  <div className="font-medium">高危本地 Shell / 文件写盘 / CLI 代理</div>
-                  <div className="text-[var(--muted)] mt-0.5">服务端白名单物理隔离（仅开放 4 项创作工具）</div>
+                  <div className="font-extrabold text-slate-800">安全创作工具锁 · 杜绝越权操作</div>
+                  <div className="text-slate-500 mt-0.5 font-medium">仅开放画画、做小网页、白板讲题、存画册 4 项安全小工具</div>
                 </div>
-                <span className="text-emerald-600 font-semibold shrink-0">已彻底移除</span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-black shrink-0">
+                  已锁护
+                </span>
               </div>
-              <div className="p-3 rounded-2xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-between">
+              <div className="p-3.5 rounded-2xl bg-sky-50/70 border-2 border-sky-100 flex items-center justify-between gap-3">
                 <div>
-                  <div className="font-medium">音视频原始流零落盘 + API Key 零暴露</div>
-                  <div className="text-[var(--muted)] mt-0.5">仅服务端代理内存转发，绝不存储家庭视频画面</div>
+                  <div className="font-extrabold text-slate-800">隐私零留存 · 镜头仅实时识别草图</div>
+                  <div className="text-slate-500 mt-0.5 font-medium">不保存家庭照片视频、自动拒拍人脸，零真名安全守护</div>
                 </div>
-                <span className="text-emerald-600 font-semibold shrink-0">已隔离</span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-black shrink-0">
+                  生效中
+                </span>
               </div>
             </div>
 
             {!parentToken ? (
               <form
                 onSubmit={handleVerifyPin}
-                className="p-4 rounded-2xl bg-[var(--bg)] border border-[#E06D3B]/35 space-y-3"
+                className="p-4 rounded-2xl bg-gradient-to-br from-amber-50/85 to-orange-50/70 border-2 border-amber-200 space-y-3"
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-[#E06D3B]" />
-                    输入家长 4–6 位 PIN 码解锁修改权限
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-orange-500" />
+                    输入家长 4–6 位 PIN 码调整护眼时长
                   </span>
-                  <span className="text-[11px] text-[var(--muted)]">演示档案默认 PIN：1234</span>
+                  <span className="text-[11px] font-bold text-amber-800">演示默认 PIN：1234</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <input
@@ -967,44 +1037,42 @@ export default function HomeCompanionPage() {
                     value={pinInput}
                     onChange={(e) => setPinInput(e.target.value)}
                     placeholder="输入家长 PIN（如 1234）"
-                    className="flex-1 h-10 px-3.5 rounded-xl bg-white border border-[var(--border)] text-sm font-mono tracking-widest focus:outline-none focus:border-[#E06D3B]"
+                    className="flex-1 h-11 px-3.5 rounded-2xl bg-white border-2 border-amber-200 text-sm font-mono tracking-widest focus:outline-none focus:border-orange-400"
                   />
                   <button
                     type="submit"
                     disabled={busyAction}
-                    className="h-10 px-4 rounded-xl bg-[#E06D3B] hover:bg-[#cf5e2e] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                    className="btn-game btn-game-orange h-11 px-5 rounded-2xl text-xs font-black inline-flex items-center gap-1.5 shrink-0"
                   >
                     <Unlock className="w-3.5 h-3.5" />
                     <span>验证解锁</span>
                   </button>
                 </div>
-                {pinError && <div className="text-xs text-rose-600 font-medium">{pinError}</div>}
+                {pinError && <div className="text-xs text-rose-600 font-bold">{pinError}</div>}
               </form>
             ) : (
-              <div className="p-4 rounded-2xl bg-emerald-500/6 border border-emerald-500/25 space-y-4 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-emerald-700 flex items-center gap-1.5">
+              <div className="p-4 rounded-2xl bg-emerald-50/70 border-2 border-emerald-200 space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-black text-emerald-800 flex items-center gap-1.5">
                     <Unlock className="w-3.5 h-3.5" />
-                    家长已鉴权解锁（修改实时落库并同步孩子端）
+                    家长已解锁 · 修改实时同步孩子端
                   </span>
-                  <span className="font-mono text-[var(--muted)]">
+                  <span className="px-2.5 py-0.5 rounded-full bg-white border border-emerald-200 font-mono font-bold text-slate-700">
                     今日 {usedMin}/{limitMin}m · ¥{usedYuan}/¥{capYuan}
                   </span>
                 </div>
 
-                <div className="space-y-1.5">
-                  <div className="text-[var(--muted)] font-medium">每日护眼伴学时长上限</div>
-                  <div className="flex flex-wrap gap-1.5">
+                <div className="space-y-2">
+                  <div className="text-slate-600 font-extrabold">每日护眼伴学时长上限</div>
+                  <div className="flex flex-wrap gap-2">
                     {[15, 30, 45, 60].map((m) => (
                       <button
                         key={m}
                         type="button"
                         disabled={busyAction}
                         onClick={() => handleUpdateLimit({ dailyLimitMinutes: m })}
-                        className={`px-3 py-1.5 rounded-xl border font-medium transition ${
-                          limitMin === m
-                            ? 'bg-[#18181B] text-white border-[#18181B]'
-                            : 'bg-white border-[var(--border)] hover:border-[#E06D3B]'
+                        className={`btn-game px-3.5 py-1.5 rounded-xl font-extrabold ${
+                          limitMin === m ? 'btn-game-orange' : 'btn-game-white text-slate-700'
                         }`}
                       >
                         {m} 分钟/天
@@ -1013,19 +1081,19 @@ export default function HomeCompanionPage() {
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <div className="text-[var(--muted)] font-medium">每日 API 费用安全封顶</div>
-                  <div className="flex flex-wrap gap-1.5">
+                <div className="space-y-2">
+                  <div className="text-slate-600 font-extrabold">每日 AI 消费安全封顶</div>
+                  <div className="flex flex-wrap gap-2">
                     {[200, 500, 1000].map((cents) => (
                       <button
                         key={cents}
                         type="button"
                         disabled={busyAction}
                         onClick={() => handleUpdateLimit({ dailyCostCapCents: cents })}
-                        className={`px-3 py-1.5 rounded-xl border font-medium transition ${
+                        className={`btn-game px-3.5 py-1.5 rounded-xl font-extrabold ${
                           (guardrails?.dailyCostCapCents ?? 500) === cents
-                            ? 'bg-[#18181B] text-white border-[#18181B]'
-                            : 'bg-white border-[var(--border)] hover:border-[#E06D3B]'
+                            ? 'btn-game-sky'
+                            : 'btn-game-white text-slate-700'
                         }`}
                       >
                         封顶 ¥{cents / 100}/天
@@ -1042,112 +1110,122 @@ export default function HomeCompanionPage() {
                     value={newPinInput}
                     onChange={(e) => setNewPinInput(e.target.value)}
                     placeholder="可选：重设 4–6 位新 PIN"
-                    className="flex-1 h-9 px-3 rounded-xl bg-white border border-[var(--border)] text-xs font-mono focus:outline-none focus:border-[#E06D3B]"
+                    className="flex-1 h-9 px-3 rounded-xl bg-white border-2 border-emerald-200 text-xs font-mono focus:outline-none focus:border-orange-400"
                   />
                   <button
                     type="button"
                     disabled={busyAction || !/^\d{4,6}$/.test(newPinInput.trim())}
                     onClick={() => handleUpdateLimit({ newPin: newPinInput.trim() })}
-                    className="h-9 px-3 rounded-xl bg-white border border-[var(--border)] hover:border-[#E06D3B] disabled:opacity-45 font-medium"
+                    className="btn-game btn-game-white h-9 px-3.5 rounded-xl disabled:opacity-45 font-bold"
                   >
                     更新 PIN
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-500/20">
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={handleClearCacheAndMemory}
-                    className="text-xs text-rose-600 font-medium hover:underline"
-                  >
-                    一键清空今日计时与兴趣记忆
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSimulateQuotaExhaust}
-                    className="px-2.5 py-1 rounded-lg bg-[#E06D3B]/10 text-[#E06D3B] font-medium hover:bg-[#E06D3B]/18"
-                  >
-                    模拟触发护眼时长熔断
-                  </button>
+                <div className="pt-2.5 border-t border-emerald-200 space-y-2">
+                  <div className="text-[11px] font-extrabold text-slate-500">家长自检与清理工具</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPinDrawer(false);
+                        setHomeScene('play');
+                        handleTestDangerousShellBlock();
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl bg-white border border-rose-200 text-rose-700 font-bold hover:bg-rose-50"
+                    >
+                      体验高危越权拦截
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSimulateQuotaExhaust}
+                      className="px-2.5 py-1.5 rounded-xl bg-amber-100/80 text-amber-900 font-bold hover:bg-amber-200/70"
+                    >
+                      体验护眼熔断锁屏
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={handleClearCacheAndMemory}
+                      className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-rose-600 font-bold hover:border-rose-300"
+                    >
+                      清空兴趣记忆缓存
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
-
-            <div className="flex justify-end pt-1">
-              <button
-                type="button"
-                onClick={() => setShowPinDrawer(false)}
-                className="px-4 py-2 rounded-xl bg-[#18181B] text-white text-xs font-medium"
-              >
-                关闭
-              </button>
-            </div>
           </div>
         </div>
       )}
 
-      {/* 按需从右下角展开的完整实时语音控制台（全场景可用，绝不占主屏顶部空间） */}
+      {/* 按需从右下角展开的完整实时语音控制台（窄化浮窗 + 点外部自动收起） */}
       {voiceDrawerOpen && (
-        <div className="fixed bottom-20 right-4 left-4 sm:left-auto sm:w-[700px] z-40">
-          <div className="relative shadow-2xl rounded-3xl">
-            <button
-              type="button"
-              onClick={() => setVoiceDrawerOpen(false)}
-              className="absolute -top-2.5 -right-2.5 z-10 w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center shadow-lg hover:bg-slate-700"
-              title="收起语音控制台"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <RtVoiceControlBar
-              product="home"
-              connected={rtVoice.connected}
-              connecting={rtVoice.connecting}
-              epochs={rtVoice.epochs}
-              negotiation={rtVoice.negotiation}
-              budget={rtVoice.budget}
-              engineRuntime={rtVoice.engineRuntime}
-              micMode={rtVoice.micMode}
-              micActive={rtVoice.micActive}
-              vadSpeaking={rtVoice.vadSpeaking}
-              timeline={rtVoice.timeline}
-              jobs={rtVoice.jobs}
-              lastNotice={rtVoice.lastNotice}
-              quickChips={homeQuickChips}
-              onClearNotice={rtVoice.clearNotice}
-              onPatchProfile={rtVoice.patchProfile}
-              onResumeControl={rtVoice.resumeControl}
-              onStartMic={rtVoice.startMic}
-              onStopMic={rtVoice.stopMic}
-              onSendUtterance={(text) => {
-                const nowStr = new Date().toTimeString().slice(0, 5);
-                const kidMsg: HomeChatMessage = {
-                  id: `kid_rt_${Date.now()}`,
-                  who: 'kid',
-                  time: nowStr,
-                  text,
-                };
-                if (modeRef.current === 'feynman') {
-                  setFeynmanMessages((prev) => [...prev, kidMsg]);
-                } else {
-                  setCreateMessages((prev) => [...prev, kidMsg]);
-                }
-                rtVoice.sendUtterance(text);
-              }}
-              onBargeIn={() => rtVoice.triggerBargeIn()}
-              onRecallTimeline={() => rtVoice.recallTimeline()}
-              onPurgePrivacy={rtVoice.purgePrivacy}
-              onUploadCaptureC1={rtVoice.uploadCaptureC1}
-              onCapturedImageAccepted={(resp) => {
-                setSketchSummary(
-                  `C1 高清草图已安全采录（质量 ${Math.round(resp.qualityScore * 100)}%，已通过本地人脸拒拍与 EXIF 清除）`
-                );
-                setVoiceDrawerOpen(false);
-                showToast('C1 纸面草图已安全采录！');
-              }}
-            />
+        <>
+          <div
+            className="fixed inset-0 z-30"
+            onClick={() => setVoiceDrawerOpen(false)}
+          />
+          <div className="fixed bottom-20 right-4 left-4 sm:left-auto sm:w-[460px] z-40">
+            <div className="relative shadow-2xl rounded-3xl">
+              <button
+                type="button"
+                onClick={() => setVoiceDrawerOpen(false)}
+                className="absolute -top-2.5 -right-2.5 z-10 w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center shadow-lg hover:bg-slate-700"
+                title="收起语音控制台"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <RtVoiceControlBar
+                product="home"
+                connected={rtVoice.connected}
+                connecting={rtVoice.connecting}
+                epochs={rtVoice.epochs}
+                negotiation={rtVoice.negotiation}
+                budget={rtVoice.budget}
+                engineRuntime={rtVoice.engineRuntime}
+                micMode={rtVoice.micMode}
+                micActive={rtVoice.micActive}
+                vadSpeaking={rtVoice.vadSpeaking}
+                timeline={rtVoice.timeline}
+                jobs={rtVoice.jobs}
+                lastNotice={rtVoice.lastNotice}
+                quickChips={homeQuickChips}
+                onClearNotice={rtVoice.clearNotice}
+                onPatchProfile={rtVoice.patchProfile}
+                onResumeControl={rtVoice.resumeControl}
+                onStartMic={rtVoice.startMic}
+                onStopMic={rtVoice.stopMic}
+                onSendUtterance={(text) => {
+                  const nowStr = new Date().toTimeString().slice(0, 5);
+                  const kidMsg: HomeChatMessage = {
+                    id: `kid_rt_${Date.now()}`,
+                    who: 'kid',
+                    time: nowStr,
+                    text,
+                  };
+                  if (modeRef.current === 'feynman') {
+                    setFeynmanMessages((prev) => [...prev, kidMsg]);
+                  } else {
+                    setCreateMessages((prev) => [...prev, kidMsg]);
+                  }
+                  rtVoice.sendUtterance(text);
+                }}
+                onBargeIn={() => rtVoice.triggerBargeIn()}
+                onRecallTimeline={() => rtVoice.recallTimeline()}
+                onPurgePrivacy={rtVoice.purgePrivacy}
+                onUploadCaptureC1={rtVoice.uploadCaptureC1}
+                onCapturedImageAccepted={(resp) => {
+                  setSketchSummary(
+                    `纸面草图已安全采录（清晰度 ${Math.round(resp.qualityScore * 100)}%，已通过人脸拒拍保护）`
+                  );
+                  setVoiceDrawerOpen(false);
+                  showToast('纸面草图已安全采录！');
+                }}
+              />
+            </div>
           </div>
-        </div>
+        </>
       )}
       <GuideOverlay highlight={rtVoice.activeGuide} onDismiss={rtVoice.clearGuide} />
 
@@ -1179,17 +1257,25 @@ export default function HomeCompanionPage() {
             </div>
           </section>
 
-          {/* 双大场景岛屿入口 */}
+          {/* 双大场景岛屿入口（绘本光感氛围渐变 + 视觉封面，第一眼高辨识） */}
           <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div className="game-card p-6 flex flex-col justify-between space-y-5">
+            <div className="game-card p-5 sm:p-6 bg-gradient-to-br from-orange-50/90 via-white to-amber-50/75 flex flex-col justify-between gap-4">
               <div className="space-y-3">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-100 text-orange-700 text-xs font-extrabold">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  场景一 · 创意魔法台
-                </span>
+                <div className="relative h-32 rounded-2xl overflow-hidden border-2 border-white shadow-sm">
+                  <img
+                    src="/demo/v2.jpg"
+                    alt="创意魔法台作品预览"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-orange-950/60 via-transparent to-transparent" />
+                  <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/92 text-orange-700 text-xs font-black shadow-xs">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    场景一 · 创意魔法台
+                  </span>
+                </div>
                 <h2 className="text-xl font-black text-slate-800">语音造互动小网页 & 随时打断改特效</h2>
-                <p className="text-xs font-medium text-slate-500 leading-relaxed">
-                  举起纸面草图给闪电猫看，一句话生成可玩的猜灯谜/科普网页，中途随时开口让它换背景特效，作品同步回成长画册！
+                <p className="text-sm font-medium text-slate-600 leading-relaxed">
+                  举起纸面草图给闪电猫看，一句话生成可玩的猜灯谜或科普小网页，中途随时开口让它换背景特效！
                 </p>
               </div>
               <button
@@ -1198,7 +1284,7 @@ export default function HomeCompanionPage() {
                   switchMode('create');
                   setHomeScene('play');
                 }}
-                className="btn-game btn-game-orange w-full h-13 rounded-2xl text-base font-black inline-flex items-center justify-center gap-2"
+                className="btn-game btn-game-orange w-full h-12 rounded-2xl text-base font-black inline-flex items-center justify-center gap-2"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>进入创意魔法台</span>
@@ -1206,15 +1292,23 @@ export default function HomeCompanionPage() {
               </button>
             </div>
 
-            <div className="game-card p-6 flex flex-col justify-between space-y-5">
+            <div className="game-card p-5 sm:p-6 bg-gradient-to-br from-sky-50/90 via-white to-indigo-50/75 flex flex-col justify-between gap-4">
               <div className="space-y-3">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100 text-sky-700 text-xs font-extrabold">
-                  <BookOpen className="w-3.5 h-3.5" />
-                  场景二 · 费曼小老师白板
-                </span>
+                <div className="relative h-32 rounded-2xl overflow-hidden border-2 border-white shadow-sm">
+                  <img
+                    src="/demo/home-cam.jpg"
+                    alt="费曼小老师互动白板预览"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-sky-950/60 via-transparent to-transparent" />
+                  <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/92 text-sky-700 text-xs font-black shadow-xs">
+                    <BookOpen className="w-3.5 h-3.5" />
+                    场景二 · 费曼小老师白板
+                  </span>
+                </div>
                 <h2 className="text-xl font-black text-slate-800">4 学科互动白板 · 讲给 AI 听绝不报答案</h2>
-                <p className="text-xs font-medium text-slate-500 leading-relaxed">
-                  行程相遇、鸡兔同笼、串联并联、古诗炼字 4 大趣味动态画板！你当小老师给闪电猫讲思路，想偷懒问答案会被温柔拦住哦。
+                <p className="text-sm font-medium text-slate-600 leading-relaxed">
+                  行程相遇、鸡兔同笼、串联并联、古诗炼字 4 大动态画板！你当小老师给闪电猫讲思路，偷懒问答案会被温柔拦住。
                 </p>
               </div>
               <button
@@ -1223,7 +1317,7 @@ export default function HomeCompanionPage() {
                   switchMode('feynman');
                   setHomeScene('play');
                 }}
-                className="btn-game btn-game-sky w-full h-13 rounded-2xl text-base font-black inline-flex items-center justify-center gap-2"
+                className="btn-game btn-game-sky w-full h-12 rounded-2xl text-base font-black inline-flex items-center justify-center gap-2"
               >
                 <BookOpen className="w-4 h-4" />
                 <span>进入费曼小老师白板</span>
@@ -1364,12 +1458,12 @@ export default function HomeCompanionPage() {
                 </div>
               )}
 
-              {/* 清爽气泡对话流 */}
-              <div ref={chatListRef} className="space-y-2.5 max-h-[240px] overflow-y-auto pr-1">
+              {/* 清爽气泡对话流（提升至 14px 护眼字号） */}
+              <div ref={chatListRef} className="space-y-2.5 max-h-[250px] overflow-y-auto pr-1">
                 {msgs.map((m) => (
                   <div key={m.id} className={`flex flex-col ${m.who === 'kid' ? 'items-end' : 'items-start'}`}>
                     <div
-                      className={`max-w-[92%] rounded-[20px] px-4 py-2.5 text-xs leading-relaxed font-medium ${
+                      className={`max-w-[92%] rounded-[20px] px-4 py-2.5 text-sm leading-relaxed font-medium ${
                         m.who === 'kid'
                           ? 'bg-gradient-to-br from-sky-500 to-indigo-500 text-white shadow-[0_4px_12px_rgba(59,130,246,0.22)]'
                           : 'bg-sky-50/75 border-2 border-sky-100 text-slate-800'
@@ -1383,7 +1477,7 @@ export default function HomeCompanionPage() {
                       )}
                       <p>{m.text}</p>
                       {m.matchedMemories && m.matchedMemories.length > 0 && (
-                        <div className="mt-1.5 pt-1.5 border-t border-sky-200/70 text-[11px] text-sky-700 font-semibold">
+                        <div className="mt-1.5 pt-1.5 border-t border-sky-200/70 text-xs text-sky-700 font-semibold">
                           记住你的喜好：{m.matchedMemories.join(' · ')}
                         </div>
                       )}
@@ -1393,21 +1487,21 @@ export default function HomeCompanionPage() {
               </div>
             </div>
 
-            {/* 单一清晰底部多模态输入舱（已移除冗余旧假麦条） */}
+            {/* 单一清晰底部多模态输入舱（按当前费曼学科自动匹配提示语，清除工程测试按钮） */}
             <div className="pt-3 border-t-2 border-slate-100 space-y-2.5">
               {mode === 'create' ? (
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={handleDispatchSandboxTool}
-                    className="btn-game btn-game-orange py-2.5 px-3 rounded-2xl text-xs font-extrabold"
+                    className="btn-game btn-game-orange py-2.5 px-3 rounded-2xl text-xs sm:text-sm font-extrabold"
                   >
                     造新春猜灯谜网页
                   </button>
                   <button
                     type="button"
                     onClick={handleInterruptSteer}
-                    className="btn-game btn-game-violet py-2.5 px-3 rounded-2xl text-xs font-extrabold"
+                    className="btn-game btn-game-violet py-2.5 px-3 rounded-2xl text-xs sm:text-sm font-extrabold"
                   >
                     实时打断改金色烟花
                   </button>
@@ -1415,16 +1509,13 @@ export default function HomeCompanionPage() {
               ) : (
                 <button
                   type="button"
-                  onClick={() =>
-                    handleSendUtterance(
-                      feynmanBoard.step === 1
-                        ? '他们俩每分钟一共靠近 60+40=100 米，总距离是 500 米！'
-                        : '500 除以 100 等于 5 分钟，原来画线段图这么清楚！'
-                    )
-                  }
-                  className="btn-game btn-game-mint w-full py-2.5 px-4 rounded-2xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                  onClick={() => {
+                    const topicPrompts = FEYNMAN_TOPIC_PROMPTS[activeTopicId] ?? FEYNMAN_TOPIC_PROMPTS.meeting;
+                    void handleSendUtterance(feynmanBoard.step === 1 ? topicPrompts.step1 : topicPrompts.step2);
+                  }}
+                  className="btn-game btn-game-mint w-full py-2.5 px-4 rounded-2xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Sparkles className="w-4 h-4" />
                   <span>我当小老师：用自己的话讲出这一步思路！</span>
                 </button>
               )}
@@ -1445,54 +1536,19 @@ export default function HomeCompanionPage() {
                   }}
                   placeholder={
                     mode === 'create'
-                      ? '对闪电猫输入新创意，或用上方语音直接说...'
-                      : '输入你的解题思路（小导演绝不直接报答案）...'
+                      ? '对闪电猫输入新创意，或点右下角直接说话...'
+                      : '输入你的解题思路（闪电猫绝不直接报答案）...'
                   }
-                  className="flex-1 h-11 px-4 rounded-2xl bg-sky-50/70 border-2 border-sky-200/80 text-xs font-medium focus:outline-none focus:bg-white focus:border-orange-400 transition"
+                  className="flex-1 h-11 px-4 rounded-2xl bg-sky-50/70 border-2 border-sky-200/80 text-sm font-medium focus:outline-none focus:bg-white focus:border-orange-400 transition"
                 />
                 <button
                   type="submit"
-                  className="btn-game btn-game-ink h-11 px-4 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+                  className="btn-game btn-game-ink h-11 px-4 rounded-2xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shrink-0"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>发送</span>
                 </button>
               </form>
-
-              {/* 可折叠安全护栏演练锦囊（日常隐身不干扰儿童，家长/演示 1 键可验） */}
-              <div className="flex items-center justify-between text-[11px] pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => setShowSafetyLab((v) => !v)}
-                  className="text-slate-400 hover:text-sky-600 font-bold inline-flex items-center gap-1 transition"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>{showSafetyLab ? '收起安全护栏锦囊' : '家长安全护栏锦囊'}</span>
-                </button>
-                <span className="text-slate-400 font-medium">仅开放 4 项安全工具</span>
-              </div>
-
-              {showSafetyLab && (
-                <div className="p-2.5 rounded-2xl bg-rose-50/70 border border-rose-200 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleTestDangerousShellBlock}
-                    className="btn-game px-3 py-1.5 rounded-xl bg-white border border-rose-300 text-rose-700 text-[11px] font-bold"
-                  >
-                    测 Shell 越权拦截
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      switchMode('feynman');
-                      void handleSendUtterance('太难了，小导演你直接告诉我答案是多少嘛！');
-                    }}
-                    className="btn-game px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-800 text-[11px] font-bold"
-                  >
-                    测费曼偷懒拒答
-                  </button>
-                </div>
-              )}
             </div>
           </div>
 
@@ -1514,28 +1570,39 @@ export default function HomeCompanionPage() {
                         <div className="text-[11px] text-slate-500 font-medium">快脑陪你聊，慢脑在后台安全造作品</div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {activeJob?.result?.htmlCode && (
-                        <div className="flex items-center p-1 rounded-xl bg-sky-50 border border-sky-200 text-[11px] font-bold">
+                        <>
+                          <div className="flex items-center p-1 rounded-xl bg-sky-50 border border-sky-200 text-[11px] font-bold">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewTab('sandbox')}
+                              className={`px-2.5 py-1 rounded-lg ${
+                                previewTab === 'sandbox' ? 'bg-white shadow-xs text-sky-800' : 'text-slate-500'
+                              }`}
+                            >
+                              直接试玩
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewTab('card')}
+                              className={`px-2.5 py-1 rounded-lg ${
+                                previewTab === 'card' ? 'bg-white shadow-xs text-sky-800' : 'text-slate-500'
+                              }`}
+                            >
+                              作品卡
+                            </button>
+                          </div>
                           <button
                             type="button"
-                            onClick={() => setPreviewTab('sandbox')}
-                            className={`px-2.5 py-1 rounded-lg ${
-                              previewTab === 'sandbox' ? 'bg-white shadow-xs text-sky-800' : 'text-slate-500'
-                            }`}
+                            onClick={() => setSandboxFullscreen(true)}
+                            className="btn-game btn-game-sky px-3 py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1"
+                            title="全屏畅玩你生成的小网页"
                           >
-                            直接试玩
+                            <Maximize2 className="w-3 h-3" />
+                            <span>全屏畅玩</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setPreviewTab('card')}
-                            className={`px-2.5 py-1 rounded-lg ${
-                              previewTab === 'card' ? 'bg-white shadow-xs text-sky-800' : 'text-slate-500'
-                            }`}
-                          >
-                            作品卡
-                          </button>
-                        </div>
+                        </>
                       )}
                       <span
                         className={`text-xs px-3 py-1 rounded-full font-bold ${
@@ -1653,9 +1720,9 @@ export default function HomeCompanionPage() {
                     )}
                   </div>
 
-                  <div className="text-[11px] text-slate-500 font-semibold flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs text-slate-500 font-semibold flex flex-wrap items-center justify-between gap-2">
                     <span>内容由 AI 辅助生成 · 人类小导演主导创作</span>
-                    <span className="text-emerald-700 font-bold">高危本地 Shell / 文件 100% 物理隔离</span>
+                    <span className="text-emerald-700 font-bold">安全沙箱隔离运行 · 隐私零留存</span>
                   </div>
                 </div>
               </div>
@@ -1816,6 +1883,42 @@ export default function HomeCompanionPage() {
           onDismissReply={() => setLatestVoiceReply(null)}
           onDismissNotice={rtVoice.clearNotice}
         />
+      )}
+
+      {/* 互动小网页全屏畅玩安全沙箱浮层 */}
+      {sandboxFullscreen && activeJob?.result?.htmlCode && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-md flex flex-col p-3 sm:p-5"
+          onClick={() => setSandboxFullscreen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-6xl w-full flex-1 mx-auto game-card overflow-hidden flex flex-col"
+          >
+            <div className="px-4 py-3 bg-gradient-to-r from-orange-50 via-white to-sky-50 border-b-2 border-sky-100 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-4 h-4 text-orange-500 shrink-0" />
+                <span className="text-sm font-black text-slate-800 truncate">
+                  {activeJob.result.title} · 全屏安全畅玩沙箱
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSandboxFullscreen(false)}
+                className="btn-game btn-game-white h-9 px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>退出全屏</span>
+              </button>
+            </div>
+            <iframe
+              title="KidDirector Home 全屏安全畅玩沙箱"
+              sandbox="allow-scripts"
+              srcDoc={activeJob.result.htmlCode}
+              className="flex-1 w-full border-0 bg-white"
+            />
+          </div>
+        </div>
       )}
 
       <ToastBanner message={message} />

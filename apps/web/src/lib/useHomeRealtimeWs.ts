@@ -36,6 +36,16 @@ export function useHomeRealtimeWs(
     let disposed = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    let lastActiveAt = Date.now();
+
+    const markActive = () => {
+      lastActiveAt = Date.now();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerdown', markActive, { passive: true });
+      window.addEventListener('keydown', markActive, { passive: true });
+      window.addEventListener('touchstart', markActive, { passive: true });
+    }
 
     const connect = () => {
       if (disposed) return;
@@ -52,9 +62,12 @@ export function useHomeRealtimeWs(
       ws.onopen = () => {
         if (disposed) return;
         setStatus((prev) => ({ ...prev, connected: true, reconnecting: false }));
-        // 每 30 秒向服务端真实累计居家护眼伴学时长并校验熔断
+        // 仅在页面前台可见且近 2 分钟内有真实互动时才累计护眼时长，彻底杜绝后台挂机空耗每日额度
         heartbeatTimer = setInterval(() => {
-          if (ws.readyState === WebSocket.OPEN) {
+          const isVisible =
+            typeof document === 'undefined' || document.visibilityState === 'visible';
+          const isRecentlyActive = Date.now() - lastActiveAt <= 120_000;
+          if (ws.readyState === WebSocket.OPEN && isVisible && isRecentlyActive) {
             const hb: HomeClientWsMessage = { type: 'home:heartbeat', deltaSec: 30 };
             ws.send(JSON.stringify(hb));
           }
@@ -113,6 +126,11 @@ export function useHomeRealtimeWs(
 
     return () => {
       disposed = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointerdown', markActive);
+        window.removeEventListener('keydown', markActive);
+        window.removeEventListener('touchstart', markActive);
+      }
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       wsRef.current?.close();
