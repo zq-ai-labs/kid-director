@@ -432,12 +432,47 @@ input[type="range"].clean-slider::-webkit-slider-thumb {
   }
 }
 
+.print-only {
+  display: none;
+}
+
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
   header,
   .no-print {
     display: none !important;
   }
-  body {
+  .print-only {
+    display: block !important;
+  }
+  html,
+  body,
+  .game-world-parent,
+  .game-world-studio,
+  .game-world-home,
+  .game-world-teacher {
     background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .game-card,
+  .game-card-soft,
+  .game-card-warm {
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+    border: 1.5px solid #cbd5e1 !important;
+    border-radius: 16px !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  figure {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }

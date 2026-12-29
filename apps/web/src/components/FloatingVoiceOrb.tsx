@@ -88,7 +88,7 @@ export function FloatingVoiceOrb({
   return (
     <div
       data-rt-voice-control="true"
-      className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-40 flex flex-col items-end gap-2 pointer-events-none max-w-[calc(100vw-1.5rem)]"
+      className="no-print fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-40 flex flex-col items-end gap-2 pointer-events-none max-w-[calc(100vw-1.5rem)]"
     >
       {/* 1. 纯 HTTP 环境诚实提示（在 HTTPS 下自动消失） */}
       {isPlainHttpRemote && !httpHintDismissed && !voiceDrawerOpen && (
