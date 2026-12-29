@@ -203,28 +203,80 @@ const INITIAL_CREATE_MESSAGES: HomeChatMessage[] = [
     id: 'init_c2',
     who: 'ai',
     time: '16:41',
-    tag: 'Qwen Omni 实时视觉',
+    tag: '闪电猫实时视觉',
     text: '我看到啦！你画的红色醒狮手里提着紫砂壶，右上角还有五彩烟花。动手前先考考总导演：如果爸爸妈妈猜错了灯谜，是要直接报答案，还是给一条小线索呢？',
     matchedMemories: ['喜欢醒狮、功夫茶与深圳湾夜景'],
   },
 ];
 
-const INITIAL_FEYNMAN_MESSAGES: HomeChatMessage[] = [
-  {
-    id: 'init_f1',
-    who: 'kid',
-    time: '16:50',
-    text: '这道数学应用题我看糊涂了：小明和小红相向而行，什么时候相遇呀？',
-  },
-  {
-    id: 'init_f2',
-    who: 'ai',
-    time: '16:50',
-    tag: '费曼导师 · 禁报答案',
-    text: '好问题！不过今天换你当小老师讲给我听：你先把题目里「每分钟各走多少米」和「两人一开始离多远」圈出来告诉我，咱们一起在右边画线段图！',
-    matchedMemories: ['偏好用画线段图理解应用题'],
-  },
-];
+const INITIAL_FEYNMAN_MESSAGES_BY_TOPIC: Record<
+  'meeting' | 'chicken_rabbit' | 'circuit' | 'poetry',
+  HomeChatMessage[]
+> = {
+  meeting: [
+    {
+      id: 'init_f_meeting_1',
+      who: 'kid',
+      time: '16:50',
+      text: '这道数学应用题我看糊涂了：小明和小红相向而行，什么时候相遇呀？',
+    },
+    {
+      id: 'init_f_meeting_2',
+      who: 'ai',
+      time: '16:50',
+      tag: '闪电猫费曼导师 · 禁报答案',
+      text: '好问题！今天换你当小老师讲给我听：先把题目里「每分钟各走多少米」和「两人一开始离多远」圈出来告诉我，咱们一起在右边画线段图！',
+      matchedMemories: ['偏好用画线段图理解应用题'],
+    },
+  ],
+  chicken_rabbit: [
+    {
+      id: 'init_f_rabbit_1',
+      who: 'kid',
+      time: '16:50',
+      text: '笼子里鸡和兔一共 10 只、28 条腿，怎么用好玩的方法讲明白呢？',
+    },
+    {
+      id: 'init_f_rabbit_2',
+      who: 'ai',
+      time: '16:50',
+      tag: '闪电猫费曼导师 · 禁报答案',
+      text: '欢迎小老师上台！试着用「抬脚魔法」讲给我听：如果 10 只小动物同时抬起 2 条腿，地上还剩多少条腿呢？',
+    },
+  ],
+  circuit: [
+    {
+      id: 'init_f_circuit_1',
+      who: 'kid',
+      time: '16:50',
+      text: '我想让两个小灯泡互不影响，拧松一颗另一颗还能亮，该怎么连电路呀？',
+    },
+    {
+      id: 'init_f_circuit_2',
+      who: 'ai',
+      time: '16:50',
+      tag: '闪电猫费曼导师 · 禁报答案',
+      text: '科学小老师请开讲！先想想电流走「一条单行道」还是「两条分岔路」时，拔掉一盏灯另一盏还能继续通电呢？',
+    },
+  ],
+  poetry: [
+    {
+      id: 'init_f_poetry_1',
+      who: 'kid',
+      time: '16:50',
+      text: '王安石为什么把「春风又到江南岸」改成了「春风又绿江南岸」呀？',
+    },
+    {
+      id: 'init_f_poetry_2',
+      who: 'ai',
+      time: '16:50',
+      tag: '闪电猫费曼导师 · 禁报答案',
+      text: '小小诗词鉴赏家请讲给我听：闭上眼睛对比「到」和「绿」，哪一个字让你脑海里立刻出现了颜色和春风吹过的动感？',
+    },
+  ],
+};
+
+const INITIAL_FEYNMAN_MESSAGES: HomeChatMessage[] = INITIAL_FEYNMAN_MESSAGES_BY_TOPIC.meeting;
 
 const DEFAULT_BOARD: FeynmanBoardState = {
   topicTitle: '行程相遇问题 · 费曼反讲白板',
@@ -296,8 +348,10 @@ export default function HomeCompanionPage() {
       setGuardrails(data.guardrails);
       setActiveSessionId(data.activeSession.id);
       setMemories(data.profile.interestMemory);
+      const inferredTopic = inferTopicIdFromBoard(data.feynmanBoard);
       setFeynmanBoard(data.feynmanBoard);
-      setActiveTopicId(inferTopicIdFromBoard(data.feynmanBoard));
+      setActiveTopicId(inferredTopic);
+      setFeynmanMessages(INITIAL_FEYNMAN_MESSAGES_BY_TOPIC[inferredTopic]);
       setHasSyncedArchive(data.hasSyncedHomeArchive);
       if (data.recentJobs.length > 0) {
         setActiveJob(data.recentJobs[0]!);
@@ -600,6 +654,7 @@ export default function HomeCompanionPage() {
 
   const handleSwitchFeynmanTopic = (topicId: 'meeting' | 'chicken_rabbit' | 'circuit' | 'poetry', label: string) => {
     setActiveTopicId(topicId);
+    setFeynmanMessages(INITIAL_FEYNMAN_MESSAGES_BY_TOPIC[topicId]);
     const ok = sendWs({ type: 'home:reset_feynman', topicId });
     if (ok) {
       showToast(`费曼白板已切换至：${label}`);
@@ -652,6 +707,7 @@ export default function HomeCompanionPage() {
         const chosen = map[raw] ?? map.meeting;
         if (modeRef.current !== 'feynman') switchMode('feynman');
         setActiveTopicId(chosen.id);
+        setFeynmanMessages(INITIAL_FEYNMAN_MESSAGES_BY_TOPIC[chosen.id]);
         sendWs({ type: 'home:reset_feynman', topicId: chosen.id });
         return { ok: true, message: `已切换费曼白板至「${chosen.label}」，你先圈出已知条件讲给我听吧！` };
       }
