@@ -41,15 +41,15 @@ export function BugPinsOverlay({
           >
             <span
               className={`${
-                compact ? 'w-5 h-5 text-[10px]' : 'w-6 h-6 text-xs'
+                compact ? 'w-5 h-5 text-[10px]' : 'w-7 h-7 text-sm'
               } rounded-full bg-gradient-to-br from-orange-400 to-orange-600 text-white font-black flex items-center justify-center shadow-lg border-2 border-white anim-beacon shrink-0`}
             >
               {pin.id}
             </span>
             <span
               className={`${
-                compact ? 'px-2 py-0.5 text-[10px]' : 'px-3 py-1 text-xs'
-              } rounded-full bg-slate-900/85 backdrop-blur-md border border-white/25 text-white font-bold shadow-lg whitespace-nowrap`}
+                compact ? 'px-2 py-0.5 text-[10px]' : 'px-3.5 py-1.5 text-sm'
+              } rounded-full bg-slate-900/90 backdrop-blur-md border border-white/30 text-white font-extrabold shadow-xl whitespace-nowrap`}
             >
               {pin.label}
             </span>

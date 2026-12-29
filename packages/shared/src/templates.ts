@@ -7,7 +7,7 @@ import type {
 
 export const DEFAULT_BUG_PINS: BugPin[] = [
   { id: 1, label: '背景冷暗无烟花', topPercent: 12, leftPercent: 5 },
-  { id: 2, label: '胸口乱码', topPercent: 61, leftPercent: 43 },
+  { id: 2, label: '胸口乱码', topPercent: 52, leftPercent: 43 },
   { id: 3, label: '多出第 3 只手与悬空杯', bottomPercent: 25, rightPercent: 3, topPercent: 68 },
 ];
 

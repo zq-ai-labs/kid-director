@@ -58,6 +58,7 @@ export default function ScreenShowcasePage() {
   );
   const [liveLoading, setLiveLoading] = useState(false);
   const [liveReply, setLiveReply] = useState<LiveEasterEggResponse | null>(null);
+  const [activePresetLabel, setActivePresetLabel] = useState<string | null>(null);
   const [showParentQr, setShowParentQr] = useState(false);
   const [showBadgeMenu, setShowBadgeMenu] = useState(false);
   const [autoPlay, setAutoPlay] = useState(false);
@@ -782,17 +783,27 @@ export default function ScreenShowcasePage() {
                       label: '防翻车小挑战',
                       prompt: `${seat.nickname} 准备指挥 AI 生成《${seat.workTitle}》，请给他一个防止 AI 画翻车的关键细节提醒并反问他怎么把关！`,
                     },
-                  ].map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      disabled={liveLoading}
-                      onClick={() => handleAskLiveSketch(preset.prompt)}
-                      className="px-3 py-1.5 rounded-full bg-white/8 hover:bg-[#E06D3B]/25 border border-white/15 hover:border-[#E06D3B]/50 text-xs font-medium text-white transition disabled:opacity-50"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
+                  ].map((preset) => {
+                    const isSelected = activePresetLabel === preset.label;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        disabled={liveLoading}
+                        onClick={() => {
+                          setActivePresetLabel(preset.label);
+                          void handleAskLiveSketch(preset.prompt);
+                        }}
+                        className={`px-3.5 py-1.5 rounded-full border text-xs font-bold transition disabled:opacity-50 ${
+                          isSelected
+                            ? 'bg-orange-500/25 border-orange-300 text-amber-200 shadow-[0_0_16px_rgba(249,115,22,0.28)]'
+                            : 'bg-white/8 hover:bg-[#E06D3B]/25 border-white/15 hover:border-[#E06D3B]/50 text-white'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="space-y-2">
