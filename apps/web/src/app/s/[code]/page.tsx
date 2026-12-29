@@ -127,6 +127,15 @@ export default function StudentWorkspacePage() {
   const [scene, setScene] = useState<StudioScene>('lobby');
   const [voiceDrawerOpen, setVoiceDrawerOpen] = useState(false);
 
+  useEffect(() => {
+    if (!voiceDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setVoiceDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [voiceDrawerOpen]);
+
   const [overview, setOverview] = useState<SessionOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -588,15 +597,6 @@ export default function StudentWorkspacePage() {
     activeTemplate.bugPins.length > 0 &&
     ((effectiveCompareLeft === 'v1' && leftImg === activeTemplate.demoDraftUrl) ||
       (currentVer?.versionNo === 1 && rightImg === activeTemplate.demoDraftUrl));
-
-  useEffect(() => {
-    if (!voiceDrawerOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setVoiceDrawerOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [voiceDrawerOpen]);
 
   // ========= 交互动作处理 =========
   const handleSelectThemeInLobby = async (tCode: TemplateCode) => {
