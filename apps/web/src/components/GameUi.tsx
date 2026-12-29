@@ -386,7 +386,7 @@ export function FeynmanAdventureStage({
     }
     return parts.map((p, idx) =>
       p.hit ? (
-        <mark key={idx} className="highlight-marker">
+        <mark key={idx} className="highlight-marker whitespace-nowrap">
           {p.text}
         </mark>
       ) : (
@@ -396,7 +396,7 @@ export function FeynmanAdventureStage({
   };
 
   return (
-    <div className="rounded-[24px] bg-gradient-to-br from-[#fffdf7] to-[#fff7ed] border-2 border-amber-200/90 p-4 sm:p-5 shadow-[inset_0_2px_0_#ffffff,0_6px_0_#fde68a] space-y-4">
+    <div className="rounded-[24px] bg-gradient-to-br from-[#fffdf7] to-[#fff7ed] border-2 border-amber-200/90 p-3.5 sm:p-5 shadow-[inset_0_2px_0_#ffffff,0_6px_0_#fde68a] space-y-3 sm:space-y-4">
       {/* 模拟步步高写字台：原题纸条 + 荧光黄高亮关键信息 */}
       <div className="rounded-2xl bg-white border-2 border-amber-100 p-3.5 shadow-xs space-y-1.5">
         <div className="flex items-center justify-between text-[11px]">

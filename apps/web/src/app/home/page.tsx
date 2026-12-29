@@ -1428,7 +1428,7 @@ export default function HomeCompanionPage() {
           <FeatureWorldHub preset="home" />
         </main>
       ) : (
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-3.5 pb-28 space-y-4">
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-3 sm:py-3.5 pb-36 sm:pb-28 space-y-3 sm:space-y-4">
         {securityBanner && (
           <div className="anim-pop px-4 py-3 rounded-2xl bg-rose-50 border-2 border-rose-200 text-xs text-rose-700 font-bold flex items-center justify-between gap-3 shadow-xs">
             <span className="flex items-center gap-2">
@@ -1951,19 +1951,19 @@ export default function HomeCompanionPage() {
 
             {/* 正向兴趣记忆卡 */}
             <div className="game-card-soft p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-orange-500" />
+                  <Sparkles className="w-4 h-4 text-orange-500 shrink-0" />
                   <span>闪电猫记住的你的爱好（家长随时可删）</span>
                 </div>
-                <form onSubmit={handleAddMemory} className="flex items-center gap-1.5">
+                <form onSubmit={handleAddMemory} className="flex items-center gap-1.5 w-full sm:w-auto">
                   <input
                     type="text"
                     maxLength={28}
                     value={newMemoryInput}
                     onChange={(e) => setNewMemoryInput(e.target.value)}
                     placeholder="如：喜欢海洋恐龙"
-                    className="w-40 h-8 px-3 rounded-xl bg-sky-50/70 border border-sky-200 text-xs focus:outline-none focus:bg-white focus:border-orange-400"
+                    className="flex-1 sm:flex-none sm:w-40 h-8 px-3 rounded-xl bg-sky-50/70 border border-sky-200 text-xs focus:outline-none focus:bg-white focus:border-orange-400"
                   />
                   <button
                     type="submit"
