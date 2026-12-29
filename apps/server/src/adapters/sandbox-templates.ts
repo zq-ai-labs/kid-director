@@ -21,22 +21,22 @@ export function buildDinoVocabSandboxHtml(options: {
 <title>DinoVocab · 恐龙词汇闯关</title>
 <style>
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
-  body { margin: 0; padding: 20px; background: #F6F5F2; color: #18181B; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
-  .card { width: 100%; max-width: 520px; background: #FFFFFF; border: 1px solid #E7E5E0; border-radius: 24px; padding: 24px; box-shadow: 0 10px 30px rgba(0,0,0,0.04); }
-  .top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #71717A; margin-bottom: 16px; }
-  .badge { background: rgba(224,109,59,0.12); color: #E06D3B; padding: 4px 10px; border-radius: 999px; font-weight: 600; }
-  .eggs { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 700; color: #E06D3B; font-size: 13px; }
-  .sub { font-size: 12px; color: #71717A; margin: 0 0 18px; line-height: 1.5; }
-  .stage { background: #F6F5F2; border: 1px solid #E7E5E0; border-radius: 18px; padding: 24px 16px; text-align: center; }
-  .level { font-size: 11px; color: #71717A; letter-spacing: 0.08em; text-transform: uppercase; }
-  .word { font-size: 32px; font-weight: 700; margin: 10px 0 8px; letter-spacing: -0.02em; }
-  .hint-btn { margin-top: 6px; border: 1px solid rgba(224,109,59,0.35); background: rgba(224,109,59,0.1); color: #E06D3B; padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer; }
-  .hint-box { display: none; margin: 10px auto 0; max-width: 380px; font-size: 12px; color: #52525B; background: #FFFFFF; border: 1px dashed #E06D3B; padding: 10px 12px; border-radius: 12px; line-height: 1.5; }
-  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
-  .opt { padding: 12px 10px; border-radius: 14px; border: 1px solid #E7E5E0; background: #FFFFFF; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.15s; color: #18181B; }
-  .opt:hover { border-color: #E06D3B; transform: translateY(-1px); }
-  .feedback { margin-top: 14px; min-height: 20px; font-size: 12px; font-weight: 600; color: #E06D3B; }
-  .next-btn { display: none; margin: 12px auto 0; background: #18181B; color: #FFFFFF; border: none; border-radius: 12px; padding: 8px 18px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  body { margin: 0; padding: 18px; background: linear-gradient(150deg, #ecfdf5 0%, #e0f2fe 52%, #fef3c7 100%); color: #1E293B; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  .card { width: 100%; max-width: 560px; background: rgba(255,255,255,0.95); border: 2px solid #FFFFFF; border-radius: 26px; padding: 22px; box-shadow: 0 16px 36px rgba(30,58,108,0.12); }
+  .top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #64748B; margin-bottom: 14px; }
+  .badge { background: #FFF7ED; border: 1.5px solid #FDBA74; color: #C2410C; padding: 4px 12px; border-radius: 999px; font-weight: 800; }
+  .eggs { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 800; color: #0284C7; background: #E0F2FE; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+  .sub { font-size: 12px; color: #475569; margin: 0 0 16px; line-height: 1.5; font-weight: 600; }
+  .stage { background: linear-gradient(180deg, #F8FAFC 0%, #FFFBEB 100%); border: 2px solid #E0F2FE; border-radius: 20px; padding: 20px 16px; text-align: center; }
+  .level { font-size: 11px; color: #0284C7; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+  .word { font-size: 32px; font-weight: 900; margin: 8px 0 8px; letter-spacing: -0.02em; color: #0F172A; }
+  .hint-btn { margin-top: 6px; border: 1.5px solid #FDBA74; background: #FFF7ED; color: #C2410C; padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 800; cursor: pointer; }
+  .hint-box { display: none; margin: 10px auto 0; max-width: 400px; font-size: 12px; color: #92400E; background: #FEF3C7; border: 1.5px dashed #F59E0B; padding: 10px 12px; border-radius: 14px; line-height: 1.5; font-weight: 700; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+  .opt { padding: 12px 10px; border-radius: 16px; border: 2px solid #BAE6FD; background: #FFFFFF; font-size: 14px; font-weight: 800; cursor: pointer; transition: all 0.15s; color: #0F172A; box-shadow: 0 3px 0 #BAE6FD; }
+  .opt:hover { border-color: #F97316; transform: translateY(-1px); box-shadow: 0 3px 0 #FDBA74; }
+  .feedback { margin-top: 12px; min-height: 20px; font-size: 12px; font-weight: 800; color: #EA580C; }
+  .next-btn { display: none; margin: 12px auto 0; background: linear-gradient(180deg, #FB923C 0%, #EA580C 100%); color: #FFFFFF; border: none; border-radius: 14px; padding: 9px 20px; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 #9A3412; }
   .win { display: none; padding: 18px; text-align: center; }
   .win h2 { margin: 8px 0 6px; font-size: 20px; }
 </style>
@@ -55,7 +55,7 @@ export function buildDinoVocabSandboxHtml(options: {
         options.hasNewbieGuide
           ? `<button class="hint-btn" id="hintBtn" type="button">查看新手词根线索（不直接报答案）</button>
              <div class="hint-box" id="hintBox"></div>`
-          : `<div style="font-size:12px;color:#71717A;margin-top:6px;">（V1 暂无新手提示，试玩后在左侧下指令升级它！）</div>`
+          : `<div style="font-size:12px;color:#64748B;margin-top:6px;">（V1 暂无新手提示，试玩后在下方发指令升级它！）</div>`
       }
       <div class="opts" id="opts"></div>
       <div class="feedback" id="feedback">选一个答案试试看！</div>
@@ -125,7 +125,7 @@ export function buildDinoVocabSandboxHtml(options: {
     } else {
       fbEl.textContent = hasGuide
         ? '先别放弃！点击上方「查看新手词根线索」自己推理一下（绝不直接报答案）'
-        : '答错了，再猜一次！（如果觉得太难，可以在左侧语音要求加新手线索）';
+        : '答错了，再猜一次！（如果觉得太难，可以在下方发指令加新手线索）';
     }
   }
 

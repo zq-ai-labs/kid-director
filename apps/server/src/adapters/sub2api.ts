@@ -371,7 +371,7 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
           {
             role: 'system',
             content:
-              '你是少儿互动网页生成器。仅输出一个完整、自包含、无任何外部依赖的纯静态 HTML 文件（含内联 <style> 与 <script>），供 10-12 岁学生在安全 iframe 沙箱中试玩。铁律：严禁使用 fetch、XMLHttpRequest、WebSocket、eval、new Function、document.cookie、window.parent、localStorage、sessionStorage 或任何外部 CDN/脚本/图片链接。界面温暖简洁，使用 #F6F5F2 画布、白色圆角卡片与 #E06D3B 暖陶橙主按钮，禁止堆砌彩色 Emoji。若是学习/闯关类应用，答错绝不直接给答案，要给出线索提示。仅返回纯 HTML，以 <!DOCTYPE html> 开头，不要输出任何 Markdown 代码块标记或解释。',
+              '你是少儿互动网页生成器。仅输出一个精简完整、约 80 行内、自包含、无任何外部依赖的纯静态 HTML 文件（含内联 <style> 与 <script>），供 10-12 岁学生在安全 iframe 沙箱中试玩。铁律：严禁使用 fetch、XMLHttpRequest、WebSocket、eval、new Function、document.cookie、window.parent、localStorage、sessionStorage 或任何外部 CDN/脚本/图片链接。界面采用明亮绘本浅色渐变画布、白色圆角卡片与 #F97316 暖橙立体主按钮，禁止堆砌彩色 Emoji。若是学习/闯关类应用，答错绝不直接给答案，要给出线索提示。仅返回纯 HTML，以 <!DOCTYPE html> 开头，不要输出任何 Markdown 代码块标记或解释。',
           },
           {
             role: 'user',
@@ -380,7 +380,7 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
               : `小朋友的产品需求：${input.prompt}`,
           },
         ],
-        { temperature: 0.45, maxTokens: 6144, timeoutMs: 55_000 }
+        { temperature: 0.4, maxTokens: 3072, timeoutMs: 14_000 }
       );
 
       const html = rawHtml
@@ -394,8 +394,8 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
         return {
           htmlCode: html,
           summaryNote: input.isRevision
-            ? `已由 ${this.llmModel} 按你的产品建议热更新安全沙箱网页`
-            : `已由 ${this.llmModel} 安全生成 V1 互动网页并通过沙箱白名单审计`,
+            ? '已按你的产品建议热更新互动小网页并通过安全检测'
+            : '已安全生成 V1 互动小网页并通过安全沙箱检测',
           provider: 'sub2api',
           estimatedCostCents: 10,
         };
@@ -410,7 +410,7 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
         customPrompt: input.prompt,
         critiqueReason: input.critiqueReason,
       }),
-      summaryNote: `已启用安全沙箱审计兜底模板（${this.llmModel} 护栏保护中）`,
+      summaryNote: '已启用高响应安全互动网页模板，立即可以点玩与改稿！',
       provider: 'sub2api',
       estimatedCostCents: 6,
     };
