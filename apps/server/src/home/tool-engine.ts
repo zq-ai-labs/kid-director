@@ -124,7 +124,7 @@ export class HomeToolEngine {
       });
       throw new SecurityToolBlockedError(
         params.toolName,
-        `安全隔离已拦截高危工具「${params.toolName}」：KidDirector Home 仅允许调用 4 项少儿安全创作工具，本地 Shell 与文件操作已彻底禁用。`
+        '安全守护锁已拦截越权操作：居家伴学端仅开放画画、做小网页、白板讲题、存画册 4 项少儿安全创作工具，禁止访问电脑系统命令或本地文件。'
       );
     }
 

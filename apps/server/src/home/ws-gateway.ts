@@ -580,7 +580,7 @@ export class HomeRealtimeGateway {
         type: 'home:message',
         message: makeMsg({
           who: 'ai',
-          tag: '硬安全白名单拦截',
+          tag: '安全守护锁拦截',
           text: err.message,
         }),
       });

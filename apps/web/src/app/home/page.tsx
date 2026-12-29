@@ -619,10 +619,14 @@ export default function HomeCompanionPage() {
     );
     try {
       await api.sendHomeHeartbeat(activeSessionId, { durationSec: neededSec, mode });
+      await loadBootstrap();
+      setShowPinDrawer(false);
+      showToast('已达到今日护眼时长上限，孩子端已自动切入护眼休息模式');
     } catch (err) {
       if (err instanceof ApiError && err.status === 429) {
         await loadBootstrap();
-        showToast('每日时长熔断已触发（HTTP 429），孩子端已自动进入护眼休息态');
+        setShowPinDrawer(false);
+        showToast('已达到今日护眼时长上限，孩子端已自动切入护眼休息模式');
       }
     }
   };
@@ -1218,7 +1222,7 @@ export default function HomeCompanionPage() {
                       onClick={handleClearCacheAndMemory}
                       className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-rose-600 font-bold hover:border-rose-300"
                     >
-                      清空兴趣记忆缓存
+                      清空兴趣记忆
                     </button>
                   </div>
                 </div>

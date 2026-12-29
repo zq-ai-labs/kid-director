@@ -368,7 +368,7 @@ export default function ParentArchivePage() {
 
         ctx.fillStyle = '#FFFBF0';
         ctx.beginPath();
-        ctx.roundRect(124, 464, 652, 236, 22);
+        ctx.roundRect(124, 464, 652, 224, 22);
         ctx.fill();
         ctx.strokeStyle = '#FDE68A';
         ctx.lineWidth = 2;
@@ -380,17 +380,15 @@ export default function ParentArchivePage() {
 
         ctx.fillStyle = '#334155';
         ctx.font = '500 24px -apple-system, "PingFang SC", sans-serif';
-        drawWrappedText(
-          ctx,
+        const rawIdea =
           activeItem.reflection?.ideaText ||
-            finalVer?.confirmedText ||
-            '我用清晰自然语言指挥 AI 打造了专属可玩小网页，还定下了自己的关卡规则！',
-          154,
-          554,
-          592,
-          36,
-          4
-        );
+          finalVer?.confirmedText ||
+          '我用清晰自然语言指挥 AI 打造了专属可玩小网页，还定下了自己的关卡规则！';
+        const ideaDisplay =
+          rawIdea.length < 32
+            ? `${rawIdea}——小朋友亲口定下互动规则与过关条件，全程在零联网安全沙箱里亲手调试完成。`
+            : rawIdea;
+        drawWrappedText(ctx, ideaDisplay, 154, 554, 592, 36, 4);
 
         ctx.fillStyle = '#0369A1';
         ctx.font = '700 22px -apple-system, "PingFang SC", sans-serif';
