@@ -1277,7 +1277,7 @@ export default function StudentWorkspacePage() {
                   <div className="absolute top-3.5 left-3.5 px-3.5 py-1.5 rounded-full glass-dark text-white text-xs font-bold flex items-center gap-1.5">
                     <Camera className="w-3.5 h-3.5 text-amber-300" />
                     <span>
-                      已录入 · {String(seat.groupNo).padStart(2, '0')}组 {seat.nickname} 的手绘草图
+                      已录入 · {String(stationNo).padStart(2, '0')}号工位 {seat.nickname}（{seat.turnSlot}轮）草图
                     </span>
                   </div>
                   <input
@@ -2343,8 +2343,8 @@ export default function StudentWorkspacePage() {
 
       {/* Club v1：零霸凌同伴画廊 & 白名单好奇提问抽屉 */}
       {showPeerGallery && (
-        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-4xl max-h-[88vh] overflow-y-auto game-card p-6 space-y-5">
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-6">
+          <div className="w-full max-w-4xl max-h-[82vh] overflow-y-auto game-card p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-extrabold">
@@ -2406,7 +2406,7 @@ export default function StudentWorkspacePage() {
                         </span>
                       </div>
 
-                      <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 relative">
+                      <div className="aspect-[16/10] rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 relative">
                         <img
                           src={resolveMediaUrl(coverUrl)}
                           alt={item.seat.workTitle}
@@ -2473,13 +2473,13 @@ export default function StudentWorkspacePage() {
                             <div className="text-[11px] font-extrabold text-slate-600">
                               2. 选一个想问作者的好奇问题：
                             </div>
-                            <div className="space-y-1">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                               {(Object.keys(PEER_QUESTION_META) as PeerQuestionCode[]).map((qk) => (
                                 <button
                                   key={qk}
                                   type="button"
                                   onClick={() => setSelectedQuestion(qk)}
-                                  className={`w-full text-left px-3 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                                  className={`w-full text-left px-2.5 py-1.5 rounded-xl text-[11px] font-bold border leading-snug transition ${
                                     selectedQuestion === qk
                                       ? 'bg-sky-600 text-white border-sky-700'
                                       : 'bg-white text-slate-700 border-slate-200 hover:border-sky-300'

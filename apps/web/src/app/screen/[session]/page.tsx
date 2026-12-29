@@ -556,15 +556,17 @@ export default function ScreenShowcasePage() {
                           alt={d.seat.workTitle}
                           className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300"
                         />
-                        {d.creation?.sketchUrl && (
-                          <div className="absolute bottom-2 left-2 w-14 h-10 rounded-lg overflow-hidden border-2 border-white/80 shadow-md bg-white">
-                            <img
-                              src={resolveMediaUrl(d.creation.sketchUrl)}
-                              alt="手绘草图"
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                        )}
+                        {d.creation?.sketchUrl &&
+                          (d.creation.sketchUrl.startsWith('/uploads/') ||
+                            d.creation.templateCode === 'S') && (
+                            <div className="absolute bottom-2 left-2 w-14 h-10 rounded-lg overflow-hidden border-2 border-white/80 shadow-md bg-white">
+                              <img
+                                src={resolveMediaUrl(d.creation.sketchUrl)}
+                                alt="手绘草图"
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                          )}
                         <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-slate-950/75 text-amber-300 text-[10px] font-black">
                           工位 {String(d.seat.stationNo || d.seat.groupNo).padStart(2, '0')} · {d.seat.turnSlot}轮
                         </span>
