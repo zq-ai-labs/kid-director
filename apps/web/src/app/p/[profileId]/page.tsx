@@ -708,10 +708,15 @@ export default function ParentArchivePage() {
                           : 'bg-sky-50/80 border border-sky-200 text-slate-600 hover:border-orange-300'
                       }`}
                     >
-                      <span className="font-mono text-[11px] opacity-85">NO.0{idx + 1}</span>
-                      <span className="max-w-[260px] truncate">{item.creation.title}</span>
+                      <span className="font-mono text-[11px] opacity-85 shrink-0">NO.0{idx + 1}</span>
                       <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] ${
+                        title={item.creation.title}
+                        className="max-w-[130px] sm:max-w-[168px] truncate"
+                      >
+                        {item.creation.title}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] shrink-0 ${
                           isSelected
                             ? 'bg-white/25 text-white'
                             : isHome
@@ -889,7 +894,12 @@ export default function ParentArchivePage() {
                   position={sliderPos}
                   onPositionChange={setSliderPos}
                   layout={compareLayout}
-                  changeNote={activeItem?.reflection?.myChangeText || finalVer?.critiqueReason || undefined}
+                  changeNote={
+                    finalVer?.critiqueReason &&
+                    finalVer.critiqueReason.trim() !== (activeItem?.reflection?.myChangeText ?? '').trim()
+                      ? finalVer.critiqueReason
+                      : undefined
+                  }
                 />
               </div>
             )}
