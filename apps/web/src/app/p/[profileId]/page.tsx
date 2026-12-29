@@ -6,11 +6,17 @@ import { useParams } from 'next/navigation';
 import {
   Award,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  Home,
   MessageCircleHeart,
+  Plus,
   Printer,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import type {
@@ -86,6 +92,64 @@ export default function ParentArchivePage() {
   const [showKitModal, setShowKitModal] = useState(false);
   const [aiSummary, setAiSummary] = useState<ParentGrowthSummaryResponse | null>(null);
   const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
+
+  // 家长兴趣记忆真实管理状态（支持单条删除、一键清空、新增与撤销）
+  const [memoryBusy, setMemoryBusy] = useState(false);
+  const [newMemoryText, setNewMemoryText] = useState('');
+  const [undoMemories, setUndoMemories] = useState<string[] | null>(null);
+
+  const persistMemories = async (nextList: string[], backupForUndo?: string[], toastMsg?: string) => {
+    if (!archive || memoryBusy) return;
+    setMemoryBusy(true);
+    try {
+      const res = await api.updateProfileMemory(archive.profile.anonCode, nextList);
+      setArchive((prev) => (prev ? { ...prev, profile: res.profile } : prev));
+      if (backupForUndo) {
+        setUndoMemories(backupForUndo);
+      } else {
+        setUndoMemories(null);
+      }
+      if (toastMsg) showToast(toastMsg);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '更新兴趣记忆失败');
+    } finally {
+      setMemoryBusy(false);
+    }
+  };
+
+  const handleRemoveMemoryItem = (idx: number) => {
+    if (!archive) return;
+    const prev = archive.profile.interestMemory;
+    const removed = prev[idx];
+    const next = prev.filter((_, i) => i !== idx);
+    void persistMemories(next, prev, `已移除「${removed}」（可点击撤销）`);
+  };
+
+  const handleClearAllMemories = () => {
+    if (!archive || archive.profile.interestMemory.length === 0) return;
+    const prev = archive.profile.interestMemory;
+    void persistMemories([], prev, '已清空全部兴趣记忆并同步至居家伴学端（可点击撤销）');
+  };
+
+  const handleUndoMemories = () => {
+    if (!undoMemories) return;
+    const restore = undoMemories;
+    void persistMemories(restore, undefined, '已恢复刚才的兴趣记忆！');
+  };
+
+  const handleAddMemoryItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!archive) return;
+    const clean = newMemoryText.trim();
+    if (!clean) return;
+    if (archive.profile.interestMemory.includes(clean)) {
+      showToast('这条兴趣记忆已经记着啦');
+      return;
+    }
+    const next = [...archive.profile.interestMemory, clean].slice(-12);
+    setNewMemoryText('');
+    void persistMemories(next, undefined, `已记下新兴趣「${clean}」，居家闪电猫将同步记住`);
+  };
 
   const handleGenerateAiSummary = async () => {
     if (aiSummaryLoading) return;
@@ -358,134 +422,242 @@ export default function ParentArchivePage() {
         </div>
       )}
 
-      <main className="max-w-5xl w-full mx-auto px-4 py-7 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-8">
-        {/* 移动端全宽清爽故事画册，桌面端高定精装画册框 */}
-        <div className="w-full max-w-[430px] lg:rounded-[44px] lg:bg-gradient-to-b lg:from-slate-800 lg:to-slate-900 lg:p-2.5 lg:shadow-[0_24px_70px_rgba(30,58,108,0.22)]">
-          <div className="game-card lg:rounded-[35px] overflow-hidden">
-            {/* 顶部绘本光感封面带 */}
-            <div className="pt-4 pb-3.5 px-5 bg-gradient-to-r from-amber-50 via-orange-50/70 to-sky-50 border-b-2 border-white flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-12 h-12 rounded-2xl overflow-hidden border-2 border-white shadow-md bg-white shrink-0">
-                  <img src="/mascots/director-cheering.jpg" alt="闪电猫庆祝" className="w-full h-full object-cover" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[11px] font-bold text-orange-600 truncate">
-                    {activeItem?.sessionTitle || 'KidDirector 少儿 AI 成长故事册'}
-                  </div>
-                  <h1 className="text-lg font-black tracking-tight text-slate-800 truncate">
-                    {profile.nickname}的冒险画册
-                  </h1>
-                </div>
-              </div>
-              <span className="px-2.5 py-1 rounded-xl bg-white border border-amber-200 font-mono text-[11px] font-black text-amber-800 shrink-0">
-                NO.0{items.length}
-              </span>
+      <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5 game-scene-enter">
+        {/* 顶部精装画册封面抬头条 */}
+        <section className="game-card p-5 sm:p-6 bg-gradient-to-r from-amber-50/90 via-white to-sky-50/85 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-16 h-16 rounded-[22px] overflow-hidden border-[3px] border-white shadow-[0_10px_24px_rgba(30,58,108,0.14)] bg-white shrink-0">
+              <img
+                src="/mascots/director-cheering.jpg"
+                alt="闪电猫庆祝"
+                className="w-full h-full object-cover"
+              />
             </div>
-
-            <div className="p-5 space-y-5">
-              {/* 荣誉勋章条 */}
+            <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-amber-100 to-orange-100 border border-amber-300 text-amber-900 text-xs font-extrabold shadow-xs">
-                  <Award className="w-3.5 h-3.5 text-orange-500" />
+                <span className="px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 text-[11px] font-black">
+                  专属档案 {profile.anonCode}
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-extrabold">
+                  <Award className="w-3 h-3 text-orange-500" />
                   {activeItem?.reflection?.teacherBadge || '最敢说“不”质检官'}
                 </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-xs font-bold text-sky-700">
+                <span className="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[11px] font-bold">
                   获 {activeItem?.reflection?.stickersCount ?? 0} 枚金点子贴纸
                 </span>
               </div>
+              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-800 truncate">
+                {profile.nickname}的 AI 创造力成长绘本
+              </h1>
+              <p className="text-xs font-medium text-slate-500 truncate">
+                {activeItem?.sessionTitle || '线下创造力俱乐部 + 居家伴学统一成长记录'} · 零真名零正脸安全守护
+              </p>
+            </div>
+          </div>
 
-              {/* 真实画作前后对照（默认完整双图对照，支持切换滑动幕布） */}
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-[var(--muted)]">
-                    {compareLayout === 'side' ? '前后对照，看孩子如何改对 AI' : '左右拖动，看孩子如何改对 AI'}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <div className="flex p-0.5 rounded-lg bg-[var(--bg)] border border-[var(--border)]">
-                      <button
-                        type="button"
-                        onClick={() => setCompareLayout('side')}
-                        className={`px-2 py-0.5 rounded-md font-medium transition ${
-                          compareLayout === 'side' ? 'bg-white shadow-sm text-[var(--ink)]' : 'text-[var(--muted)]'
-                        }`}
-                      >
-                        双图
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCompareLayout('curtain')}
-                        className={`px-2 py-0.5 rounded-md font-medium transition ${
-                          compareLayout === 'curtain' ? 'bg-white shadow-sm text-[var(--ink)]' : 'text-[var(--muted)]'
-                        }`}
-                      >
-                        幕布
-                      </button>
-                    </div>
-                    <div className="flex p-0.5 rounded-lg bg-[var(--bg)] border border-[var(--border)]">
-                      <button
-                        type="button"
-                        onClick={() => setCompareMode('v1_v2')}
-                        className={`px-2 py-0.5 rounded-md font-medium transition ${
-                          compareMode === 'v1_v2' ? 'bg-white shadow-sm text-[var(--ink)]' : 'text-[var(--muted)]'
-                        }`}
-                      >
-                        初稿↔终版
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCompareMode('sketch_v2')}
-                        className={`px-2 py-0.5 rounded-md font-medium transition ${
-                          compareMode === 'sketch_v2'
-                            ? 'bg-white shadow-sm text-[var(--ink)]'
-                            : 'text-[var(--muted)]'
-                        }`}
-                      >
-                        草图↔终版
-                      </button>
-                    </div>
-                  </div>
-                </div>
+          <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={handleExportLongImage}
+              className="btn-game btn-game-orange h-10 px-4 rounded-2xl disabled:opacity-50 text-xs font-black inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{exporting ? '合成中...' : '保存分享长图'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintCard}
+              className="btn-game btn-game-white h-10 px-3.5 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5"
+            >
+              <Printer className="w-3.5 h-3.5 text-sky-600" />
+              <span>打印 / 存 PDF</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowKitModal(true)}
+              className="btn-game btn-game-gold h-10 px-3.5 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>家庭启蒙 4 件套</span>
+            </button>
+          </div>
+        </section>
 
-                <CompareCurtain
-                  leftImage={leftImg}
-                  rightImage={rightImg}
-                  leftLabel={leftLabel}
-                  rightLabel="修改终版"
-                  position={sliderPos}
-                  onPositionChange={setSliderPos}
-                  layout={compareLayout}
-                  changeNote={activeItem?.reflection?.myChangeText || finalVer?.critiqueReason || undefined}
-                  compact
-                />
+        {/* 双页展开精装绘本主体（桌面端 7:5 对开页，移动端优雅单列） */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* 左页（7列）：作品翻页器 + 前后进化对比画廊 + 童声宣言 + 孩子把关手记 */}
+          <section className="lg:col-span-7 game-card p-5 sm:p-6 space-y-5">
+            {/* 作品集锦翻页器 */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-slate-100">
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+                {items.map((item, idx) => {
+                  const isSelected = idx === selectedIndex;
+                  const isHome = item.creation.sourceProduct === 'home';
+                  return (
+                    <button
+                      key={item.creation.id}
+                      type="button"
+                      onClick={() => setSelectedIndex(idx)}
+                      className={`px-3 py-1.5 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition ${
+                        isSelected
+                          ? 'bg-gradient-to-b from-orange-400 to-orange-500 text-white shadow-[0_3px_0_#c2410c]'
+                          : 'bg-sky-50/80 border border-sky-200 text-slate-600 hover:border-orange-300'
+                      }`}
+                    >
+                      <span className="font-mono text-[11px] opacity-85">NO.0{idx + 1}</span>
+                      <span className="max-w-[140px] truncate">{item.creation.title}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] ${
+                          isSelected
+                            ? 'bg-white/25 text-white'
+                            : isHome
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-white text-slate-500'
+                        }`}
+                      >
+                        {isHome ? '居家' : '教室'}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* 极简童声音频卡 */}
-              <VoiceDeclarationBar
-                audioUrl={activeItem?.reflection?.voiceAudioUrl}
-                durationSec={activeItem?.reflection?.voiceDurationSec || 13}
-                fallbackSpeakText={`${activeItem?.reflection?.ideaText || ''} ${activeItem?.reflection?.myChangeText || ''}`}
-              />
+              {items.length > 1 && (
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={selectedIndex <= 0}
+                    onClick={() => setSelectedIndex((i) => Math.max(0, i - 1))}
+                    aria-label="上一件作品"
+                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-sky-100 disabled:opacity-40 flex items-center justify-center text-slate-700"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedIndex >= items.length - 1}
+                    onClick={() => setSelectedIndex((i) => Math.min(items.length - 1, i + 1))}
+                    aria-label="下一件作品"
+                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-sky-100 disabled:opacity-40 flex items-center justify-center text-slate-700"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </div>
 
-              {/* Club v1：同伴真实欣赏与好奇提问 + 回家亲子提问引子 */}
+            {/* 画作前后进化对比区 */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-black text-slate-800">
+                  作品进化对照 · {activeItem?.creation.title}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <div className="flex p-0.5 rounded-xl bg-sky-50 border border-sky-200">
+                    <button
+                      type="button"
+                      onClick={() => setCompareLayout('side')}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                        compareLayout === 'side' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
+                      }`}
+                    >
+                      双图对照
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompareLayout('curtain')}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                        compareLayout === 'curtain' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
+                      }`}
+                    >
+                      滑动幕布
+                    </button>
+                  </div>
+                  <div className="flex p-0.5 rounded-xl bg-sky-50 border border-sky-200">
+                    <button
+                      type="button"
+                      onClick={() => setCompareMode('v1_v2')}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                        compareMode === 'v1_v2' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
+                      }`}
+                    >
+                      初稿 ↔ 终版
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompareMode('sketch_v2')}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                        compareMode === 'sketch_v2' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
+                      }`}
+                    >
+                      草图 ↔ 终版
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <CompareCurtain
+                leftImage={leftImg}
+                rightImage={rightImg}
+                leftLabel={leftLabel}
+                rightLabel="修改终版"
+                position={sliderPos}
+                onPositionChange={setSliderPos}
+                layout={compareLayout}
+                changeNote={activeItem?.reflection?.myChangeText || finalVer?.critiqueReason || undefined}
+              />
+            </div>
+
+            {/* 15 秒童声宣言波形播放器 */}
+            <VoiceDeclarationBar
+              audioUrl={activeItem?.reflection?.voiceAudioUrl}
+              durationSec={activeItem?.reflection?.voiceDurationSec || 13}
+              fallbackSpeakText={`${activeItem?.reflection?.ideaText || ''} ${activeItem?.reflection?.myChangeText || ''}`}
+            />
+
+            {/* 孩子亲手把关思考双卡片 */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3.5 rounded-2xl bg-sky-50/75 border border-sky-200 space-y-1">
+                <div className="font-black text-sky-900">01 · 孩子的原始脑洞</div>
+                <p className="text-slate-700 leading-relaxed">
+                  {activeItem?.reflection?.ideaText || '先在纸上画下自己的想法，再指挥 AI 帮忙实现画面细节。'}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-orange-50/80 border border-orange-200 space-y-1">
+                <div className="font-black text-orange-900">02 · 抓到的破绽与修改决定</div>
+                <p className="text-slate-700 leading-relaxed">
+                  {activeItem?.reflection?.myChangeText ||
+                    finalVer?.critiqueReason ||
+                    '对照草图发现 AI 初稿问题并提出具体修改指令。'}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* 右页（5列）：同伴欣赏 + 回家对话指南 + 老师/AI 成长观察 + 家长记忆管控 */}
+          <aside className="lg:col-span-5 space-y-4">
+            {/* 同伴欣赏与好奇提问 + 回家怎么聊 */}
+            <div className="game-card p-5 space-y-3.5">
               {(activeItem?.peerFeedbacks?.length ?? 0) > 0 && (
-                <div className="p-3.5 rounded-2xl bg-amber-50/75 border border-amber-200 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-extrabold text-amber-900">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs font-black text-amber-900">
                     <span className="inline-flex items-center gap-1.5">
-                      <MessageCircleHeart className="w-3.5 h-3.5 text-orange-500" />
-                      俱乐部小伙伴的真实欣赏与好奇追问
+                      <MessageCircleHeart className="w-4 h-4 text-orange-500" />
+                      小伙伴的真实欣赏与好奇提问
                     </span>
-                    <span className="text-[11px] font-bold text-amber-700">
-                      {activeItem?.peerFeedbacks?.length} 位同伴互动
+                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
+                      {activeItem?.peerFeedbacks?.length} 条互动
                     </span>
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     {(activeItem?.peerFeedbacks ?? []).slice(0, 3).map((fb) => (
                       <div
                         key={fb.id}
-                        className="px-3 py-2 rounded-xl bg-white/90 border border-amber-200/80 text-xs text-slate-700 leading-relaxed"
+                        className="px-3.5 py-2.5 rounded-2xl bg-amber-50/80 border border-amber-200/90 text-xs text-slate-700 leading-relaxed"
                       >
-                        <strong className="text-orange-600">{fb.fromNickname}</strong>
-                        <span className="mx-1.5 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                        <strong className="text-orange-700">{fb.fromNickname}</strong>
+                        <span className="mx-1.5 px-2 py-0.5 rounded-full bg-white border border-amber-200 text-amber-900 text-[10px] font-extrabold">
                           {fb.reactionLabel}
                         </span>
                         {fb.questionText && <span>“{fb.questionText}”</span>}
@@ -495,213 +667,161 @@ export default function ParentArchivePage() {
                 </div>
               )}
 
-              <div className="px-3.5 py-3 rounded-2xl bg-sky-50/75 border border-sky-200 text-xs text-slate-700 leading-relaxed">
-                <div className="font-extrabold text-sky-800 mb-0.5">回家可以这样问孩子</div>
+              <div className="p-3.5 rounded-2xl bg-sky-50/85 border border-sky-200 text-xs text-slate-700 leading-relaxed space-y-1">
+                <div className="font-black text-sky-900">今晚回家可以这样和孩子聊</div>
                 <p>
-                  “如果把这件作品送给另一位家人或同学来用，你觉得最需要修改的细节是哪一处？为什么？”
+                  “你最满意这次指挥 AI 改对的哪一处？如果把这件作品送给爷爷奶奶或好朋友，还想加什么小惊喜？”
                 </p>
                 {activeItem?.creation.reviewVerdict === 'keep_v1' && (
-                  <p className="mt-1 text-[11px] font-bold text-amber-700">
-                    本次特别亮点：孩子敢于对比判断并主动决定保留初稿 V1，拒绝盲目听从 AI！
+                  <p className="pt-1 text-[11px] font-extrabold text-amber-800">
+                    特别亮点：孩子经过对比后主动决定保留初稿 V1，展现出独立审美判断！
                   </p>
                 )}
               </div>
+            </div>
 
-              {/* 老师观察手记 + DeepSeek AI 成长观察报告 */}
-              <div className="space-y-2.5 pt-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold">主讲观察与 AI 成长评语</span>
+            {/* 主讲观察 + AI 成长寄语卡 */}
+            <div className="game-card p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-slate-800">主讲观察与 AI 成长评语</span>
+                <button
+                  type="button"
+                  disabled={aiSummaryLoading}
+                  onClick={handleGenerateAiSummary}
+                  className="no-print btn-game btn-game-cream px-3 py-1 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 disabled:opacity-60"
+                >
+                  <Sparkles className="w-3 h-3 text-orange-600" />
+                  <span>{aiSummaryLoading ? '生成中...' : aiSummary ? '刷新 AI 观察' : 'AI 生成成长观察'}</span>
+                </button>
+              </div>
+              <p className="text-xs font-medium text-slate-600 leading-relaxed">
+                {activeItem?.reflection?.teacherComment ||
+                  '孩子在面对 AI 初稿时没有盲目接受，而是主动对照手绘草图精准指出漏洞，并用清晰自然语言完成了二次迭代。'}
+              </p>
+
+              {aiSummary && (
+                <div className="p-3.5 rounded-2xl bg-orange-50/70 border border-orange-200 space-y-2.5 anim-pop">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-black text-orange-700 inline-flex items-center gap-1">
+                      <Sparkles className="w-3 h-3" />
+                      AI 温柔成长观察
+                    </span>
+                    <span className="font-mono text-slate-400">{aiSummary.llmModel}</span>
+                  </div>
+                  <p className="text-xs text-slate-800 leading-relaxed">{aiSummary.summaryText}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {aiSummary.strengthTags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="px-2.5 py-0.5 rounded-full bg-white border border-orange-200 text-[11px] font-bold text-slate-700"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="pt-2 border-t border-orange-200/70 text-[11px] text-slate-600 leading-relaxed">
+                    <strong className="text-slate-800">亲子 5 分钟延伸建议：</strong>
+                    {aiSummary.homePlayTip}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 家长可控的「孩子正向兴趣记忆」管理卡（真实可单删/清空/撤销/新增） */}
+            <div className="game-card p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-orange-500" />
+                  <span>孩子正向兴趣记忆（家长完全可控）</span>
+                </div>
+                {profile.interestMemory.length > 0 && (
                   <button
                     type="button"
-                    disabled={aiSummaryLoading}
-                    onClick={handleGenerateAiSummary}
-                    className="no-print px-2.5 py-1 rounded-full bg-[#E06D3B]/10 hover:bg-[#E06D3B]/15 text-[#E06D3B] text-[11px] font-medium inline-flex items-center gap-1 transition disabled:opacity-60"
+                    disabled={memoryBusy}
+                    onClick={handleClearAllMemories}
+                    className="no-print px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-[11px] font-extrabold inline-flex items-center gap-1 transition disabled:opacity-50"
                   >
-                    <Sparkles className="w-3 h-3" />
-                    <span>{aiSummaryLoading ? 'AI 观察生成中...' : aiSummary ? '刷新 AI 观察' : 'AI 生成成长观察'}</span>
+                    <Trash2 className="w-3 h-3" />
+                    <span>清空全部</span>
                   </button>
-                </div>
-                <p className="text-xs text-[var(--muted)] leading-relaxed">
-                  {activeItem?.reflection?.teacherComment ||
-                    '孩子在面对 AI 初稿时没有盲目接受，而是主动对照手绘草图精准指出漏洞，并用清晰自然语言完成了二次迭代。'}
-                </p>
-
-                {aiSummary && (
-                  <div className="p-3.5 rounded-2xl bg-[var(--bg)] border border-[#E06D3B]/30 space-y-2.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-[#E06D3B] inline-flex items-center gap-1">
-                        <Sparkles className="w-3 h-3" />
-                        AI 温柔成长观察
-                      </span>
-                      <span className="font-mono text-[var(--muted)]">{aiSummary.llmModel}</span>
-                    </div>
-                    <p className="text-xs text-[var(--ink)] leading-relaxed">{aiSummary.summaryText}</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {aiSummary.strengthTags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="px-2 py-0.5 rounded-full bg-white border border-[var(--border)] text-[11px] font-medium text-[var(--ink)]"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                    <div className="pt-2 border-t border-[var(--border)] text-[11px] text-[var(--muted)] leading-relaxed">
-                      <strong className="text-[var(--ink)]">今晚亲子 5 分钟建议：</strong>
-                      {aiSummary.homePlayTip}
-                    </div>
-                  </div>
                 )}
               </div>
 
-              {/* 教室 + 居家双轨统一作品时间线 */}
-              <div className="pt-3 border-t border-[var(--border)] space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">个人作品成长线（教室 + 居家统一档案）</span>
-                  <span className="text-[11px] font-mono text-[var(--muted)]">{items.length} 件作品</span>
+              {undoMemories && (
+                <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-amber-900">已更新记忆并同步至居家端</span>
+                  <button
+                    type="button"
+                    disabled={memoryBusy}
+                    onClick={handleUndoMemories}
+                    className="px-2.5 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-900 font-extrabold inline-flex items-center gap-1 hover:bg-amber-100"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>撤销刚才删除</span>
+                  </button>
                 </div>
-                <div className="space-y-1.5">
-                  {items.map((item, idx) => {
-                    const isSelected = idx === selectedIndex;
-                    const isHome = item.creation.sourceProduct === 'home';
-                    return (
-                      <button
-                        key={item.creation.id}
-                        type="button"
-                        onClick={() => setSelectedIndex(idx)}
-                        className={`w-full flex items-center justify-between text-xs py-2 px-2.5 rounded-xl transition text-left ${
-                          isSelected
-                            ? 'bg-[#E06D3B]/8 ring-1 ring-[#E06D3B]/35'
-                            : 'hover:bg-[var(--bg)]'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2 font-medium min-w-0 truncate">
-                          <span
-                            className={`w-2 h-2 rounded-full shrink-0 ${
-                              isHome ? 'bg-emerald-500' : 'bg-[#E06D3B]'
-                            }`}
-                          />
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[11px] shrink-0 ${
-                              isHome
-                                ? 'bg-emerald-500/12 text-emerald-700 font-medium'
-                                : 'bg-[var(--bg)] border border-[var(--border)] text-[var(--muted)]'
-                            }`}
-                          >
-                            {isHome ? '居家 Live' : '线下课'}
-                          </span>
-                          <span className="truncate">{item.creation.title}</span>
-                        </span>
-                        <span className="text-[11px] text-emerald-600 shrink-0 ml-2">已收录</span>
-                      </button>
-                    );
-                  })}
+              )}
 
-                  {!items.some((i) => i.creation.sourceProduct === 'home') && (
-                    <a
-                      href={buildPortalUrl('home', '/home')}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-xl text-[var(--muted)] hover:bg-[var(--bg)] transition"
+              <div className="flex flex-wrap gap-2">
+                {profile.interestMemory.length > 0 ? (
+                  profile.interestMemory.map((m, idx) => (
+                    <span
+                      key={`${m}_${idx}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50/90 border border-sky-200 text-xs font-bold text-slate-700"
                     >
-                      <span className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full border border-[var(--border)]" />
-                        居家 1对1 创作作品（前往居家端同步点亮）
-                      </span>
-                      <span className="text-[#E06D3B]">去体验 →</span>
-                    </a>
-                  )}
-                </div>
-              </div>
-
-              {/* 底部立体游戏操作按钮 */}
-              <div className="no-print space-y-2.5 pt-1">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={exporting}
-                    onClick={handleExportLongImage}
-                    className="btn-game btn-game-orange py-2.5 rounded-2xl disabled:opacity-50 text-xs font-extrabold flex items-center justify-center gap-1.5"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{exporting ? '合成中...' : '保存分享长图'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePrintCard}
-                    className="btn-game btn-game-white py-2.5 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-1.5"
-                  >
-                    <Printer className="w-3.5 h-3.5 text-sky-500" />
-                    <span>打印 / 存 PDF 卡</span>
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowKitModal(true)}
-                  className="btn-game btn-game-gold w-full py-2.5 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-1.5"
-                >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>领取家庭免费 AI 启蒙 4 件套</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* 右侧绘本风家长信任卡与共享记忆透视 */}
-        <div className="w-full lg:max-w-sm space-y-5 pt-2">
-          <div className="game-card p-6 space-y-4">
-            <div>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-extrabold">
-                Unified Growth Storybook
-              </span>
-              <h2 className="text-xl font-black tracking-tight text-slate-800 mt-2">
-                家长一眼看懂的「反变懒」成长证据
-              </h2>
-            </div>
-
-            <div className="space-y-3.5 text-sm">
-              <div className="p-3 rounded-2xl bg-sky-50/80 border border-sky-100 space-y-1">
-                <div className="font-extrabold text-xs text-sky-900">01 · 前后对照，见证孩子亲自把关</div>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  从手绘草图与粗糙初稿到修改终版，不是 AI 替孩子画完，而是孩子主导揪出了每一次破绽。
-                </p>
-              </div>
-              <div className="p-3 rounded-2xl bg-emerald-50/80 border border-emerald-100 space-y-1">
-                <div className="font-extrabold text-xs text-emerald-900">02 · 纯净四零安全承诺</div>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  0 广告导流 · 0 第三方游戏弹窗 · 0 真名/正脸采集 · 实时音视频零落盘，放心分享朋友圈。
-                </p>
-              </div>
-              <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-100 space-y-1">
-                <div className="font-extrabold text-xs text-amber-900">03 · 线下教室 + 居家伴学同一时间线</div>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  周末公益画室与日常居家书桌的每一次灵感突破，都自动汇入专属档案 {profile.anonCode}。
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="game-card-soft p-4 space-y-2.5">
-            <div className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-orange-500" />
-              <span>已沉淀的正向兴趣记忆（家长随时可清空）</span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {profile.interestMemory.length > 0 ? (
-                profile.interestMemory.map((m) => (
-                  <span
-                    key={m}
-                    className="px-3 py-1 rounded-full bg-white border border-sky-200 text-xs font-bold text-slate-700"
-                  >
-                    {m}
+                      <span>{m}</span>
+                      <button
+                        type="button"
+                        disabled={memoryBusy}
+                        onClick={() => handleRemoveMemoryItem(idx)}
+                        aria-label={`删除兴趣记忆 ${m}`}
+                        className="no-print w-4 h-4 rounded-full hover:bg-rose-100 text-slate-400 hover:text-rose-600 flex items-center justify-center transition"
+                        title="删除这条记忆"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-xs font-medium text-slate-400">
+                    当前无留存记忆，可在下方手动添加孩子喜欢的正向主题
                   </span>
-                ))
-              ) : (
-                <span className="text-xs text-slate-400">当前无留存记忆</span>
+                )}
+              </div>
+
+              <form onSubmit={handleAddMemoryItem} className="no-print flex items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  maxLength={28}
+                  value={newMemoryText}
+                  onChange={(e) => setNewMemoryText(e.target.value)}
+                  placeholder="添加正向爱好（如：喜欢太空探索与恐龙）"
+                  className="flex-1 h-9 px-3 rounded-xl bg-sky-50/70 border border-sky-200 text-xs font-medium focus:outline-none focus:bg-white focus:border-orange-400"
+                />
+                <button
+                  type="submit"
+                  disabled={memoryBusy || !newMemoryText.trim()}
+                  className="btn-game btn-game-sky h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-45 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>添加</span>
+                </button>
+              </form>
+
+              {!items.some((i) => i.creation.sourceProduct === 'home') && (
+                <div className="no-print pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+                  <span className="text-slate-500 font-medium">周末在家也可继续共创同步至本画册</span>
+                  <a
+                    href={buildPortalUrl('home', '/home')}
+                    className="inline-flex items-center gap-1 font-extrabold text-orange-600 hover:underline"
+                  >
+                    <Home className="w-3.5 h-3.5" />
+                    <span>去居家冒险岛 →</span>
+                  </a>
+                </div>
               )}
             </div>
-          </div>
+          </aside>
         </div>
       </main>
 
