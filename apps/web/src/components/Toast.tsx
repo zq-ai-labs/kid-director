@@ -18,8 +18,8 @@ export function useToast() {
 export function ToastBanner({ message }: { message: string | null }) {
   return (
     <div
-      className={`no-print fixed top-[66px] left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-4 z-[55] pointer-events-none transition-all duration-200 ${
-        message ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
+      className={`no-print fixed top-[64px] left-1/2 -translate-x-1/2 sm:top-auto sm:bottom-5 sm:left-5 sm:translate-x-0 z-[55] pointer-events-none transition-all duration-200 ${
+        message ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
       }`}
     >
       {message && (

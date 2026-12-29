@@ -569,13 +569,15 @@ export default function StudentWorkspacePage() {
     .find((v) => v.auditStatus === 'approved' && (v.comicPanels?.length ?? 0) === 3);
 
   const sketchSrc = creation?.sketchUrl || activeTemplate.demoSketchUrl;
+  const hasMultiVersions = versions.length >= 2 && (currentVer?.versionNo ?? 1) >= 2;
+  const effectiveCompareLeft: 'v1' | 'sketch' = hasMultiVersions ? compareLeft : 'sketch';
   const leftImg =
-    compareLeft === 'sketch'
+    effectiveCompareLeft === 'sketch'
       ? sketchSrc
       : v1?.auditStatus === 'approved' && v1.outputUrl
         ? v1.outputUrl
         : activeTemplate.demoDraftUrl;
-  const leftLabel = compareLeft === 'sketch' ? '我的手绘草图' : 'AI 初稿 V1（找破绽）';
+  const leftLabel = effectiveCompareLeft === 'sketch' ? '我的手绘草图' : 'AI 初稿 V1（找破绽）';
   const isPendingAudit = currentVer?.auditStatus === 'pending';
   const isRejectedAudit = currentVer?.auditStatus === 'rejected';
   const rightImg =
@@ -584,7 +586,7 @@ export default function StudentWorkspacePage() {
       : activeTemplate.demoFinalUrl;
   const canShowLionBugPins =
     activeTemplate.code === 'S' &&
-    ((compareLeft === 'v1' && leftImg.includes('/demo/v1.jpg')) ||
+    ((effectiveCompareLeft === 'v1' && leftImg.includes('/demo/v1.jpg')) ||
       (currentVer?.versionNo === 1 && rightImg.includes('/demo/v1.jpg')));
 
   // ========= 交互动作处理 =========
@@ -1568,26 +1570,28 @@ export default function StudentWorkspacePage() {
                             </button>
                           </div>
 
-                          <div className="flex items-center p-0.5 rounded-xl bg-slate-100 text-xs font-bold">
-                            <button
-                              type="button"
-                              onClick={() => setCompareLeft('sketch')}
-                              className={`px-2.5 py-1 rounded-lg ${
-                                compareLeft === 'sketch' ? 'bg-white text-slate-800 shadow-xs' : 'text-slate-500'
-                              }`}
-                            >
-                              对照草图
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setCompareLeft('v1')}
-                              className={`px-2.5 py-1 rounded-lg ${
-                                compareLeft === 'v1' ? 'bg-white text-slate-800 shadow-xs' : 'text-slate-500'
-                              }`}
-                            >
-                              对照 V1
-                            </button>
-                          </div>
+                          {hasMultiVersions && (
+                            <div className="flex items-center p-0.5 rounded-xl bg-slate-100 text-xs font-bold">
+                              <button
+                                type="button"
+                                onClick={() => setCompareLeft('sketch')}
+                                className={`px-2.5 py-1 rounded-lg ${
+                                  effectiveCompareLeft === 'sketch' ? 'bg-white text-slate-800 shadow-xs' : 'text-slate-500'
+                                }`}
+                              >
+                                对照草图
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCompareLeft('v1')}
+                                className={`px-2.5 py-1 rounded-lg ${
+                                  effectiveCompareLeft === 'v1' ? 'bg-white text-slate-800 shadow-xs' : 'text-slate-500'
+                                }`}
+                              >
+                                对照 V1
+                              </button>
+                            </div>
+                          )}
                         </>
                       )}
                     </div>
@@ -1760,7 +1764,7 @@ export default function StudentWorkspacePage() {
                       onPositionChange={setCurtainPos}
                       layout={compareLayout}
                       bugPins={canShowLionBugPins ? activeTemplate.bugPins : []}
-                      showPinsOnLeft={showPins && canShowLionBugPins && compareLeft === 'v1'}
+                      showPinsOnLeft={showPins && canShowLionBugPins && effectiveCompareLeft === 'v1'}
                       showPinsOnRight={showPins && canShowLionBugPins && currentVer?.versionNo === 1}
                       isGenerating={isGenerating}
                       changeNote={
