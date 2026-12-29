@@ -134,6 +134,12 @@ export function createApp(deps: AppDeps): Hono {
     })
   );
 
+  app.use('*', async (c, next) => {
+    await next();
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  });
+
   // V2.3 跨系统实时流式语音标准路由（/api/rt-voice/v1/*）
   app.route('/api/rt-voice/v1', createRtVoiceRoutes(rtVoiceCoordinator));
 

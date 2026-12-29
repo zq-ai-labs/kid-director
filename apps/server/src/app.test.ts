@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { validateSandboxHtml } from '@kid-director/shared';
+import { COURSE_TEMPLATES, validateSandboxHtml } from '@kid-director/shared';
 import { MockModelAdapter } from './adapters/mock.js';
 import { buildDinoVocabSandboxHtml, buildLionRiddleSandboxHtml } from './adapters/sandbox-templates.js';
 import { Sub2ApiModelAdapter } from './adapters/sub2api.js';
@@ -1127,5 +1127,190 @@ describe('KidDirector Core Engine & Guardrails', () => {
       (i) => i.creation.sourceProduct === 'home' && i.creation.versions.some((v) => Boolean(v.htmlCode))
     );
     assert.ok(homeWebapp, 'Published Home sandbox webapp must retain playable htmlCode in SZ-028 archive');
+  });
+
+  it('verifies all 6 course theme demo assets exist on disk and Theme C bugPins are staggered without overlap', () => {
+    const webPublicDir = path.resolve(process.cwd(), '../web/public');
+    assert.equal(COURSE_TEMPLATES.length, 6);
+    for (const tpl of COURSE_TEMPLATES) {
+      for (const relUrl of [tpl.demoSketchUrl, tpl.demoDraftUrl, tpl.demoFinalUrl]) {
+        assert.ok(relUrl.startsWith('/demo/'), `${tpl.code} demo asset must live under /demo/: ${relUrl}`);
+        const absPath = path.join(webPublicDir, relUrl.replace(/^\//, ''));
+        assert.ok(fs.existsSync(absPath), `Missing static asset for theme ${tpl.code}: ${absPath}`);
+        assert.ok(fs.statSync(absPath).size > 200, `Asset looks empty: ${absPath}`);
+      }
+      for (const pin of tpl.bugPins) {
+        if (pin.topPercent !== undefined) assert.ok(pin.topPercent >= 0 && pin.topPercent <= 100);
+        if (pin.bottomPercent !== undefined) assert.ok(pin.bottomPercent >= 0 && pin.bottomPercent <= 100);
+        if (pin.leftPercent !== undefined) assert.ok(pin.leftPercent >= 0 && pin.leftPercent <= 100);
+        if (pin.rightPercent !== undefined) assert.ok(pin.rightPercent >= 0 && pin.rightPercent <= 100);
+      }
+    }
+    const themeC = COURSE_TEMPLATES.find((t) => t.code === 'C')!;
+    assert.equal(themeC.bugPins.length, 3);
+    // 主题 C 1 号与 2 号标点须在垂直方向明显错开（>= 25%）避免标签相撞
+    assert.ok(
+      Math.abs((themeC.bugPins[0]!.topPercent ?? 0) - (themeC.bugPins[1]!.topPercent ?? 0)) >= 25,
+      'Theme C pins #1 and #2 must stay vertically staggered'
+    );
+  });
+
+  it('corrects kid ASR homophones and completes Student->Teacher->Student helper text relay', async () => {
+    const speechRes = await app.request('/api/speech/correct', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rawText: '我要给爷爷画一个深正弯马莲星师机器人',
+        templateCode: 'S',
+        sessionId: 'sess_demo',
+      }),
+    });
+    assert.equal(speechRes.status, 200);
+    const speechJson = (await speechRes.json()) as {
+      correctedText: string;
+      corrections: Array<{ from: string; to: string }>;
+    };
+    assert.ok(speechJson.correctedText.includes('深圳湾'));
+    assert.ok(speechJson.correctedText.includes('马年'));
+    assert.ok(speechJson.correctedText.includes('醒狮'));
+    assert.ok(speechJson.corrections.length >= 3);
+
+    // 助教远程打字协助：学生求救 -> 席位进入 help -> 助教推送修正文本 -> 恢复 active
+    const reqRes = await app.request('/api/seats/seat_demo_02', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestHelperDraft: '画一个深正弯星师泡茶机器人' }),
+    });
+    assert.equal(reqRes.status, 200);
+    const reqJson = (await reqRes.json()) as { seatDetail: { seat: { status: string; helperRequestText: string | null } } };
+    assert.equal(reqJson.seatDetail.seat.status, 'help');
+    assert.equal(reqJson.seatDetail.seat.helperRequestText, '画一个深正弯星师泡茶机器人');
+
+    const pushRes = await app.request('/api/seats/seat_demo_02', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pushHelperText: '画一个深圳湾醒狮泡茶机器人' }),
+    });
+    assert.equal(pushRes.status, 200);
+    const pushJson = (await pushRes.json()) as {
+      seatDetail: { seat: { status: string; helperRequestText: string | null; helperPushedText: string | null } };
+    };
+    assert.equal(pushJson.seatDetail.seat.status, 'active');
+    assert.equal(pushJson.seatDetail.seat.helperRequestText, null);
+    assert.equal(pushJson.seatDetail.seat.helperPushedText, '画一个深圳湾醒狮泡茶机器人');
+  });
+
+  it('enforces V2 rt-voice child hard guardrails: blocks C3 vision ticket, blocks face uploads, clamps I4 & checks If-Match', async () => {
+    const createRes = await app.request('/api/rt-voice/v1/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product: 'class', sessionIdOrCode: '8429', seatId: 'seat_demo_02' }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()) as {
+      sessionId: string;
+      epochs: { policyRev: number };
+      negotiation: { effective: { intelligenceTier: string } };
+    };
+    assert.ok(created.sessionId);
+
+    // 1. 严禁签发 C3 实时视频流 vision ticket
+    const visionTicketRes = await app.request(`/api/rt-voice/v1/sessions/${created.sessionId}/tickets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel: 'vision' }),
+    });
+    assert.ok(visionTicketRes.status >= 400 && visionTicketRes.status < 500, 'C3 vision channel must be rejected');
+
+    // 2. C1 拍照若本地检测到人脸（faceDetectedLocal: true），必须硬拦截 422
+    const faceRes = await app.request('/api/rt-voice/v1/captures', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: created.sessionId,
+        qualityScore: 0.92,
+        faceDetectedLocal: true,
+        targetSeatId: 'seat_demo_02',
+      }),
+    });
+    assert.equal(faceRes.status, 422);
+
+    // 3. If-Match 携带过期 policyRev 必须返 412 冲突
+    const stalePatch = await app.request(`/api/rt-voice/v1/sessions/${created.sessionId}/profile`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'If-Match': '9999' },
+      body: JSON.stringify({ desired: { persona: 'P1' } }),
+    });
+    assert.equal(stalePatch.status, 412);
+
+    // 4. 尝试切换高危自主执行级别 I4 时，服务端必须硬熔断或钳制在安全白名单内（绝不生效 I4）
+    const i4Res = await app.request(`/api/rt-voice/v1/sessions/${created.sessionId}/profile`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'If-Match': String(created.epochs.policyRev) },
+      body: JSON.stringify({ desired: { tier: 'I4' } }),
+    });
+    if (i4Res.status === 200) {
+      const i4Json = (await i4Res.json()) as { effective: { tier: string } };
+      assert.notEqual(i4Json.effective.tier, 'I4');
+    } else {
+      assert.ok(i4Res.status >= 400 && i4Res.status < 500);
+    }
+  });
+
+  it('redacts unapproved pending artwork URLs on Big Screen viewer while preserving safe hand-drawn sketch preview', async () => {
+    const screenRes = await app.request('/api/sessions/8429?viewer=screen');
+    assert.equal(screenRes.status, 200);
+    const overview = (await screenRes.json()) as {
+      seats: Array<{
+        seat: { id: string; nickname: string };
+        creation: {
+          sketchUrl?: string | null;
+          versions: Array<{ auditStatus: string; outputUrl?: string | null }>;
+        } | null;
+      }>;
+    };
+    const seat03 = overview.seats.find((s) => s.seat.id === 'seat_demo_03');
+    assert.ok(seat03, 'Demo seat 03 should exist');
+    const pendingVers = (seat03?.creation?.versions ?? []).filter((v) => v.auditStatus === 'pending');
+    assert.ok(pendingVers.length > 0, 'Demo seat 03 should have a pending review version');
+    for (const v of pendingVers) {
+      assert.ok(!v.outputUrl, 'Pending version outputUrl must be redacted for Big Screen viewer');
+    }
+  });
+
+  it('includes mobile safe-center responsive CSS in both sandbox templates and attaches HTTP security headers', async () => {
+    const dinoHtml = buildDinoVocabSandboxHtml({ hasNewbieGuide: true });
+    const lionHtml = buildLionRiddleSandboxHtml({ goldenFireworks: false });
+    for (const html of [dinoHtml, lionHtml]) {
+      assert.ok(html.includes('@media (max-width: 480px)'));
+      assert.ok(html.includes('align-items: safe center'));
+    }
+
+    const healthRes = await app.request('/api/health');
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(healthRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  });
+
+  it('generates sanitized classroom report & AI teaching insights with structured coaching fields', async () => {
+    const reportRes = await app.request('/api/sessions/8429/report');
+    assert.equal(reportRes.status, 200);
+    const reportJson = (await reportRes.json()) as {
+      groups: Array<{ anonCode: string; nickname: string }>;
+      privacyStatement: string;
+    };
+    assert.ok(reportJson.groups.length >= 4);
+    assert.ok(reportJson.privacyStatement.includes('匿名'));
+
+    const insightsRes = await app.request('/api/sessions/8429/ai-insights', { method: 'POST' });
+    assert.equal(insightsRes.status, 200);
+    const insightsJson = (await insightsRes.json()) as {
+      headline: string;
+      nextTalkTrack: string;
+      showcaseHighlight: string;
+    };
+    assert.ok(insightsJson.headline.length > 5);
+    assert.ok(insightsJson.nextTalkTrack.length > 5);
+    assert.ok(insightsJson.showcaseHighlight.length > 5);
   });
 });
