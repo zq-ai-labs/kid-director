@@ -117,13 +117,13 @@ export const COURSE_TEMPLATES: readonly CourseTemplate[] = [
       '在深圳湾碧海蓝天间穿梭的透明鲸鱼水陆空三栖校车，顶部展开太阳能发光羽翼，车厢里是温馨的阳光玻璃教室，明亮 3D 动画电影质感。',
     sampleCritique:
       '保留鲸鱼校车主体，把灰蒙蒙的天空换成阳光明媚的深圳湾晴空，并在车头加上清晰的太阳能透明机翼。',
-    demoSketchUrl: '/demo/sketch.jpg',
-    demoDraftUrl: '/demo/v1.jpg',
+    demoSketchUrl: '/demo/bus-sketch.svg',
+    demoDraftUrl: '/demo/bus-v1.svg',
     demoFinalUrl: '/demo/bus.jpg',
     bugPins: [
-      { id: 1, label: '检查能源装置是否画清', topPercent: 18, leftPercent: 8 },
-      { id: 2, label: '检查乘客与教室空间是否合理', topPercent: 52, leftPercent: 38 },
-      { id: 3, label: '检查自然生态安全守则', bottomPercent: 22, rightPercent: 6, topPercent: 70 },
+      { id: 1, label: '天空灰暗缺少阳光', topPercent: 14, leftPercent: 8 },
+      { id: 2, label: '车身方正无太阳能羽翼', topPercent: 34, leftPercent: 42 },
+      { id: 3, label: '海边环境单调缺少浪花', bottomPercent: 18, rightPercent: 6, topPercent: 72 },
     ],
     clubWorldTitle: '2050 深圳湾未来生态城 · 全班合体蓝图',
     challengeConstraints: [
@@ -273,7 +273,7 @@ export const COURSE_TEMPLATES: readonly CourseTemplate[] = [
       '深圳湾金色夕阳下的红树林与洁白优雅的白鹭振翅起飞，画面清澈透亮，上方天空留出干净简洁的公益海报标题留白区，现代绘本海报构图。',
     sampleCritique:
       '保留红树林和展翅白鹭的主体，去掉画面上乱码英文字母，让夕阳水面反光更温暖透亮。',
-    demoSketchUrl: '/demo/sketch.jpg',
+    demoSketchUrl: '/demo/mangrove-sketch.svg',
     demoDraftUrl: '/demo/v1.jpg',
     demoFinalUrl: '/demo/mangrove.jpg',
     bugPins: [

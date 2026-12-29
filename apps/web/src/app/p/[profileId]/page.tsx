@@ -19,10 +19,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type {
-  GrowthArchiveItem,
-  GrowthArchiveView,
-  ParentGrowthSummaryResponse,
+import {
+  getCourseTemplate,
+  type GrowthArchiveItem,
+  type GrowthArchiveView,
+  type ParentGrowthSummaryResponse,
 } from '@kid-director/shared';
 import { api, resolveMediaUrl } from '@/lib/api';
 import { buildPortalUrl } from '@/lib/portals';
@@ -239,14 +240,19 @@ export default function ParentArchivePage() {
   const firstVer = versions[0];
   const finalVer = versions[versions.length - 1];
 
+  const activeTemplate = getCourseTemplate(activeItem?.creation.templateCode ?? 'S');
+  const fallbackSketch = activeTemplate?.demoSketchUrl ?? '/demo/sketch.jpg';
+  const fallbackDraft = activeTemplate?.demoDraftUrl ?? '/demo/v1.jpg';
+  const fallbackFinal = activeTemplate?.demoFinalUrl ?? '/demo/v2.jpg';
+
   const hasMultipleVersions = versions.length >= 2;
   const effectiveCompareMode = hasMultipleVersions ? compareMode : 'sketch_v2';
   const leftImg =
     effectiveCompareMode === 'sketch_v2'
-      ? activeItem?.creation.sketchUrl || '/demo/sketch.jpg'
-      : firstVer?.outputUrl || '/demo/v1.jpg';
+      ? activeItem?.creation.sketchUrl || fallbackSketch
+      : firstVer?.outputUrl || fallbackDraft;
   const leftLabel = effectiveCompareMode === 'sketch_v2' ? '纸面草图' : 'AI 初稿';
-  const rightImg = finalVer?.outputUrl || '/demo/v2.jpg';
+  const rightImg = finalVer?.outputUrl || fallbackFinal;
 
   const handleExportLongImage = async () => {
     if (!activeItem || exporting) return;
@@ -299,8 +305,8 @@ export default function ParentArchivePage() {
 
       // 下方双对比小图：手绘草图 + AI 初稿
       const [sketchPhoto, draftPhoto] = await Promise.all([
-        loadImage(resolveMediaUrl(activeItem.creation.sketchUrl || '/demo/sketch.jpg')),
-        loadImage(resolveMediaUrl(firstVer?.outputUrl || '/demo/v1.jpg')),
+        loadImage(resolveMediaUrl(activeItem.creation.sketchUrl || fallbackSketch)),
+        loadImage(resolveMediaUrl(firstVer?.outputUrl || fallbackDraft)),
       ]);
 
       ctx.save();

@@ -127,7 +127,7 @@ const PORTAL_LOCKED_MODULES: LockedWorldModule[] = [
   {
     id: 'detective_ai',
     title: '挑战 AI 侦探社',
-    subtitle: '组队给“爱犯糊涂的 AI”找物理、逻辑与科学破绽',
+    subtitle: '组队给“爱犯糊涂的 AI”找物理与逻辑破绽',
     category: 'stem',
     categoryLabel: '学科探究',
     unlockTag: '即将上线',
@@ -487,6 +487,9 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
       {/* 锁定模块探索预告弹窗（支持左右连翻 + 筹备进度条 + 许愿计数） */}
       {selected && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={selected.title}
           className="fixed inset-0 z-[60] bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setSelectedId(null)}
         >
@@ -583,7 +586,10 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
                   </span>
                 </button>
                 {visibleModules.length > 1 && (
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="px-2 py-1 rounded-xl bg-sky-50 border border-sky-200/80 text-[11px] font-mono font-extrabold text-sky-700 tabular-nums">
+                      {selectedIndex + 1}/{visibleModules.length}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
@@ -591,7 +597,7 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
                         setSelectedId(visibleModules[prevIdx]!.id);
                       }}
                       aria-label="上一个锁定世界"
-                      className="btn-game btn-game-white w-11 h-11 rounded-2xl flex items-center justify-center"
+                      className="btn-game btn-game-white w-10 h-11 rounded-2xl flex items-center justify-center"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
@@ -602,7 +608,7 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
                         setSelectedId(visibleModules[nextIdx]!.id);
                       }}
                       aria-label="下一个锁定世界"
-                      className="btn-game btn-game-white w-11 h-11 rounded-2xl flex items-center justify-center"
+                      className="btn-game btn-game-white w-10 h-11 rounded-2xl flex items-center justify-center"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>

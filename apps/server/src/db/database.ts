@@ -350,6 +350,28 @@ export class KidDirectorDatabase {
            WHERE id = 'sess_demo'`
         )
         .run();
+      // 幂等修复旧库中 01 组与 04 组演示素材跨主题穿帮（鲸鱼校车/红树林各自独立草图与初稿）
+      this.db
+        .prepare(
+          `UPDATE creations
+           SET sketch_url = '/demo/bus-sketch.svg'
+           WHERE id = 'cr_demo_01' AND (sketch_url IS NULL OR sketch_url = '/demo/sketch.jpg')`
+        )
+        .run();
+      this.db
+        .prepare(
+          `UPDATE creation_versions
+           SET output_url = '/demo/bus-v1.svg'
+           WHERE id = 'ver_d1_1' AND output_url = '/demo/v1.jpg'`
+        )
+        .run();
+      this.db
+        .prepare(
+          `UPDATE creations
+           SET sketch_url = '/demo/mangrove-sketch.svg'
+           WHERE id = 'cr_demo_04' AND (sketch_url IS NULL OR sketch_url = '/demo/sketch.jpg')`
+        )
+        .run();
       this.ensureDemoPeerFeedbacks();
       return;
     }
@@ -521,9 +543,9 @@ export class KidDirectorDatabase {
        VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`
     );
 
-    // 01 组：已定稿（非醒狮主题不误挂醒狮草图）
-    insCreation.run('cr_demo_01', 'seat_demo_01', 'prof_sz027', 'A', '深圳湾鲸鱼水陆空校车', null, 1, nowIso, nowIso);
-    insVer.run('ver_d1_1', 'cr_demo_01', 1, '画一台鲸鱼校车', '深圳湾透明鲸鱼水陆空三栖校车', null, '/demo/v1.jpg', 'approved', null, nowIso);
+    // 01 组：已定稿（主题 A 鲸鱼校车独立手绘草图与 V1 阴天方正初稿，彻底零穿帮）
+    insCreation.run('cr_demo_01', 'seat_demo_01', 'prof_sz027', 'A', '深圳湾鲸鱼水陆空校车', '/demo/bus-sketch.svg', 1, nowIso, nowIso);
+    insVer.run('ver_d1_1', 'cr_demo_01', 1, '画一台鲸鱼校车', '深圳湾透明鲸鱼水陆空三栖校车', null, '/demo/bus-v1.svg', 'approved', null, nowIso);
     insVer.run('ver_d1_2', 'cr_demo_01', 2, null, '深圳湾透明鲸鱼水陆空三栖校车', '把灰暗天空换成晴朗深圳湾海面，并加上透明太阳能机翼', '/demo/bus.jpg', 'approved', null, nowIso);
     insRef.run(
       'cr_demo_01',
@@ -592,8 +614,8 @@ export class KidDirectorDatabase {
       nowIso
     );
 
-    // 04 组：请求助教代打字例（非醒狮主题不误挂醒狮草图）
-    insCreation.run('cr_demo_04', 'seat_demo_04', 'prof_sz030', 'D', '保护深圳湾红树林与白鹭', null, 0, nowIso, nowIso);
+    // 04 组：请求助教代打字例（主题 D 红树林专属手绘草图）
+    insCreation.run('cr_demo_04', 'seat_demo_04', 'prof_sz030', 'D', '保护深圳湾红树林与白鹭', '/demo/mangrove-sketch.svg', 0, nowIso, nowIso);
     insVer.run(
       'ver_d4_1',
       'cr_demo_04',

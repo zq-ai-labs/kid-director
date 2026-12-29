@@ -963,8 +963,8 @@ export default function StudentWorkspacePage() {
             <img src="/mascots/director-listening.jpg" alt="请看大屏" className="w-full h-full object-cover" />
           </div>
           <h2 className="text-2xl font-black text-slate-800 mb-2">请抬头看教室大屏</h2>
-          <p className="text-sm font-medium text-slate-500 max-w-sm leading-relaxed mb-5">
-            主讲老师正在讲解关键小技巧，你的草图与修改进度已安全自动保存，解锁后立刻继续！
+          <p className="text-sm font-medium text-slate-500 max-w-md leading-relaxed mb-5">
+            主讲老师正在讲解关键小技巧，你的草图与修改进度已自动保存，解锁后立刻继续！
           </p>
           <span className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white border border-sky-200 text-xs font-bold text-slate-600 shadow-xs">
             <Lock className="w-3.5 h-3.5 text-orange-500" />

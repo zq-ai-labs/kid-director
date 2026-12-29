@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <linearGradient id="sketchPaper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFDF8"/>
+      <stop offset="100%" stop-color="#F6F0E4"/>
+    </linearGradient>
+    <filter id="pencil" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="3" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <pattern id="lines" width="1280" height="48" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="47" x2="1280" y2="47" stroke="#E2ECE4" stroke-width="1.5"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="720" fill="url(#sketchPaper)"/>
+  <rect width="1280" height="720" fill="url(#lines)" opacity="0.8"/>
+  <line x1="112" y1="0" x2="112" y2="720" stroke="#F4B6B6" stroke-width="2" opacity="0.6"/>
+
+  <g filter="url(#pencil)">
+    <!-- 朝阳与暖色天际 -->
+    <circle cx="980" cy="146" r="64" fill="#FDE68A" stroke="#F59E0B" stroke-width="6"/>
+    <!-- 展翅起飞的洁白白鹭（蜡笔简笔画） -->
+    <path d="M 480 236 C 532 162, 620 156, 676 226 C 632 232, 586 244, 540 264 Z" fill="#FFFFFF" stroke="#0F766E" stroke-width="5.5" stroke-linejoin="round"/>
+    <path d="M 556 264 C 608 214, 706 190, 774 234 C 718 264, 650 286, 586 296 Z" fill="#FFFFFF" stroke="#0F766E" stroke-width="5.5" stroke-linejoin="round"/>
+    <path d="M 526 268 C 510 284, 488 292, 466 286" fill="none" stroke="#F97316" stroke-width="6" stroke-linecap="round"/>
+    <circle cx="516" cy="272" r="5" fill="#1E293B"/>
+
+    <!-- 第二只小飞鸟 -->
+    <path d="M 300 182 Q 332 146 364 176 Q 396 146 428 182" fill="none" stroke="#0F766E" stroke-width="5.5" stroke-linecap="round"/>
+
+    <!-- 红树林茂密树冠与拱形支柱根 -->
+    <g stroke="#15803D" stroke-width="6" stroke-linejoin="round">
+      <path d="M 164 468 C 144 378, 224 312, 314 334 C 366 282, 476 298, 498 370 C 554 376, 574 446, 514 472 Z" fill="#86EFAC" fill-opacity="0.82"/>
+      <path d="M 744 476 C 722 396, 792 332, 872 346 C 928 294, 1036 312, 1068 380 C 1134 392, 1146 460, 1084 480 Z" fill="#4ADE80" fill-opacity="0.78"/>
+    </g>
+    <!-- 拱形气根（红树林标志性特征） -->
+    <g stroke="#92400E" stroke-width="6.5" fill="none" stroke-linecap="round">
+      <path d="M 320 468 Q 272 512 246 566"/>
+      <path d="M 340 468 Q 334 522 326 570"/>
+      <path d="M 362 468 Q 408 512 436 566"/>
+      <path d="M 880 476 Q 832 520 806 572"/>
+      <path d="M 906 476 Q 904 526 902 574"/>
+      <path d="M 932 476 Q 978 520 1004 572"/>
+    </g>
+
+    <!-- 深圳湾碧蓝湿地水面 -->
+    <path d="M 118 574 Q 210 546 302 574 T 486 574 T 670 574 T 854 574 T 1038 574 T 1222 574" fill="none" stroke="#0EA5E9" stroke-width="8" stroke-linecap="round"/>
+    <path d="M 150 630 Q 250 600 350 630 T 550 630 T 750 630 T 950 630 T 1150 630" fill="none" stroke="#38BDF8" stroke-width="7" stroke-linecap="round"/>
+  </g>
+</svg>

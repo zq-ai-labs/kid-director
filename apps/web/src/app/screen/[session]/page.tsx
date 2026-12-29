@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import {
   HONOR_BADGES,
+  getCourseTemplate,
   type LiveEasterEggResponse,
   type ScreenMode,
   type SeatDetail,
@@ -369,11 +370,20 @@ export default function ScreenShowcasePage() {
 
   const { session, template } = overview;
   const { seat, creation, reflection } = activeSeatDetail;
+  const workTemplate = getCourseTemplate(creation?.templateCode ?? template.code) ?? template;
   const versions = creation?.versions ?? [];
   const v1 = versions[0];
   const latest = versions[versions.length - 1];
   const screenMode = session.screenMode;
   const showPins = session.showBugPins;
+  const v1ImgUrl = v1?.outputUrl || workTemplate.demoDraftUrl;
+  const canShowWorkBugPins =
+    workTemplate.bugPins.length > 0 && v1ImgUrl === workTemplate.demoDraftUrl;
+  const resolvedSketchUrl =
+    creation?.sketchUrl ||
+    (workTemplate.code === 'S' || workTemplate.code === 'A' || workTemplate.code === 'D'
+      ? workTemplate.demoSketchUrl
+      : null);
 
   const setScreenMode = async (mode: ScreenMode) => {
     try {
@@ -541,7 +551,7 @@ export default function ScreenShowcasePage() {
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>单路 Live 识草图彩蛋</span>
+              <span>现场识草图彩蛋</span>
             </button>
             <button
               type="button"
@@ -905,7 +915,7 @@ export default function ScreenShowcasePage() {
                     </span>
                   </div>
                   <div className="text-xs text-white/55 mt-0.5">
-                    《{seat.workTitle}》 · {template.tag} · 档案 {seat.anonCode}
+                    《{seat.workTitle}》 · {workTemplate.tag} · 档案 {seat.anonCode}
                   </div>
                 </div>
               </div>
@@ -1009,14 +1019,30 @@ export default function ScreenShowcasePage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <figure className="space-y-3">
                 <div className="relative aspect-[16/9] rounded-2xl overflow-hidden ring-1 ring-white/15 shadow-2xl">
-                  <img
-                    src={resolveMediaUrl(creation?.sketchUrl || template.demoSketchUrl)}
-                    alt="手绘草图"
-                    className="w-full h-full object-cover"
-                  />
+                  {resolvedSketchUrl ? (
+                    <img
+                      src={resolveMediaUrl(resolvedSketchUrl)}
+                      alt="手绘草图"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-[#FFFDF7] to-[#F3ECD9] text-slate-800 p-5 flex flex-col justify-between">
+                      <div className="text-[11px] font-black text-amber-700 tracking-wide">
+                        小导演原始语音构思手稿
+                      </div>
+                      <p className="text-sm font-bold text-slate-700 leading-relaxed line-clamp-4">
+                        “{reflection?.ideaText || v1?.confirmedText || seat.workTitle}”
+                      </p>
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        {workTemplate.tag} · {seat.nickname}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <figcaption className="flex items-center justify-between text-xs px-1">
-                  <span className="font-semibold text-white">01 · 纸面手绘草图</span>
+                  <span className="font-semibold text-white">
+                    {resolvedSketchUrl ? '01 · 纸面手绘草图' : '01 · 原始语音构思'}
+                  </span>
                   <span className="text-white/45">100% 人类原始脑洞</span>
                 </figcaption>
               </figure>
@@ -1024,24 +1050,30 @@ export default function ScreenShowcasePage() {
               <figure className="space-y-3">
                 <div className="relative aspect-[16/9] rounded-2xl overflow-hidden ring-1 ring-white/15 shadow-2xl">
                   <img
-                    src={resolveMediaUrl(v1?.outputUrl || template.demoDraftUrl)}
+                    src={resolveMediaUrl(v1ImgUrl)}
                     alt="AI 初稿"
                     className="w-full h-full object-cover"
                   />
-                  <BugPinsOverlay pins={template.bugPins} visible={showPins} compact />
+                  {canShowWorkBugPins && (
+                    <BugPinsOverlay pins={workTemplate.bugPins} visible={showPins} compact />
+                  )}
                 </div>
                 <figcaption className="flex items-center justify-between text-xs px-1">
                   <span className="font-semibold text-white/80">02 · AI 初稿（抓错对比基准）</span>
-                  <button type="button" onClick={togglePins} className="text-[#E06D3B] hover:underline">
-                    {showPins ? '隐藏标点' : '显示标点'}
-                  </button>
+                  {canShowWorkBugPins ? (
+                    <button type="button" onClick={togglePins} className="text-[#E06D3B] hover:underline">
+                      {showPins ? '隐藏标点' : '显示标点'}
+                    </button>
+                  ) : (
+                    <span className="text-white/45">AI 首次直出</span>
+                  )}
                 </figcaption>
               </figure>
 
               <figure className="space-y-3">
                 <div className="relative aspect-[16/9] rounded-2xl overflow-hidden ring-2 ring-[#E06D3B]/80 shadow-[0_0_40px_rgba(224,109,59,0.22)]">
                   <img
-                    src={resolveMediaUrl(latest?.outputUrl || template.demoFinalUrl)}
+                    src={resolveMediaUrl(latest?.outputUrl || workTemplate.demoFinalUrl)}
                     alt="最终定稿"
                     className="w-full h-full object-cover"
                   />
