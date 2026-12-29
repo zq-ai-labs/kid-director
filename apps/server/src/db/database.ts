@@ -521,8 +521,8 @@ export class KidDirectorDatabase {
        VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`
     );
 
-    // 01 组：已定稿
-    insCreation.run('cr_demo_01', 'seat_demo_01', 'prof_sz027', 'A', '深圳湾鲸鱼水陆空校车', '/demo/sketch.jpg', 1, nowIso, nowIso);
+    // 01 组：已定稿（非醒狮主题不误挂醒狮草图）
+    insCreation.run('cr_demo_01', 'seat_demo_01', 'prof_sz027', 'A', '深圳湾鲸鱼水陆空校车', null, 1, nowIso, nowIso);
     insVer.run('ver_d1_1', 'cr_demo_01', 1, '画一台鲸鱼校车', '深圳湾透明鲸鱼水陆空三栖校车', null, '/demo/v1.jpg', 'approved', null, nowIso);
     insVer.run('ver_d1_2', 'cr_demo_01', 2, null, '深圳湾透明鲸鱼水陆空三栖校车', '把灰暗天空换成晴朗深圳湾海面，并加上透明太阳能机翼', '/demo/bus.jpg', 'approved', null, nowIso);
     insRef.run(
@@ -592,8 +592,8 @@ export class KidDirectorDatabase {
       nowIso
     );
 
-    // 04 组：请求助教代打字例
-    insCreation.run('cr_demo_04', 'seat_demo_04', 'prof_sz030', 'D', '保护深圳湾红树林与白鹭', '/demo/sketch.jpg', 0, nowIso, nowIso);
+    // 04 组：请求助教代打字例（非醒狮主题不误挂醒狮草图）
+    insCreation.run('cr_demo_04', 'seat_demo_04', 'prof_sz030', 'D', '保护深圳湾红树林与白鹭', null, 0, nowIso, nowIso);
     insVer.run(
       'ver_d4_1',
       'cr_demo_04',

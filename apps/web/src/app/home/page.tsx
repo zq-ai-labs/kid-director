@@ -3,17 +3,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  ArrowLeft,
+  ArrowRight,
   BookOpen,
   Camera,
   Cpu,
   KeyRound,
   Lock,
+  LogOut,
   Mic,
   RefreshCw,
   Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Star,
   Unlock,
   Video,
   VideoOff,
@@ -33,7 +37,6 @@ import { ApiError, api } from '@/lib/api';
 import { buildPortalUrl } from '@/lib/portals';
 import { useRtVoice } from '@/lib/rt-voice/useRtVoice';
 import { useHomeRealtimeWs } from '@/lib/useHomeRealtimeWs';
-import { AppHeader } from '@/components/AppHeader';
 import {
   FeynmanAdventureStage,
   FloatingQuestBar,
@@ -213,6 +216,8 @@ export default function HomeCompanionPage() {
   const router = useRouter();
   const { message, showToast } = useToast();
 
+  const [homeScene, setHomeScene] = useState<'lobby' | 'play'>('lobby');
+  const [voiceDrawerOpen, setVoiceDrawerOpen] = useState(false);
   const [mode, setMode] = useState<HomeCompanionMode>('create');
   const [leftVisualTab, setLeftVisualTab] = useState<'mascot' | 'camera'>('mascot');
   const [questBatch, setQuestBatch] = useState(0);
@@ -682,6 +687,7 @@ export default function HomeCompanionPage() {
         tone: 'orange',
         onTrigger: () => {
           switchMode('create');
+          setHomeScene('play');
           void handleDispatchSandboxTool();
         },
       },
@@ -693,6 +699,7 @@ export default function HomeCompanionPage() {
         tone: 'violet',
         onTrigger: () => {
           switchMode('create');
+          setHomeScene('play');
           void handleInterruptSteer();
         },
       },
@@ -704,6 +711,7 @@ export default function HomeCompanionPage() {
         tone: 'sky',
         onTrigger: () => {
           switchMode('feynman');
+          setHomeScene('play');
           handleSwitchFeynmanTopic('meeting', '数学 · 行程相遇');
         },
       },
@@ -717,6 +725,7 @@ export default function HomeCompanionPage() {
         tone: 'mint',
         onTrigger: () => {
           switchMode('feynman');
+          setHomeScene('play');
           handleSwitchFeynmanTopic('chicken_rabbit', '数学 · 鸡兔同笼');
         },
       },
@@ -728,6 +737,7 @@ export default function HomeCompanionPage() {
         tone: 'sky',
         onTrigger: () => {
           switchMode('feynman');
+          setHomeScene('play');
           handleSwitchFeynmanTopic('circuit', '科学 · 串联与并联');
         },
       },
@@ -739,6 +749,7 @@ export default function HomeCompanionPage() {
         tone: 'orange',
         onTrigger: () => {
           switchMode('feynman');
+          setHomeScene('play');
           handleSwitchFeynmanTopic('poetry', '语文 · 春风又绿');
         },
       },
@@ -761,27 +772,108 @@ export default function HomeCompanionPage() {
 
   return (
     <div className="min-h-screen game-world-home flex flex-col">
-      <AppHeader
-        active="home"
-        profileCode={PROFILE_CODE}
-        wsConnected={wsStatus.connected}
-        rightSlot={
-          <div className="flex items-center gap-2">
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>仅实时识图 · 零落盘</span>
-            </span>
+      {/* 唯一 1 行 56px 居家冒险 HUD（彻底告别多层顶栏叠罗汉） */}
+      <header className="sticky top-0 z-40 h-14 bg-white/88 backdrop-blur-xl border-b-2 border-white/80 shadow-[0_6px_20px_rgba(30,58,108,0.06)]">
+        <div className="max-w-7xl h-full mx-auto px-3 sm:px-5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {homeScene === 'lobby' ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-sky-600 text-white flex items-center justify-center shadow-[0_3px_0_#0369a1] shrink-0">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 leading-tight">
+                  <div className="text-sm font-black text-slate-800 truncate">闪电猫居家冒险岛</div>
+                  <div className="text-[11px] font-bold text-slate-400 flex items-center gap-1.5">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        wsStatus.connected ? 'bg-emerald-500' : 'bg-amber-400 animate-pulse'
+                      }`}
+                    />
+                    <span>档案 {PROFILE_CODE} · 零落盘护眼伴学</span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setVoiceDrawerOpen(false);
+                  setHomeScene('lobby');
+                }}
+                className="btn-game btn-game-white h-9 px-3.5 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>回营地</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center justify-center min-w-0">
+            {homeScene === 'play' && (
+              <span
+                data-rt-anchor="home.modeSwitch"
+                className={`px-4 py-1 rounded-full text-xs sm:text-sm font-black border ${
+                  mode === 'create'
+                    ? 'bg-orange-50 border-orange-200 text-orange-700'
+                    : 'bg-sky-50 border-sky-200 text-sky-800'
+                }`}
+              >
+                {mode === 'create' ? '创意魔法台 · 实时共创' : '费曼小老师 · 绝不直接报答案'}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden md:flex items-center gap-2 h-9 px-3 rounded-full bg-amber-50 border border-amber-200 text-xs font-extrabold text-amber-900">
+              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+              <span className="font-mono">{earnedStars}</span>
+              <span className="text-amber-300">|</span>
+              <span className="text-[11px] font-bold text-slate-600">
+                护眼 {usedMin}/{limitMin}m
+              </span>
+            </div>
+
+            {homeScene === 'play' && (
+              <button
+                type="button"
+                onClick={() => setVoiceDrawerOpen((v) => !v)}
+                className={`btn-game h-9 px-3 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 ${
+                  rtVoice.micActive
+                    ? 'btn-game-orange'
+                    : voiceDrawerOpen
+                      ? 'btn-game-sky'
+                      : 'btn-game-white'
+                }`}
+              >
+                <Mic className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {rtVoice.micActive ? '倾听中' : voiceDrawerOpen ? '收起语音' : '实时语音'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setShowPinDrawer(true)}
-              className="btn-game btn-game-white px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
+              className="btn-game btn-game-white h-9 px-3 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5"
             >
               <Lock className="w-3.5 h-3.5 text-orange-500" />
-              <span>家长护栏</span>
+              <span className="hidden sm:inline">家长护栏</span>
             </button>
+
+            {homeScene === 'lobby' && (
+              <button
+                type="button"
+                onClick={() => router.push('/')}
+                className="btn-game btn-game-white h-9 px-3 rounded-full text-xs font-extrabold text-slate-500 hover:text-rose-600 inline-flex items-center gap-1"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>退出</span>
+              </button>
+            )}
           </div>
-        }
-      />
+        </div>
+      </header>
 
       {limitReached && !showPinDrawer && (
         <div className="fixed inset-0 z-40 bg-[#F6F5F2]/95 backdrop-blur-xl flex flex-col items-center justify-center p-8 text-center">
@@ -990,118 +1082,159 @@ export default function HomeCompanionPage() {
         </div>
       )}
 
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
-        {/* 顶部游戏 HUD 成长条 + 双模式大切换胶囊 */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <StarEnergyBar
-            stars={earnedStars}
-            streakDays={3}
-            badgeTitle={feynmanBoard.solvedByChild ? '费曼小讲师已点亮' : '闪电猫小导演 · ' + PROFILE_CODE}
-          />
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div
-              data-rt-anchor="home.modeSwitch"
-              className="flex items-center p-1 rounded-2xl bg-white/90 border-2 border-white shadow-[0_6px_18px_rgba(30,58,108,0.08)] text-xs gap-1"
+      {/* 按需浮层展开的实时语音控制台（默认收起，不占主屏任何垂直空间） */}
+      {homeScene === 'play' && voiceDrawerOpen && (
+        <div className="fixed top-16 right-4 left-4 sm:left-auto sm:w-[700px] z-40">
+          <div className="relative shadow-2xl rounded-3xl">
+            <button
+              type="button"
+              onClick={() => setVoiceDrawerOpen(false)}
+              className="absolute -top-2.5 -right-2.5 z-10 w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center shadow-lg hover:bg-slate-700"
+              title="收起语音控制台"
             >
+              <X className="w-4 h-4" />
+            </button>
+            <RtVoiceControlBar
+              product="home"
+              connected={rtVoice.connected}
+              connecting={rtVoice.connecting}
+              epochs={rtVoice.epochs}
+              negotiation={rtVoice.negotiation}
+              budget={rtVoice.budget}
+              engineRuntime={rtVoice.engineRuntime}
+              micMode={rtVoice.micMode}
+              micActive={rtVoice.micActive}
+              vadSpeaking={rtVoice.vadSpeaking}
+              timeline={rtVoice.timeline}
+              jobs={rtVoice.jobs}
+              lastNotice={rtVoice.lastNotice}
+              quickChips={homeQuickChips}
+              onClearNotice={rtVoice.clearNotice}
+              onPatchProfile={rtVoice.patchProfile}
+              onResumeControl={rtVoice.resumeControl}
+              onStartMic={rtVoice.startMic}
+              onStopMic={rtVoice.stopMic}
+              onSendUtterance={(text) => {
+                const nowStr = new Date().toTimeString().slice(0, 5);
+                const kidMsg: HomeChatMessage = {
+                  id: `kid_rt_${Date.now()}`,
+                  who: 'kid',
+                  time: nowStr,
+                  text,
+                };
+                if (modeRef.current === 'feynman') {
+                  setFeynmanMessages((prev) => [...prev, kidMsg]);
+                } else {
+                  setCreateMessages((prev) => [...prev, kidMsg]);
+                }
+                rtVoice.sendUtterance(text);
+              }}
+              onBargeIn={() => rtVoice.triggerBargeIn()}
+              onRecallTimeline={() => rtVoice.recallTimeline()}
+              onPurgePrivacy={rtVoice.purgePrivacy}
+              onUploadCaptureC1={rtVoice.uploadCaptureC1}
+              onCapturedImageAccepted={(resp) => {
+                setSketchSummary(
+                  `C1 高清草图已安全采录（质量 ${Math.round(resp.qualityScore * 100)}%，已通过本地人脸拒拍与 EXIF 清除）`
+                );
+                setVoiceDrawerOpen(false);
+                showToast('C1 纸面草图已安全采录！');
+              }}
+            />
+          </div>
+        </div>
+      )}
+      <GuideOverlay highlight={rtVoice.activeGuide} onDismiss={rtVoice.clearGuide} />
+
+      {homeScene === 'lobby' ? (
+        <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-7 space-y-6">
+          {/* 营地大迎宾卡 */}
+          <section className="game-card p-6 sm:p-7 flex flex-col sm:flex-row items-center gap-6">
+            <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-[28px] overflow-hidden border-[3px] border-white shadow-[0_14px_28px_rgba(30,58,108,0.16)] bg-sky-50 anim-float-slow shrink-0">
+              <img
+                src="/mascots/director-hero.jpg"
+                alt="闪电猫伴学伙伴"
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="flex-1 text-center sm:text-left space-y-2">
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                <StarEnergyBar
+                  stars={earnedStars}
+                  streakDays={3}
+                  badgeTitle={feynmanBoard.solvedByChild ? '费曼小讲师已点亮' : '闪电猫小导演 · ' + PROFILE_CODE}
+                />
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-black text-slate-800">
+                今天想去哪座岛屿冒险？
+              </h1>
+              <p className="text-xs sm:text-sm font-medium text-slate-500 leading-relaxed">
+                选择一个独立场景进入专注玩耍，随时可以点左上角「回营地」切换玩法，所有实时画面绝不写盘留存！
+              </p>
+            </div>
+          </section>
+
+          {/* 双大场景岛屿入口 */}
+          <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="game-card p-6 flex flex-col justify-between space-y-5">
+              <div className="space-y-3">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-100 text-orange-700 text-xs font-extrabold">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  场景一 · 创意魔法台
+                </span>
+                <h2 className="text-xl font-black text-slate-800">语音造互动小网页 & 随时打断改特效</h2>
+                <p className="text-xs font-medium text-slate-500 leading-relaxed">
+                  举起纸面草图给闪电猫看，一句话生成可玩的猜灯谜/科普网页，中途随时开口让它换背景特效，作品同步回成长画册！
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   switchMode('create');
-                  rtVoice.notifyGuideStepVerified('home.switch_mode', '已由你亲手切到创意共创模式！');
+                  setHomeScene('play');
                 }}
-                className={`btn-game px-3.5 py-2 rounded-xl font-extrabold flex items-center gap-1.5 ${
-                  mode === 'create' ? 'btn-game-orange' : 'text-slate-500 hover:text-slate-800'
-                }`}
+                className="btn-game btn-game-orange w-full h-13 rounded-2xl text-base font-black inline-flex items-center justify-center gap-2"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>创意魔法台</span>
+                <Sparkles className="w-4 h-4" />
+                <span>进入创意魔法台</span>
+                <ArrowRight className="w-4 h-4 stroke-[2.5]" />
               </button>
+            </div>
+
+            <div className="game-card p-6 flex flex-col justify-between space-y-5">
+              <div className="space-y-3">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100 text-sky-700 text-xs font-extrabold">
+                  <BookOpen className="w-3.5 h-3.5" />
+                  场景二 · 费曼小老师白板
+                </span>
+                <h2 className="text-xl font-black text-slate-800">4 学科互动白板 · 讲给 AI 听绝不报答案</h2>
+                <p className="text-xs font-medium text-slate-500 leading-relaxed">
+                  行程相遇、鸡兔同笼、串联并联、古诗炼字 4 大趣味动态画板！你当小老师给闪电猫讲思路，想偷懒问答案会被温柔拦住哦。
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   switchMode('feynman');
-                  rtVoice.notifyGuideStepVerified('home.switch_mode', '已由你亲手切到费曼讲题白板！');
+                  setHomeScene('play');
                 }}
-                className={`btn-game px-3.5 py-2 rounded-xl font-extrabold flex items-center gap-1.5 ${
-                  mode === 'feynman' ? 'btn-game-sky' : 'text-slate-500 hover:text-slate-800'
-                }`}
+                className="btn-game btn-game-sky w-full h-13 rounded-2xl text-base font-black inline-flex items-center justify-center gap-2"
               >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>费曼小老师（禁报答案）</span>
+                <BookOpen className="w-4 h-4" />
+                <span>进入费曼小老师白板</span>
+                <ArrowRight className="w-4 h-4 stroke-[2.5]" />
               </button>
             </div>
+          </section>
 
-            <div className="hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white/90 border-2 border-white shadow-xs text-xs">
-              <span className="font-bold text-slate-500">护眼时长</span>
-              <span className="font-mono font-black text-slate-800">
-                {usedMin}/{limitMin}m
-              </span>
-              <div className="w-12 h-2 rounded-full bg-sky-100 overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-sky-400 to-orange-500 rounded-full transition-all"
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* 去工程化游戏语音胶囊（内置快捷指令破冰条 + 折叠家长/助教控制台） */}
-        <RtVoiceControlBar
-          product="home"
-          connected={rtVoice.connected}
-          connecting={rtVoice.connecting}
-          epochs={rtVoice.epochs}
-          negotiation={rtVoice.negotiation}
-          budget={rtVoice.budget}
-          engineRuntime={rtVoice.engineRuntime}
-          micMode={rtVoice.micMode}
-          micActive={rtVoice.micActive}
-          vadSpeaking={rtVoice.vadSpeaking}
-          timeline={rtVoice.timeline}
-          jobs={rtVoice.jobs}
-          lastNotice={rtVoice.lastNotice}
-          quickChips={homeQuickChips}
-          onClearNotice={rtVoice.clearNotice}
-          onPatchProfile={rtVoice.patchProfile}
-          onResumeControl={rtVoice.resumeControl}
-          onStartMic={rtVoice.startMic}
-          onStopMic={rtVoice.stopMic}
-          onSendUtterance={(text) => {
-            const nowStr = new Date().toTimeString().slice(0, 5);
-            const kidMsg: HomeChatMessage = {
-              id: `kid_rt_${Date.now()}`,
-              who: 'kid',
-              time: nowStr,
-              text,
-            };
-            if (modeRef.current === 'feynman') {
-              setFeynmanMessages((prev) => [...prev, kidMsg]);
-            } else {
-              setCreateMessages((prev) => [...prev, kidMsg]);
-            }
-            rtVoice.sendUtterance(text);
-          }}
-          onBargeIn={() => rtVoice.triggerBargeIn()}
-          onRecallTimeline={() => rtVoice.recallTimeline()}
-          onPurgePrivacy={rtVoice.purgePrivacy}
-          onUploadCaptureC1={rtVoice.uploadCaptureC1}
-          onCapturedImageAccepted={(resp) => {
-            setSketchSummary(
-              `C1 高清草图已安全采录（质量 ${Math.round(resp.qualityScore * 100)}%，已通过本地人脸拒拍与 EXIF 清除）`
-            );
-            showToast('C1 纸面草图已安全采录！');
-          }}
-        />
-        <GuideOverlay highlight={rtVoice.activeGuide} onDismiss={rtVoice.clearGuide} />
-
-        {/* 浮空微挑战能量球（灵感源自步步高趣学挑战，3分钟零门槛开启创造力任务） */}
-        <FloatingQuestBar
-          quests={currentQuests}
-          onRefresh={() => setQuestBatch((v) => v + 1)}
-        />
-
+          {/* 3 分钟直达趣学微挑战（点完直接飞入对应沉浸场景！） */}
+          <FloatingQuestBar
+            quests={currentQuests}
+            onRefresh={() => setQuestBatch((v) => v + 1)}
+          />
+        </main>
+      ) : (
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
         {securityBanner && (
           <div className="anim-pop px-4 py-3 rounded-2xl bg-rose-50 border-2 border-rose-200 text-xs text-rose-700 font-bold flex items-center justify-between gap-3 shadow-xs">
             <span className="flex items-center gap-2">
@@ -1654,6 +1787,7 @@ export default function HomeCompanionPage() {
           </div>
         </div>
       </main>
+      )}
 
       <ToastBanner message={message} />
     </div>
