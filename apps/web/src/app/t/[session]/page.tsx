@@ -4,13 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import {
   AlertTriangle,
-  ArrowLeftRight,
   Check,
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
   Lock,
   Monitor,
+  MoreHorizontal,
   Plus,
   QrCode,
   Repeat,
@@ -21,6 +22,7 @@ import {
   Sparkles,
   Unlock,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -53,6 +55,8 @@ export default function TeacherConsolePage() {
   const [helperDrafts, setHelperDrafts] = useState<Record<string, string>>({});
   const [busySeatId, setBusySeatId] = useState<string | null>(null);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [resettingDemo, setResettingDemo] = useState(false);
 
   // 迭代 M4：AI 课中教学洞察、分组筛选与一键复制分发包
@@ -414,12 +418,26 @@ export default function TeacherConsolePage() {
       const res = await api.resetDemoSession();
       setOverview(res.overview);
       setHelperDrafts({});
-      showToast('已一键还原 8429 演示课堂到标准 4 组初始排练状态！');
+      setShowResetConfirm(false);
+      showToast('已一键还原 8429 演示课堂到标准初始排练状态！');
     } catch {
       showToast('重置演示场失败');
     } finally {
       setResettingDemo(false);
     }
+  };
+
+  // 词级快捷纠偏映射：命中学生求助原文中的常见少儿同音词时，老师一点即可替换
+  const getWordQuickFixes = (draft: string): Array<{ from: string; to: string }> => {
+    const pairs: Array<{ from: string; to: string }> = [
+      { from: '白鹿', to: '白鹭' },
+      { from: '醒师', to: '醒狮' },
+      { from: '公夫茶', to: '功夫茶' },
+      { from: '深圳弯', to: '深圳湾' },
+      { from: '红树零', to: '红树林' },
+      { from: '机器仁', to: '机器人' },
+    ];
+    return pairs.filter((p) => draft.includes(p.from));
   };
 
   return (
@@ -435,211 +453,284 @@ export default function TeacherConsolePage() {
             value={session.templateCode}
             onChange={(e) => handleChangeTemplate(e.target.value as TemplateCode)}
             aria-label="切换本场课程主题"
-            className="px-2.5 py-1 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-xs font-medium focus:outline-none focus:border-[#E06D3B]"
+            className="max-w-[230px] px-2.5 py-1.5 rounded-xl bg-sky-50/90 border border-sky-200 text-xs font-bold text-slate-700 focus:outline-none focus:border-orange-400"
           >
             {COURSE_TEMPLATES.map((t) => (
               <option key={t.code} value={t.code}>
-                模块 {t.code} · {t.title.length > 8 ? `${t.title.slice(0, 8)}…` : t.title}
+                模块 {t.code} · {t.title}
               </option>
             ))}
           </select>
         }
       />
 
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* 顶部主控操作栏 */}
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span>
-                实时课中监控 · 教室码{' '}
-                <strong className="font-mono text-[var(--ink)]">{session.joinCode}</strong> · {session.title}
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-4 game-scene-enter">
+        {/* 精简 1 行课堂导播指挥栏（释放 75%+ 首屏空间给学生监视网格） */}
+        <section className="game-card-soft px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-1 rounded-xl bg-orange-100 text-orange-800 font-mono text-xs font-black">
+                教室 {session.joinCode}
               </span>
+              <h1 className="text-base sm:text-lg font-black tracking-tight text-slate-800 truncate">
+                {session.title}
+              </h1>
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight mt-1">教师中控指挥台</h1>
+            <select
+              value={session.classroomMode || 'guided'}
+              onChange={(e) => void handleChangeClassroomMode(e.target.value as ClassroomMode)}
+              aria-label="切换课堂模式"
+              className="h-8 px-2.5 rounded-xl bg-sky-50/80 border border-sky-200 text-xs font-bold text-sky-900 focus:outline-none focus:border-orange-400"
+            >
+              <option value="guided">正式引导课</option>
+              <option value="challenge">深度挑战课</option>
+              <option value="rehearsal">排练演示课</option>
+            </select>
+            {isStrict && (
+              <span className="px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-[11px] font-extrabold text-orange-700 inline-flex items-center gap-1">
+                <ShieldCheck className="w-3 h-3" />
+                <span>严审先审后显</span>
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={insightsLoading}
-              onClick={handleFetchAiInsights}
-              className="btn-game btn-game-gold px-3.5 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-1.5 disabled:opacity-60"
+              onClick={() => void handleSwitchTurn(session.activeTurn === 'B' ? 'A' : 'B')}
+              className={`btn-game h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 ${
+                session.activeTurn === 'B' ? 'btn-game-sky' : 'btn-game-white'
+              }`}
+              title="切换全班 A/B 轮搭档接力"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{insightsLoading ? 'AI 分析全班学情中...' : 'AI 课中教学洞察'}</span>
+              <Repeat className="w-3.5 h-3.5" />
+              <span>{session.activeTurn === 'B' ? 'B 轮接力中' : '切 B 轮接力'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleTogglePeerGallery()}
+              className={`btn-game h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 ${
+                session.peerGalleryOpen ? 'btn-game-gold' : 'btn-game-white'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>{session.peerGalleryOpen ? '画廊已开' : '开同伴画廊'}</span>
             </button>
 
             <a
               href={buildPortalUrl('screen', `/screen/${session.id}`)}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-game btn-game-sky px-3.5 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-1.5"
+              className="btn-game btn-game-sky h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5"
             >
               <Monitor className="w-3.5 h-3.5" />
-              <span>独立窗口开大屏</span>
+              <span>开大屏</span>
               <ExternalLink className="w-3 h-3 opacity-80" />
             </a>
 
             <button
               type="button"
-              onClick={() => setShowQrModal(true)}
-              className="btn-game btn-game-white px-3.5 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5"
+              disabled={insightsLoading}
+              onClick={handleFetchAiInsights}
+              className="btn-game btn-game-cream h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60"
             >
-              <QrCode className="w-3.5 h-3.5 text-orange-500" />
-              <span>扫码入座 / 家长码</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportReport}
-              className="px-3.5 py-2 rounded-xl bg-white border border-[var(--border)] text-xs font-medium flex items-center gap-1.5 hover:border-zinc-400 transition"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>导出复盘报告</span>
-            </button>
-
-            {session.id === 'sess_demo' && (
-              <button
-                type="button"
-                disabled={resettingDemo}
-                onClick={handleResetDemo}
-                className="px-3.5 py-2 rounded-xl bg-white border border-[var(--border)] text-xs font-medium flex items-center gap-1.5 hover:border-zinc-400 disabled:opacity-50 transition"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{resettingDemo ? '还原中...' : '重置演示场'}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleToggleSafeMode}
-              className={`px-3.5 py-2 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition ${
-                isStrict
-                  ? 'bg-[#E06D3B]/10 border-[#E06D3B]/40 text-[#E06D3B]'
-                  : 'bg-white border-[var(--border)] hover:border-zinc-400'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isStrict ? '严审先审后显：已开启' : '自动审核 + 实时巡检'}</span>
-            </button>
-
-            <select
-              value={session.classroomMode || 'guided'}
-              onChange={(e) => void handleChangeClassroomMode(e.target.value as ClassroomMode)}
-              className="px-3 py-2 rounded-xl bg-white border border-[var(--border)] text-xs font-medium focus:outline-none focus:border-[#E06D3B]"
-              title="切换课堂防作弊脚手架模式"
-            >
-              <option value="guided">正式引导课（去作弊）</option>
-              <option value="challenge">深度挑战课（严自主）</option>
-              <option value="rehearsal">排练演示课（含快捷）</option>
-            </select>
-
-            <button
-              type="button"
-              onClick={() => void handleSwitchTurn(session.activeTurn === 'B' ? 'A' : 'B')}
-              className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
-                session.activeTurn === 'B'
-                  ? 'bg-sky-50 border-sky-300 text-sky-700'
-                  : 'bg-white border-[var(--border)] hover:border-sky-400'
-              }`}
-            >
-              <Repeat className="w-3.5 h-3.5" />
-              <span>{session.activeTurn === 'B' ? '当前下半场 B 轮（点回 A 轮）' : '开启下半场 B 轮独立接力'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleTogglePeerGallery()}
-              className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
-                session.peerGalleryOpen
-                  ? 'bg-amber-50 border-amber-300 text-amber-800'
-                  : 'bg-white border-[var(--border)] hover:border-amber-400'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>{session.peerGalleryOpen ? '同伴画廊：已开放' : '开启同伴画廊互赏'}</span>
+              <Sparkles className="w-3.5 h-3.5 text-orange-600" />
+              <span>{insightsLoading ? '分析中...' : 'AI 洞察'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleToggleLock}
-              className={`btn-game px-4 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-1.5 ${
+              className={`btn-game h-9 px-3.5 rounded-xl text-xs font-black inline-flex items-center gap-1.5 ${
                 isPausedAll ? 'btn-game-mint' : 'btn-game-orange'
               }`}
             >
               {isPausedAll ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-              <span>{isPausedAll ? '解除全场平板锁屏' : '一键冻结全场平板'}</span>
+              <span>{isPausedAll ? '解除锁屏' : '冻结全场'}</span>
             </button>
-          </div>
-        </div>
 
-        {/* 锁屏提示横幅 */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowMoreMenu((v) => !v)}
+                aria-label="更多课堂工具"
+                className="btn-game btn-game-white h-9 px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+                <span className="hidden sm:inline">更多</span>
+                <ChevronDown className="w-3 h-3 opacity-60" />
+              </button>
+
+              {showMoreMenu && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setShowMoreMenu(false)} />
+                  <div className="absolute right-0 mt-2 w-52 z-40 rounded-2xl bg-white border-2 border-sky-100 shadow-xl p-1.5 space-y-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        setShowQrModal(true);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-sky-50 text-left font-bold text-slate-700 flex items-center gap-2"
+                    >
+                      <QrCode className="w-3.5 h-3.5 text-orange-500" />
+                      <span>扫码入座 / 家长码</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        void handleToggleSafeMode();
+                      }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-sky-50 text-left font-bold text-slate-700 flex items-center gap-2"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{isStrict ? '切回标准自动审核' : '开启严审先审后显'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        void handleSwapAllRoles();
+                      }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-sky-50 text-left font-bold text-slate-700 flex items-center gap-2"
+                    >
+                      <Repeat className="w-3.5 h-3.5 text-sky-600" />
+                      <span>广播全班互换角色</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        void handleExportReport();
+                      }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-sky-50 text-left font-bold text-slate-700 flex items-center gap-2"
+                    >
+                      <Download className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>导出脱敏复盘报告</span>
+                    </button>
+                    {session.id === 'sess_demo' && (
+                      <div className="pt-1 mt-1 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowMoreMenu(false);
+                            setShowResetConfirm(true);
+                          }}
+                          className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 text-left font-bold text-rose-600 flex items-center gap-2"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>重置 8429 演示场...</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </section>
+
         {isPausedAll && (
-          <div className="px-4 py-3 rounded-2xl bg-[#E06D3B]/10 border border-[#E06D3B]/30 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-medium text-[#E06D3B] flex items-center gap-2">
+          <div className="px-4 py-2.5 rounded-2xl bg-orange-50 border-2 border-orange-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-orange-800 flex items-center gap-2">
               <Lock className="w-3.5 h-3.5" />
-              全班 {seats.length} 组学生平板已进入【请抬头看教室大屏】锁定状态，服务端已同步阻止生成调用
+              全班 {seats.length} 个席位已进入「请抬头看教室大屏」锁屏态，服务端已同步阻止生成调用
             </span>
             <button
               type="button"
               onClick={handleToggleLock}
-              className="font-semibold underline text-[#E06D3B]"
+              className="px-3 py-1 rounded-full bg-orange-500 text-white font-bold"
             >
               立即解锁
             </button>
           </div>
         )}
 
-        {/* 单条扁平核心验收指标条 */}
-        <div className="bg-white border border-[var(--border)] rounded-2xl grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[var(--border)]">
-          <div className="p-4">
-            <div className="text-xs text-[var(--muted)]">独立完成有效修改 ≥1 次</div>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-semibold font-mono tabular-nums">
-                {metrics.revisedSeatsCount} / {metrics.totalSeats}
+        {/* 单行合并实时遥测 + 进度 + 待办置顶筛选条 */}
+        <section className="game-card-soft px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+            <div className="inline-flex items-baseline gap-1.5">
+              <span className="text-slate-500 font-semibold">有效改稿</span>
+              <span className="font-mono font-black text-slate-800">
+                {metrics.revisedSeatsCount}/{metrics.totalSeats}
               </span>
               <span
-                className={`text-xs font-medium ${
-                  metrics.revisedRatePercent >= 75 ? 'text-emerald-600' : 'text-[#E06D3B]'
+                className={`text-[11px] font-extrabold ${
+                  metrics.revisedRatePercent >= 75 ? 'text-emerald-600' : 'text-orange-600'
                 }`}
               >
-                {metrics.revisedRatePercent}%
+                ({metrics.revisedRatePercent}%)
               </span>
             </div>
-          </div>
-
-          <div className="p-4">
-            <div className="text-xs text-[var(--muted)]">儿童口语同音纠偏</div>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-semibold font-mono tabular-nums">
-                {metrics.asrCorrectionCount} 次
-              </span>
-              <span className="text-xs text-[var(--muted)]">保留原意零篡改</span>
+            <span className="hidden sm:inline text-slate-200">|</span>
+            <div className="inline-flex items-baseline gap-1.5">
+              <span className="text-slate-500 font-semibold">同音纠偏</span>
+              <span className="font-mono font-black text-slate-800">{metrics.asrCorrectionCount} 次</span>
             </div>
-          </div>
-
-          <div className="p-4">
-            <div className="text-xs text-[var(--muted)]">内容安全护栏拦截</div>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-semibold font-mono tabular-nums">
-                {metrics.safetyBlockCount} 次
-              </span>
-              <span className="text-xs text-[var(--muted)]">待处理警报 {metrics.pendingAlertsCount}</span>
+            <span className="hidden sm:inline text-slate-200">|</span>
+            <div className="inline-flex items-baseline gap-1.5">
+              <span className="text-slate-500 font-semibold">护栏拦截</span>
+              <span className="font-mono font-black text-slate-800">{metrics.safetyBlockCount} 次</span>
             </div>
-          </div>
-
-          <div className="p-4">
-            <div className="text-xs text-[var(--muted)]">本场 API 实时估算</div>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-semibold font-mono tabular-nums">
+            <span className="hidden sm:inline text-slate-200">|</span>
+            <div className="inline-flex items-baseline gap-1.5">
+              <span className="text-slate-500 font-semibold">估算费用</span>
+              <span className="font-mono font-black text-slate-800">
                 ¥{(metrics.apiCostCents / 100).toFixed(2)}
               </span>
-              <span className="text-xs text-[var(--muted)]">T+7 自动清理</span>
             </div>
           </div>
-        </div>
+
+          <div className="hidden xl:flex items-center gap-1.5 text-[11px] font-bold">
+            {stepDistribution.map((s) => (
+              <span
+                key={s.step}
+                className="px-2 py-0.5 rounded-lg bg-sky-50 border border-sky-100 text-slate-600"
+              >
+                {s.label.slice(3)} <strong className="text-sky-700 font-mono">{s.count}</strong>
+              </span>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+            {(
+              [
+                { key: 'all', label: `全部 (${seats.length})` },
+                { key: 'alerts', label: `待处理 (${metrics.pendingAlertsCount})` },
+                {
+                  key: 'active',
+                  label: `创作中 (${seats.filter((i) => i.seat.status === 'active').length})`,
+                },
+                {
+                  key: 'done',
+                  label: `已定稿 (${seats.filter((i) => i.seat.status === 'done').length})`,
+                },
+              ] as const
+            ).map((tab) => {
+              const isAlertTab = tab.key === 'alerts' && metrics.pendingAlertsCount > 0;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setSeatFilter(tab.key)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                    seatFilter === tab.key
+                      ? isAlertTab
+                        ? 'bg-orange-500 text-white shadow-xs'
+                        : 'bg-slate-800 text-white shadow-xs'
+                      : isAlertTab
+                        ? 'bg-orange-50 border border-orange-300 text-orange-700 hover:bg-orange-100'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:border-sky-300'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
         {/* AI 课中教学洞察卡片（DeepSeek V4.1 脱敏实时学情分析） */}
         {insights && (
@@ -705,56 +796,6 @@ export default function TeacherConsolePage() {
           </section>
         )}
 
-        {/* 全班 4 步进度漏斗 + 智能待办置顶筛选条 */}
-        <section className="rounded-2xl bg-white border border-[var(--border)] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1">
-            {stepDistribution.map((s) => (
-              <div key={s.step} className="space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[var(--muted)] font-medium">{s.label}</span>
-                  <span className="font-mono font-semibold text-[var(--ink)]">{s.count} 组</span>
-                </div>
-                <div className="h-1.5 rounded-full bg-[var(--bg)] overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-[#E06D3B] transition-all duration-300"
-                    style={{ width: `${s.percent}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-            {(
-              [
-                { key: 'all', label: `全部 (${seats.length})` },
-                { key: 'alerts', label: `待处理 (${metrics.pendingAlertsCount})` },
-                {
-                  key: 'active',
-                  label: `创作中 (${seats.filter((i) => i.seat.status === 'active').length})`,
-                },
-                {
-                  key: 'done',
-                  label: `已定稿 (${seats.filter((i) => i.seat.status === 'done').length})`,
-                },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setSeatFilter(tab.key)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition ${
-                  seatFilter === tab.key
-                    ? 'bg-[#18181B] text-white'
-                    : 'bg-[var(--bg)] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </section>
-
         {/* 高画质导演监视器网格（待严审与求助自动置顶） */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {sortedAndFilteredSeats.length === 0 ? (
@@ -769,46 +810,50 @@ export default function TeacherConsolePage() {
             const totalQuota = session.maxQuotaPerSeat + seat.extraQuota;
             const revisions = Math.max(0, (creation?.versions.length ?? 0) - 1);
             const isBusy = busySeatId === seat.id;
+            const draftVal = helperDrafts[seat.id] ?? seat.helperRequestText ?? '';
+            const wordFixes = seat.status === 'help' ? getWordQuickFixes(draftVal) : [];
 
             const stageText =
               seat.status === 'review'
-                ? '待教师决策'
+                ? '待人工放行'
                 : seat.status === 'help'
-                  ? '请求助教打字'
+                  ? '呼叫助教纠偏'
                   : seat.status === 'done'
-                    ? '已定稿提交'
-                    : `Step 0${seat.step} · V${creation?.versions.length ?? 0}`;
+                    ? '已登台定稿'
+                    : `第 ${seat.step} 关 · V${creation?.versions.length ?? 0}`;
 
             return (
               <div
                 key={seat.id}
-                className={`bg-white border rounded-3xl overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.03)] flex flex-col ${
+                className={`game-card overflow-hidden flex flex-col ${
                   seat.status === 'review'
-                    ? 'border-[#E06D3B]/65'
+                    ? 'ring-2 ring-orange-400/80'
                     : seat.status === 'help'
-                      ? 'border-sky-500/55'
-                      : 'border-[var(--border)]'
+                      ? 'ring-2 ring-sky-400/80'
+                      : ''
                 }`}
               >
-                <div className="relative aspect-[16/9] bg-black/5 overflow-hidden">
+                <div className="relative aspect-[16/9] w-full bg-slate-200 overflow-hidden">
                   <img
                     src={resolveMediaUrl(coverImg)}
                     alt={seat.workTitle}
-                    className="w-full h-full object-cover"
+                    loading="eager"
+                    decoding="async"
+                    className="absolute inset-0 w-full h-full object-cover"
                   />
-                  <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/75 via-black/30 to-transparent" />
-                  <div className="absolute top-3 left-3 flex flex-wrap items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-full glass-dark text-white text-xs font-medium">
-                      {String(seat.groupNo).padStart(2, '0')} 组 · {seat.nickname} & {seat.partnerNickname}
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent" />
+                  <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="px-2.5 py-1 rounded-full glass-dark text-white text-xs font-bold">
+                      {String(seat.stationNo || seat.groupNo).padStart(2, '0')}号工位 · {seat.nickname} & {seat.partnerNickname}
                     </span>
                     <span
-                      className={`px-2.5 py-1 rounded-full text-xs font-medium ${
+                      className={`px-2.5 py-1 rounded-full text-xs font-extrabold shadow-sm ${
                         seat.status === 'review'
-                          ? 'bg-[#E06D3B] text-white'
+                          ? 'bg-orange-500 text-white'
                           : seat.status === 'help'
-                            ? 'bg-sky-600 text-white'
+                            ? 'bg-sky-500 text-white'
                             : seat.status === 'done'
-                              ? 'bg-emerald-600/90 text-white'
+                              ? 'bg-emerald-500 text-white'
                               : 'glass-dark text-white'
                       }`}
                     >
@@ -817,17 +862,17 @@ export default function TeacherConsolePage() {
                   </div>
                   <div className="absolute bottom-3 left-3.5 right-3.5 flex items-end justify-between text-white">
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold truncate">{seat.workTitle}</div>
-                      <div className="text-xs text-white/75 truncate">{seat.statusNote}</div>
+                      <div className="text-sm font-black truncate">{seat.workTitle}</div>
+                      <div className="text-xs text-white/80 truncate">{seat.statusNote}</div>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleAddQuota(item)}
-                      className="shrink-0 ml-2 px-2.5 py-1 rounded-full glass-dark text-xs hover:bg-white/20 transition inline-flex items-center gap-1"
-                      title="为该组增加 2 次创作配额"
+                      className="shrink-0 ml-2 px-2.5 py-1 rounded-full glass-dark text-xs font-bold hover:bg-white/25 transition inline-flex items-center gap-1"
+                      title="为该工位增加 2 次创作配额"
                     >
                       <span>
-                        已用 {seat.quotaUsed}/{totalQuota}
+                        配额 {seat.quotaUsed}/{totalQuota}
                       </span>
                       <Plus className="w-3 h-3" />
                     </button>
@@ -847,7 +892,7 @@ export default function TeacherConsolePage() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleReviewDecision(item, false)}
-                          className="px-3.5 py-1.5 rounded-xl bg-[#E06D3B] text-white text-xs font-medium hover:bg-[#cf5e2e] disabled:opacity-50 transition"
+                          className="btn-game btn-game-orange px-3.5 py-1.5 rounded-xl text-xs font-extrabold disabled:opacity-50"
                         >
                           拦截并安全重绘
                         </button>
@@ -866,25 +911,41 @@ export default function TeacherConsolePage() {
                       <div className="flex items-center gap-2">
                         <input
                           type="text"
-                          value={helperDrafts[seat.id] ?? seat.helperRequestText ?? ''}
+                          value={draftVal}
                           onChange={(e) =>
                             setHelperDrafts((prev) => ({ ...prev, [seat.id]: e.target.value }))
                           }
                           placeholder="输入修正后的清晰中文描述..."
-                          className="flex-1 px-3 py-2 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs focus:outline-none focus:border-sky-500"
+                          className="flex-1 px-3 py-2 rounded-xl bg-sky-50/70 border-2 border-sky-200 text-xs font-medium focus:outline-none focus:bg-white focus:border-sky-400"
                         />
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => handlePushHelper(item)}
-                          className="px-3.5 py-2 rounded-xl bg-[#18181B] text-white text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5"
+                          className="btn-game btn-game-sky px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1.5"
                         >
                           <Send className="w-3 h-3" />
-                          <span>推送到 {String(seat.groupNo).padStart(2, '0')} 组核对</span>
+                          <span>推送核对</span>
                         </button>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span className="text-[var(--muted)]">助教快捷短语：</span>
+                        {wordFixes.map((fix) => (
+                          <button
+                            key={fix.from}
+                            type="button"
+                            onClick={() =>
+                              setHelperDrafts((prev) => ({
+                                ...prev,
+                                [seat.id]: draftVal.replaceAll(fix.from, fix.to),
+                              }))
+                            }
+                            className="px-2.5 py-0.5 rounded-full bg-orange-100 border border-orange-300 text-orange-800 font-extrabold inline-flex items-center gap-1 hover:bg-orange-200 transition"
+                          >
+                            <Wand2 className="w-3 h-3" />
+                            <span>一键改词：「{fix.from}」→「{fix.to}」</span>
+                          </button>
+                        ))}
+                        <span className="text-slate-400 font-semibold">快捷模板：</span>
                         {[
                           '保留主角造型不变，把背景换成温暖灯笼和深圳湾夜景',
                           '保留草图主体，修正手部与道具细节，改为柔和温暖绘本风',
@@ -951,6 +1012,43 @@ export default function TeacherConsolePage() {
           )}
         </div>
       </main>
+
+      {showResetConfirm && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowResetConfirm(false)}
+        >
+          <div
+            className="game-card max-w-sm w-full p-6 space-y-4 anim-pop"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5 text-rose-600">
+              <AlertTriangle className="w-5 h-5 shrink-0" />
+              <h3 className="text-base font-black text-slate-800">确认重置 8429 演示课堂？</h3>
+            </div>
+            <p className="text-xs font-medium text-slate-600 leading-relaxed">
+              该操作会将演示课堂恢复为标准初始排练状态（清空本次体验期间的新增修改与贴纸）。为防止课中误触，请确认后再执行。
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowResetConfirm(false)}
+                className="btn-game btn-game-white px-4 py-2 rounded-xl text-xs font-bold"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={resettingDemo}
+                onClick={() => void handleResetDemo()}
+                className="btn-game btn-game-orange px-4 py-2 rounded-xl text-xs font-black disabled:opacity-50"
+              >
+                {resettingDemo ? '重置中...' : '确认重置演示场'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ToastBanner message={message} />
 
