@@ -869,14 +869,12 @@ export default function StudentWorkspacePage() {
   const totalQuota = session.maxQuotaPerSeat + seat.extraQuota;
   const quotaLeft = Math.max(0, totalQuota - seat.quotaUsed);
 
-  const peerWorks = useMemo(() => {
-    return overview.seats.filter((d) => {
-      if (d.seat.id === seat.id) return false;
-      if (d.seat.stationNo > 0 && d.seat.stationNo === seat.stationNo) return false;
-      const approved = (d.creation?.versions ?? []).filter((v) => v.auditStatus === 'approved');
-      return approved.length > 0;
-    });
-  }, [overview.seats, seat.id, seat.stationNo]);
+  const peerWorks = overview.seats.filter((d) => {
+    if (d.seat.id === seat.id) return false;
+    if (d.seat.stationNo > 0 && d.seat.stationNo === seat.stationNo) return false;
+    const approved = (d.creation?.versions ?? []).filter((v) => v.auditStatus === 'approved');
+    return approved.length > 0;
+  });
 
   const stationNo = seat.stationNo || seat.groupNo;
   const partnerSeatInStation = overview.seats.find(
