@@ -479,7 +479,13 @@ export default function ScreenShowcasePage() {
               SHENZHEN KIDS AI EXHIBITION · LIVE
             </div>
             <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight mt-1">
-              小小产品发布会 · 作品进化三联展
+              {screenMode === 'triptych'
+                ? '小小产品发布会 · 作品进化三联展'
+                : screenMode === 'spot_bug'
+                  ? '破冰热身 · AI 翻车大找茬'
+                  : screenMode === 'live_easter_egg'
+                    ? '压轴彩蛋 · 举起草图和 AI 实时聊'
+                    : '小小产品发布会 · 全班共创星光画卷'}
             </h1>
           </div>
 
@@ -604,11 +610,11 @@ export default function ScreenShowcasePage() {
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-sm font-black text-white truncate">{d.seat.nickname}</span>
-                          <span className="text-[11px] text-white/50 shrink-0">
+                          <span className="text-xs font-bold text-sky-200/90 shrink-0">
                             质检 {d.seat.partnerNickname}
                           </span>
                         </div>
-                        <div className="text-xs text-white/75 line-clamp-1">{d.seat.workTitle}</div>
+                        <div className="text-xs font-medium text-white/90 line-clamp-1">{d.seat.workTitle}</div>
                         {d.creation?.reviewVerdict === 'keep_v1' && (
                           <span className="inline-block px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 text-[10px] font-bold">
                             独立判断：决定保留 V1
@@ -617,21 +623,21 @@ export default function ScreenShowcasePage() {
                       </div>
 
                       {firstFeedback ? (
-                        <div className="p-2.5 rounded-2xl bg-amber-400/12 border border-amber-300/30 text-[11px] text-amber-100 space-y-1">
+                        <div className="p-2.5 rounded-2xl bg-amber-400/15 border border-amber-300/35 text-xs text-amber-50 space-y-1">
                           <div className="flex items-center gap-1 font-bold text-amber-300">
-                            <MessageCircleHeart className="w-3 h-3 shrink-0" />
+                            <MessageCircleHeart className="w-3.5 h-3.5 shrink-0" />
                             <span>
                               {firstFeedback.fromNickname} · {firstFeedback.reactionLabel}
                             </span>
                           </div>
                           {firstFeedback.questionText && (
-                            <p className="text-white/85 line-clamp-2 leading-relaxed">
+                            <p className="text-white/95 line-clamp-2 leading-relaxed">
                               “{firstFeedback.questionText}”
                             </p>
                           )}
                         </div>
                       ) : (
-                        <div className="text-[11px] text-white/45 pt-1">
+                        <div className="text-xs font-semibold text-amber-200/85 pt-1">
                           点击放大观看三联进化与童声宣言 →
                         </div>
                       )}
@@ -1057,28 +1063,28 @@ export default function ScreenShowcasePage() {
             )}
 
             {/* 底部教室后排高可读三栏复盘展签 */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-5 border-t border-white/10">
-              <div className="rounded-2xl bg-white/[0.06] border border-white/12 p-4 space-y-2">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-5 border-t border-white/15">
+              <div className="rounded-2xl bg-white/[0.08] border border-white/15 p-4 space-y-2">
                 <div className="text-xs font-extrabold tracking-wide text-sky-300">
                   01 · 孩子的原始脑洞
                 </div>
-                <p className="text-sm sm:text-base text-white/92 leading-relaxed">
+                <p className="text-base sm:text-[17px] text-white font-medium leading-relaxed">
                   {reflection?.ideaText || '先在纸上画出原始脑洞，把最重要的细节讲给 AI 听。'}
                 </p>
               </div>
-              <div className="rounded-2xl bg-white/[0.06] border border-white/12 p-4 space-y-2">
+              <div className="rounded-2xl bg-white/[0.08] border border-white/15 p-4 space-y-2">
                 <div className="text-xs font-extrabold tracking-wide text-violet-300">
                   02 · AI 的协同辅助
                 </div>
-                <p className="text-sm sm:text-base text-white/92 leading-relaxed">
+                <p className="text-base sm:text-[17px] text-white font-medium leading-relaxed">
                   {reflection?.aiHelpText || 'AI 把草图和想法快速变成了电影级 3D 视觉初稿。'}
                 </p>
               </div>
-              <div className="rounded-2xl bg-gradient-to-br from-orange-500/18 to-amber-500/12 border border-orange-400/40 p-4 space-y-2 shadow-[0_8px_24px_rgba(249,115,22,0.12)]">
+              <div className="rounded-2xl bg-gradient-to-br from-orange-500/22 to-amber-500/15 border border-orange-400/50 p-4 space-y-2 shadow-[0_8px_24px_rgba(249,115,22,0.16)]">
                 <div className="text-xs font-extrabold tracking-wide text-amber-300">
                   03 · 我的抓错与把关（人类主导铁证）
                 </div>
-                <p className="text-sm sm:text-base text-white font-semibold leading-relaxed">
+                <p className="text-base sm:text-[17px] text-white font-semibold leading-relaxed">
                   {reflection?.myChangeText ||
                     latest?.critiqueReason ||
                     '拒绝照单全收，主动指出画面破绽并指挥 AI 定向修改。'}

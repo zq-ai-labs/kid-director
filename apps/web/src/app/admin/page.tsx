@@ -236,8 +236,8 @@ export default function AdminHubPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="sm:col-span-2">
           <label className="block text-xs font-bold text-slate-600 mb-1">课堂名称（可选）</label>
           <input
             type="text"
@@ -254,9 +254,9 @@ export default function AdminHubPage() {
             onChange={(e) => setNewClassroomMode(e.target.value as ClassroomMode)}
             className="w-full h-10 px-3 rounded-xl bg-sky-50/50 border-2 border-sky-100 text-xs font-bold text-slate-700 focus:outline-none focus:border-orange-400"
           >
-            <option value="guided">正式引导课（去作弊键 · 多约束质检）</option>
-            <option value="challenge">深度挑战课（自主表达 · 独立验收）</option>
-            <option value="rehearsal">排练演示课（保留快捷演示按钮）</option>
+            <option value="guided">正式引导课 · 多约束质检</option>
+            <option value="challenge">深度挑战课 · 自主表达验收</option>
+            <option value="rehearsal">排练演示课 · 含快捷演示键</option>
           </select>
         </div>
         <div>
@@ -266,7 +266,7 @@ export default function AdminHubPage() {
             onChange={(e) => setNewClubStations(Number(e.target.value))}
             className="w-full h-10 px-3 rounded-xl bg-sky-50/50 border-2 border-sky-100 text-xs font-bold text-slate-700 focus:outline-none focus:border-orange-400"
           >
-            <option value={4}>4 工位 · 8 人双轮接力（推荐标准小班）</option>
+            <option value={4}>4 工位 · 8 人双轮接力（推荐）</option>
             <option value={2}>2 工位 · 4 人精品试讲</option>
             <option value={6}>6 工位 · 12 人进校社团</option>
             <option value={0}>1 席 · 个人快速试演</option>
@@ -352,8 +352,8 @@ export default function AdminHubPage() {
             <h1 className="text-2xl sm:text-[26px] font-black tracking-tight text-slate-800">
               KidDirector 系统管理台与独立入口矩阵
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 max-w-2xl leading-relaxed">
-              一站式快速建课、按场景分发 6 大隔离端入口，并实时巡检大模型、全双工实时语音与少儿安全护栏运行态。
+            <p className="text-xs sm:text-sm text-slate-500 max-w-3xl leading-relaxed">
+              一站式快速建课、分发 6 大隔离端入口，并实时巡检大模型、实时语音与少儿安全护栏。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -473,7 +473,7 @@ export default function AdminHubPage() {
             </div>
             <div className="text-xs font-bold text-slate-700">
               {health?.capabilities?.rtVoiceV2?.dashScopeConfigured
-                ? `百炼实时语音 · 童声「${health.capabilities.rtVoiceV2.realtimeVoice}」`
+                ? `百炼全双工实时语音 · 泡泡童声（已就绪）`
                 : '实时语音底座已就绪'}
             </div>
             <p className="text-[11px] text-slate-500 leading-relaxed">
