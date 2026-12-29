@@ -477,23 +477,45 @@ export default function StudentWorkspacePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen game-world-studio flex items-center justify-center text-sm font-bold text-slate-500">
-        正在进入俱乐部教室 {code}...
+      <div className="min-h-screen game-world-studio flex items-center justify-center p-6">
+        <div className="game-card px-8 py-6 flex flex-col items-center gap-3 text-center">
+          <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-white shadow-md bg-sky-50 anim-float-slow">
+            <img src="/mascots/director-hero.jpg" alt="闪电猫" className="w-full h-full object-cover" />
+          </div>
+          <div className="text-sm font-black text-slate-700">闪电猫正在为你打开教室 {code}...</div>
+        </div>
       </div>
     );
   }
 
   if (loadError || !overview || !activeSeatDetail) {
     return (
-      <div className="min-h-screen game-world-studio flex flex-col items-center justify-center p-6 text-center space-y-4">
-        <div className="game-card p-8 max-w-sm space-y-4">
-          <div className="text-lg font-black text-slate-800">{loadError || '未找到该教室'}</div>
-          <Link
-            href="/"
-            className="btn-game btn-game-orange inline-flex items-center justify-center px-5 py-2.5 rounded-2xl text-xs font-extrabold"
-          >
-            返回报到门重新输入教室码
-          </Link>
+      <div className="min-h-screen game-world-studio flex flex-col items-center justify-center p-6 text-center">
+        <div className="game-card p-7 max-w-md w-full space-y-5 bg-gradient-to-b from-amber-50/80 via-white to-sky-50/80">
+          <div className="w-20 h-20 mx-auto rounded-3xl overflow-hidden border-4 border-white shadow-lg bg-sky-50">
+            <img src="/mascots/director-listening.jpg" alt="未找到教室" className="w-full h-full object-cover" />
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-xs font-black text-orange-600">教室码 {code}</div>
+            <div className="text-xl font-black text-slate-800">{loadError || '还没找到这间教室哦'}</div>
+            <p className="text-xs font-medium text-slate-500 leading-relaxed">
+              请核对一下黑板上的 4 位教室码，或者直接进入 8429 示范体验场逛逛吧！
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Link
+              href="/"
+              className="btn-game btn-game-orange h-11 px-4 rounded-2xl text-xs font-black inline-flex items-center justify-center"
+            >
+              重新输入教室码
+            </Link>
+            <Link
+              href="/s/8429"
+              className="btn-game btn-game-sky h-11 px-4 rounded-2xl text-xs font-black inline-flex items-center justify-center"
+            >
+              进入 8429 体验场
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -2112,10 +2134,10 @@ export default function StudentWorkspacePage() {
         />
       )}
 
-      {/* 模块 E 互动小网页全屏畅玩安全沙箱浮层 */}
+      {/* 模块 E 互动小网页全屏畅玩安全沙箱浮层（z-[60] 确保高于 ToastBanner） */}
       {sandboxFullscreen && latestHtmlVer?.htmlCode && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-md flex flex-col p-3 sm:p-5"
+          className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-md flex flex-col p-3 sm:p-5"
           onClick={() => setSandboxFullscreen(false)}
         >
           <div

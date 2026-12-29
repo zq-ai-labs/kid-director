@@ -1959,10 +1959,10 @@ export default function HomeCompanionPage() {
         />
       )}
 
-      {/* 互动小网页全屏畅玩安全沙箱浮层 */}
+      {/* 互动小网页全屏畅玩安全沙箱浮层（z-[60] 确保高于 ToastBanner） */}
       {sandboxFullscreen && activeJob?.result?.htmlCode && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-md flex flex-col p-3 sm:p-5"
+          className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-md flex flex-col p-3 sm:p-5"
           onClick={() => setSandboxFullscreen(false)}
         >
           <div

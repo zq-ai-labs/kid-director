@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { validateSandboxHtml } from '@kid-director/shared';
 import { MockModelAdapter } from './adapters/mock.js';
+import { buildDinoVocabSandboxHtml, buildLionRiddleSandboxHtml } from './adapters/sandbox-templates.js';
 import { Sub2ApiModelAdapter } from './adapters/sub2api.js';
 import { createApp } from './app.js';
 import type { ServerConfig } from './config.js';
@@ -1005,6 +1006,51 @@ describe('KidDirector Core Engine & Guardrails', () => {
       mDb.close();
     } finally {
       fs.rmSync(mockWithKeyDir, { recursive: true, force: true });
+    }
+  });
+
+  it('validates built-in DinoVocab & LionRiddle sandbox templates cleanly with zero child-facing jargon', () => {
+    const htmlSamples = [
+      buildDinoVocabSandboxHtml({ hasNewbieGuide: false }),
+      buildDinoVocabSandboxHtml({ hasNewbieGuide: true, critiqueReason: '增加新手词根提示按钮' }),
+      buildLionRiddleSandboxHtml({ goldenFireworks: false }),
+      buildLionRiddleSandboxHtml({ goldenFireworks: true }),
+    ];
+    for (const html of htmlSamples) {
+      const check = validateSandboxHtml(html);
+      assert.equal(check.safe, true, `Template failed sandbox validation: ${check.violations.join(', ')}`);
+      assert.ok(!html.includes('异步构建'), 'Should not leak engineering jargon');
+      assert.ok(!html.includes('左侧'), 'Should match bottom revision layout');
+    }
+  });
+
+  it('returns clean 404 responses for invalid join code/profile and falls back safely on unsafe Sub2Api webapp output', async () => {
+    const badSession = await app.request('/api/sessions/9999');
+    assert.equal(badSession.status, 404);
+    const badProfile = await app.request('/api/profiles/SZ-999');
+    assert.equal(badProfile.status, 404);
+
+    // 模拟上游返回包含非法 fetch() 的网页或网络异常时，自动回退纯净安全模板且不泄露底层模型名
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '<!DOCTYPE html><html><body><script>fetch("https://evil.example")</script></body></html>' } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+    try {
+      const adapter = new Sub2ApiModelAdapter({
+        apiKey: 'sk-test',
+        baseUrl: 'https://sub2api.invalid/v1',
+        llmModel: 'deepseek-v4.1-flash-1017',
+      });
+      const res = await adapter.generateSandboxWebapp({ prompt: '做个恐龙单词小游戏', isRevision: false });
+      assert.equal(validateSandboxHtml(res.htmlCode).safe, true);
+      assert.ok(res.htmlCode.includes('DinoVocab'));
+      assert.ok(!res.summaryNote.includes('deepseek'));
+    } finally {
+      globalThis.fetch = origFetch;
     }
   });
 });

@@ -324,22 +324,45 @@ export default function ScreenShowcasePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0E1015] text-white/70 flex items-center justify-center text-sm">
-        正在点亮暗夜美术馆大屏...
+      <div className="min-h-screen game-world-cinema text-white/80 flex items-center justify-center p-6">
+        <div className="rounded-3xl bg-white/8 border border-white/15 px-8 py-6 flex flex-col items-center gap-3 text-center">
+          <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-white/60 shadow-lg">
+            <img src="/mascots/director-cheering.jpg" alt="闪电猫" className="w-full h-full object-cover" />
+          </div>
+          <div className="text-sm font-bold">正在点亮暗夜美术馆星光大屏...</div>
+        </div>
       </div>
     );
   }
 
   if (error || !overview || !activeSeatDetail) {
     return (
-      <div className="min-h-screen bg-[#0E1015] text-white flex flex-col items-center justify-center p-6 gap-4">
-        <div>{error || '大屏数据加载失败'}</div>
-        <a
-          href={buildPortalUrl('admin', '/admin')}
-          className="px-4 py-2 rounded-xl bg-[#E06D3B] text-white text-xs"
-        >
-          返回管理台
-        </a>
+      <div className="min-h-screen game-world-cinema text-white flex flex-col items-center justify-center p-6 text-center">
+        <div className="max-w-md w-full rounded-3xl bg-white/8 border border-white/15 p-7 space-y-5">
+          <div className="w-20 h-20 mx-auto rounded-3xl overflow-hidden border-2 border-white/60 shadow-lg">
+            <img src="/mascots/director-listening.jpg" alt="大屏未找到" className="w-full h-full object-cover" />
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-lg font-black">{error || '该场次星光展厅不存在或已归档'}</div>
+            <p className="text-xs text-white/65">
+              可返回管理台选择活跃课堂，或直接切回 8429 标准演示展厅。
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <a
+              href={buildPortalUrl('admin', '/admin')}
+              className="btn-game btn-game-orange h-11 px-4 rounded-2xl text-xs font-black inline-flex items-center justify-center"
+            >
+              返回管理台
+            </a>
+            <a
+              href={buildPortalUrl('screen', '/screen/sess_demo')}
+              className="btn-game btn-game-sky h-11 px-4 rounded-2xl text-xs font-black inline-flex items-center justify-center"
+            >
+              打开 8429 展厅
+            </a>
+          </div>
+        </div>
       </div>
     );
   }

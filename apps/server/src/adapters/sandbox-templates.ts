@@ -21,21 +21,21 @@ export function buildDinoVocabSandboxHtml(options: {
 <title>DinoVocab · 恐龙词汇闯关</title>
 <style>
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
-  body { margin: 0; padding: 18px; background: linear-gradient(150deg, #ecfdf5 0%, #e0f2fe 52%, #fef3c7 100%); color: #1E293B; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
-  .card { width: 100%; max-width: 560px; background: rgba(255,255,255,0.95); border: 2px solid #FFFFFF; border-radius: 26px; padding: 22px; box-shadow: 0 16px 36px rgba(30,58,108,0.12); }
-  .top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #64748B; margin-bottom: 14px; }
-  .badge { background: #FFF7ED; border: 1.5px solid #FDBA74; color: #C2410C; padding: 4px 12px; border-radius: 999px; font-weight: 800; }
-  .eggs { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 800; color: #0284C7; background: #E0F2FE; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
-  .sub { font-size: 12px; color: #475569; margin: 0 0 16px; line-height: 1.5; font-weight: 600; }
-  .stage { background: linear-gradient(180deg, #F8FAFC 0%, #FFFBEB 100%); border: 2px solid #E0F2FE; border-radius: 20px; padding: 20px 16px; text-align: center; }
+  body { margin: 0; padding: 10px 14px; background: linear-gradient(150deg, #ecfdf5 0%, #e0f2fe 52%, #fef3c7 100%); color: #1E293B; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  .card { width: 100%; max-width: 560px; background: rgba(255,255,255,0.95); border: 2px solid #FFFFFF; border-radius: 24px; padding: 16px 18px; box-shadow: 0 14px 32px rgba(30,58,108,0.12); }
+  .top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #64748B; margin-bottom: 10px; }
+  .badge { background: #FFF7ED; border: 1.5px solid #FDBA74; color: #C2410C; padding: 3px 10px; border-radius: 999px; font-weight: 800; }
+  .eggs { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 800; color: #0284C7; background: #E0F2FE; padding: 3px 10px; border-radius: 999px; font-size: 12px; }
+  .sub { font-size: 12px; color: #475569; margin: 0 0 10px; line-height: 1.45; font-weight: 600; }
+  .stage { background: linear-gradient(180deg, #F8FAFC 0%, #FFFBEB 100%); border: 2px solid #E0F2FE; border-radius: 18px; padding: 14px; text-align: center; }
   .level { font-size: 11px; color: #0284C7; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
-  .word { font-size: 32px; font-weight: 900; margin: 8px 0 8px; letter-spacing: -0.02em; color: #0F172A; }
-  .hint-btn { margin-top: 6px; border: 1.5px solid #FDBA74; background: #FFF7ED; color: #C2410C; padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 800; cursor: pointer; }
-  .hint-box { display: none; margin: 10px auto 0; max-width: 400px; font-size: 12px; color: #92400E; background: #FEF3C7; border: 1.5px dashed #F59E0B; padding: 10px 12px; border-radius: 14px; line-height: 1.5; font-weight: 700; }
-  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
-  .opt { padding: 12px 10px; border-radius: 16px; border: 2px solid #BAE6FD; background: #FFFFFF; font-size: 14px; font-weight: 800; cursor: pointer; transition: all 0.15s; color: #0F172A; box-shadow: 0 3px 0 #BAE6FD; }
+  .word { font-size: 28px; font-weight: 900; margin: 6px 0; letter-spacing: -0.02em; color: #0F172A; }
+  .hint-btn { margin-top: 4px; border: 1.5px solid #FDBA74; background: #FFF7ED; color: #C2410C; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; cursor: pointer; }
+  .hint-box { display: none; margin: 8px auto 0; max-width: 400px; font-size: 12px; color: #92400E; background: #FEF3C7; border: 1.5px dashed #F59E0B; padding: 8px 10px; border-radius: 12px; line-height: 1.45; font-weight: 700; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .opt { padding: 10px; border-radius: 14px; border: 2px solid #BAE6FD; background: #FFFFFF; font-size: 14px; font-weight: 800; cursor: pointer; transition: all 0.15s; color: #0F172A; box-shadow: 0 3px 0 #BAE6FD; }
   .opt:hover { border-color: #F97316; transform: translateY(-1px); box-shadow: 0 3px 0 #FDBA74; }
-  .feedback { margin-top: 12px; min-height: 20px; font-size: 12px; font-weight: 800; color: #EA580C; }
+  .feedback { margin-top: 10px; min-height: 18px; font-size: 12px; font-weight: 800; color: #EA580C; }
   .next-btn { display: none; margin: 12px auto 0; background: linear-gradient(180deg, #FB923C 0%, #EA580C 100%); color: #FFFFFF; border: none; border-radius: 14px; padding: 9px 20px; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 #9A3412; }
   .win { display: none; padding: 18px; text-align: center; }
   .win h2 { margin: 8px 0 6px; font-size: 20px; }

@@ -189,19 +189,46 @@ export default function ParentArchivePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-sm text-[var(--muted)]">
-        正在打开 {profileId} 成长画册...
+      <div className="min-h-screen game-world-parent flex items-center justify-center p-6">
+        <div className="game-card px-8 py-6 flex flex-col items-center gap-3 text-center">
+          <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-white shadow-md bg-amber-50 anim-float-slow">
+            <img src="/mascots/director-cheering.jpg" alt="闪电猫" className="w-full h-full object-cover" />
+          </div>
+          <div className="text-sm font-black text-slate-700">正在翻开 {profileId} 的精装成长绘本...</div>
+        </div>
       </div>
     );
   }
 
   if (error || !archive) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-4">
-        <div className="text-lg font-semibold">{error || '成长档案不存在'}</div>
-        <Link href="/p/SZ-028" className="px-4 py-2 rounded-xl bg-[#E06D3B] text-white text-xs font-medium">
-          查看演示档案 SZ-028
-        </Link>
+      <div className="min-h-screen game-world-parent flex flex-col items-center justify-center p-6 text-center">
+        <div className="game-card p-7 max-w-md w-full space-y-5 bg-gradient-to-b from-amber-50/85 via-white to-sky-50/85">
+          <div className="w-20 h-20 mx-auto rounded-3xl overflow-hidden border-4 border-white shadow-lg bg-amber-50">
+            <img src="/mascots/director-listening.jpg" alt="未找到画册" className="w-full h-full object-cover" />
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-xs font-black text-orange-600 font-mono">档案编号 {profileId}</div>
+            <div className="text-xl font-black text-slate-800">{error || '还没找到这份成长画册'}</div>
+            <p className="text-xs font-medium text-slate-500 leading-relaxed">
+              请确认扫码链接中的匿名编号是否正确，也可以先预览闪电猫的示范成长绘本！
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Link
+              href="/p/SZ-028"
+              className="btn-game btn-game-orange h-11 px-4 rounded-2xl text-xs font-black inline-flex items-center justify-center"
+            >
+              查看示范档案 SZ-028
+            </Link>
+            <Link
+              href="/"
+              className="btn-game btn-game-white h-11 px-4 rounded-2xl text-xs font-extrabold inline-flex items-center justify-center"
+            >
+              返回片场大门
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }

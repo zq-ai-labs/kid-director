@@ -201,22 +201,45 @@ export default function TeacherConsolePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-sm text-[var(--muted)]">
-        正在连接教师中控指挥台...
+      <div className="min-h-screen game-world-teacher flex items-center justify-center p-6">
+        <div className="game-card px-8 py-6 flex flex-col items-center gap-3 text-center">
+          <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-white shadow-md bg-sky-50 anim-float-slow">
+            <img src="/mascots/director-hero.jpg" alt="闪电猫" className="w-full h-full object-cover" />
+          </div>
+          <div className="text-sm font-black text-slate-700">正在连接教师导演中控台...</div>
+        </div>
       </div>
     );
   }
 
   if (error || !overview) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-4">
-        <div className="text-lg font-semibold">{error || '课堂不存在'}</div>
-        <a
-          href={buildPortalUrl('admin', '/admin')}
-          className="px-4 py-2 rounded-xl bg-[#E06D3B] text-white text-xs font-medium"
-        >
-          返回管理台
-        </a>
+      <div className="min-h-screen game-world-teacher flex flex-col items-center justify-center p-6 text-center">
+        <div className="game-card p-7 max-w-md w-full space-y-5">
+          <div className="w-20 h-20 mx-auto rounded-3xl overflow-hidden border-4 border-white shadow-lg bg-sky-50">
+            <img src="/mascots/director-listening.jpg" alt="课堂不存在" className="w-full h-full object-cover" />
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-xl font-black text-slate-800">{error || '该课堂场次不存在或已归档'}</div>
+            <p className="text-xs font-medium text-slate-500">
+              您可以返回管理台新建课堂，或打开 8429 标准演示场中控台。
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <a
+              href={buildPortalUrl('admin', '/admin')}
+              className="btn-game btn-game-orange h-11 px-4 rounded-2xl text-xs font-black inline-flex items-center justify-center"
+            >
+              返回系统管理台
+            </a>
+            <a
+              href={buildPortalUrl('teacher', '/t/sess_demo')}
+              className="btn-game btn-game-sky h-11 px-4 rounded-2xl text-xs font-black inline-flex items-center justify-center"
+            >
+              打开 8429 演示场
+            </a>
+          </div>
+        </div>
       </div>
     );
   }
