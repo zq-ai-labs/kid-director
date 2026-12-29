@@ -285,69 +285,185 @@ export default function ParentArchivePage() {
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('浏览器不支持画布导出');
 
-      // 温润画册背景
-      ctx.fillStyle = '#F6F5F2';
+      // 阳光绘本暖色画册背景
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      bgGrad.addColorStop(0, '#FFF5EB');
+      bgGrad.addColorStop(0.55, '#F5F9FF');
+      bgGrad.addColorStop(1, '#EEF7FF');
+      ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // 白色高定主体卡
+      // 白色高定主体卡 + 顶边暖色丝带
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
       ctx.roundRect(42, 42, 816, 1396, 36);
       ctx.fill();
-      ctx.strokeStyle = '#E7E5E0';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#D9E5F7';
+      ctx.lineWidth = 3;
       ctx.stroke();
 
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(42, 42, 816, 1396, 36);
+      ctx.clip();
+      const ribbonGrad = ctx.createLinearGradient(42, 42, 858, 42);
+      ribbonGrad.addColorStop(0, '#FB923C');
+      ribbonGrad.addColorStop(0.5, '#FBBF24');
+      ribbonGrad.addColorStop(1, '#38BDF8');
+      ctx.fillStyle = ribbonGrad;
+      ctx.fillRect(42, 42, 816, 14);
+      ctx.restore();
+
       // 抬头
-      ctx.fillStyle = '#E06D3B';
+      ctx.fillStyle = '#EA580C';
+      ctx.font = '700 22px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillText('KIDDIRECTOR · 少儿 AI 创造力数字成长绘本', 84, 114);
+
+      ctx.fillStyle = '#1E293B';
+      ctx.font = '800 44px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillText(`${profile.nickname}的创作进化录`, 84, 174);
+
+      ctx.fillStyle = '#64748B';
       ctx.font = '600 22px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText('KIDDIRECTOR · 少儿 AI 创造力数字成长档案', 84, 110);
-
-      ctx.fillStyle = '#18181B';
-      ctx.font = '700 44px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText(`${profile.nickname}的创作进化录`, 84, 170);
-
-      ctx.fillStyle = '#71717A';
-      ctx.font = '500 22px -apple-system, "PingFang SC", sans-serif';
       ctx.fillText(
         `匿名档案号：${profile.anonCode}  ·  荣誉徽章：${activeItem.reflection?.teacherBadge || '最敢说“不”质检官'}`,
         84,
-        214
+        216
       );
 
-      // 绘制终版高清大图
-      const finalPhoto = await loadImage(resolveMediaUrl(rightImg));
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(84, 250, 732, 412, 24);
-      ctx.clip();
-      ctx.drawImage(finalPhoto, 84, 250, 732, 412);
-      ctx.restore();
+      if (latestHtmlVer?.htmlCode) {
+        // 形态 A：可试玩互动小网页作品卡（绝不误画醒狮静态草图）
+        const heroGrad = ctx.createLinearGradient(84, 252, 816, 860);
+        heroGrad.addColorStop(0, '#FFF7ED');
+        heroGrad.addColorStop(0.5, '#FFFFFF');
+        heroGrad.addColorStop(1, '#EFF6FF');
+        ctx.fillStyle = heroGrad;
+        ctx.beginPath();
+        ctx.roundRect(84, 252, 732, 620, 28);
+        ctx.fill();
+        ctx.strokeStyle = '#FDBA74';
+        ctx.lineWidth = 3;
+        ctx.stroke();
 
-      // 下方双对比小图：手绘草图 + AI 初稿
-      const [sketchPhoto, draftPhoto] = await Promise.all([
-        loadImage(resolveMediaUrl(activeItem.creation.sketchUrl || fallbackSketch)),
-        loadImage(resolveMediaUrl(firstVer?.outputUrl || fallbackDraft)),
-      ]);
+        // 闪电猫吉祥物头像
+        try {
+          const mascotPhoto = await loadImage(resolveMediaUrl('/mascots/director-cheering.jpg'));
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(124, 294, 128, 128, 28);
+          ctx.clip();
+          ctx.drawImage(mascotPhoto, 124, 294, 128, 128);
+          ctx.restore();
+        } catch {
+          // ignore mascot fallback
+        }
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(84, 686, 354, 199, 20);
-      ctx.clip();
-      ctx.drawImage(sketchPhoto, 84, 686, 354, 199);
-      ctx.restore();
+        ctx.fillStyle = '#047857';
+        ctx.font = '700 22px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText('可试玩互动小网页 · 零联网安全沙箱', 278, 336);
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(462, 686, 354, 199, 20);
-      ctx.clip();
-      ctx.drawImage(draftPhoto, 462, 686, 354, 199);
-      ctx.restore();
+        ctx.fillStyle = '#1E293B';
+        ctx.font = '800 34px -apple-system, "PingFang SC", sans-serif';
+        drawWrappedText(ctx, `《${activeItem.creation.title}》`, 278, 386, 500, 44, 2);
 
-      ctx.fillStyle = '#71717A';
-      ctx.font = '600 20px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText('01 · 纸面手绘原始脑洞', 84, 916);
-      ctx.fillText('02 · AI 初稿（孩子主动挑出破绽）', 462, 916);
+        ctx.fillStyle = '#FFFBF0';
+        ctx.beginPath();
+        ctx.roundRect(124, 464, 652, 236, 22);
+        ctx.fill();
+        ctx.strokeStyle = '#FDE68A';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#B45309';
+        ctx.font = '700 22px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText('小导演的原创创意与自定规则', 154, 508);
+
+        ctx.fillStyle = '#334155';
+        ctx.font = '500 24px -apple-system, "PingFang SC", sans-serif';
+        drawWrappedText(
+          ctx,
+          activeItem.reflection?.ideaText ||
+            finalVer?.confirmedText ||
+            '我用清晰自然语言指挥 AI 打造了专属可玩小网页，还定下了自己的关卡规则！',
+          154,
+          554,
+          592,
+          36,
+          4
+        );
+
+        ctx.fillStyle = '#0369A1';
+        ctx.font = '700 22px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText('微信打开我的成长画册链接，点击即可直接试玩全屏互动版本！', 124, 772);
+        ctx.fillStyle = '#64748B';
+        ctx.font = '500 20px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText(
+          `作品来源：${activeItem.creation.sourceProduct === 'home' ? '居家 1 对 1 伴学同步' : '线下创造力俱乐部课堂'}`,
+          124,
+          816
+        );
+      } else if (latestComicVer?.comicPanels && latestComicVer.comicPanels.length === 3) {
+        // 形态 B：三格连环故事画
+        const panelPhotos = await Promise.all(
+          latestComicVer.comicPanels.map((p) => loadImage(resolveMediaUrl(p.imageUrl)))
+        );
+        ctx.fillStyle = '#EA580C';
+        ctx.font = '700 24px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText(`三格连环故事画 · 《${activeItem.creation.title}》`, 84, 286);
+
+        latestComicVer.comicPanels.forEach((panel, idx) => {
+          const x = 84 + idx * 250;
+          const photo = panelPhotos[idx]!;
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(x, 314, 232, 310, 20);
+          ctx.clip();
+          ctx.drawImage(photo, x, 314, 232, 310);
+          ctx.restore();
+
+          ctx.fillStyle = '#1E293B';
+          ctx.font = '700 20px -apple-system, "PingFang SC", sans-serif';
+          ctx.fillText(`第 ${panel.panelNo} 格`, x, 660);
+
+          ctx.fillStyle = '#475569';
+          ctx.font = '500 18px -apple-system, "PingFang SC", sans-serif';
+          drawWrappedText(ctx, panel.caption, x, 692, 232, 28, 6);
+        });
+      } else {
+        // 形态 C：常规画作前后进化对照图
+        const finalPhoto = await loadImage(resolveMediaUrl(rightImg));
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(84, 250, 732, 412, 24);
+        ctx.clip();
+        ctx.drawImage(finalPhoto, 84, 250, 732, 412);
+        ctx.restore();
+
+        // 下方双对比小图：手绘草图 + AI 初稿
+        const [sketchPhoto, draftPhoto] = await Promise.all([
+          loadImage(resolveMediaUrl(activeItem.creation.sketchUrl || fallbackSketch)),
+          loadImage(resolveMediaUrl(firstVer?.outputUrl || fallbackDraft)),
+        ]);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(84, 686, 354, 199, 20);
+        ctx.clip();
+        ctx.drawImage(sketchPhoto, 84, 686, 354, 199);
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(462, 686, 354, 199, 20);
+        ctx.clip();
+        ctx.drawImage(draftPhoto, 462, 686, 354, 199);
+        ctx.restore();
+
+        ctx.fillStyle = '#64748B';
+        ctx.font = '600 20px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText('01 · 纸面手绘原始脑洞', 84, 916);
+        ctx.fillText('02 · AI 初稿（孩子主动挑出破绽）', 462, 916);
+      }
 
       // 孩子抓错与修改手记
       ctx.fillStyle = '#E06D3B';

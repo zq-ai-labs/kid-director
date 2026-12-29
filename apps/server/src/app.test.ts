@@ -1053,4 +1053,79 @@ describe('KidDirector Core Engine & Guardrails', () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it('enforces per-theme demo assets (whale bus & mangrove) with idempotent legacy migration', async () => {
+    const overviewRes = await app.request('/api/sessions/8429?viewer=screen');
+    assert.equal(overviewRes.status, 200);
+    const overview = (await overviewRes.json()) as {
+      seats: Array<{
+        seat: { id: string };
+        creation: { id: string; sketchUrl?: string | null; versions: Array<{ id: string; outputUrl?: string }> } | null;
+      }>;
+    };
+    const seat01 = overview.seats.find((s) => s.seat.id === 'seat_demo_01');
+    const seat04 = overview.seats.find((s) => s.seat.id === 'seat_demo_04');
+    assert.equal(seat01?.creation?.sketchUrl, '/demo/bus-sketch.svg');
+    assert.equal(seat01?.creation?.versions[0]?.outputUrl, '/demo/bus-v1.svg');
+    assert.equal(seat01?.creation?.versions[1]?.outputUrl, '/demo/bus.jpg');
+    assert.equal(seat04?.creation?.sketchUrl, '/demo/mangrove-sketch.svg');
+
+    // 模拟旧库残留 null / 醒狮 v1.jpg 后再调用 ensureDemoSeed 应自动无损修复
+    db.db.prepare(`UPDATE creations SET sketch_url = NULL WHERE id = 'cr_demo_01'`).run();
+    db.db.prepare(`UPDATE creation_versions SET output_url = '/demo/v1.jpg' WHERE id = 'ver_d1_1'`).run();
+    db.db.prepare(`UPDATE creations SET sketch_url = NULL WHERE id = 'cr_demo_04'`).run();
+    db.ensureDemoSeed(7);
+
+    const afterOverview = (await (await app.request('/api/sessions/8429?viewer=screen')).json()) as typeof overview;
+    const healed01 = afterOverview.seats.find((s) => s.seat.id === 'seat_demo_01');
+    const healed04 = afterOverview.seats.find((s) => s.seat.id === 'seat_demo_04');
+    assert.equal(healed01?.creation?.sketchUrl, '/demo/bus-sketch.svg');
+    assert.equal(healed01?.creation?.versions[0]?.outputUrl, '/demo/bus-v1.svg');
+    assert.equal(healed04?.creation?.sketchUrl, '/demo/mangrove-sketch.svg');
+  });
+
+  it('publishes Home sandbox webapp HTML into unified SZ-028 archive and hard-blocks non-whitelist dangerous tools', async () => {
+    // 确保 SZ-028 未被前一测试用例的 5 分钟护眼限额锁死
+    db.db.prepare(`UPDATE growth_profiles SET daily_limit_minutes = 60 WHERE anon_code = 'SZ-028'`).run();
+
+    const bootRes = await app.request('/api/home/bootstrap/SZ-028');
+    assert.equal(bootRes.status, 200);
+
+    // 1. 严禁越权工具（run_shell / read_file / write_file）
+    for (const badTool of ['run_shell', 'read_file', 'write_file']) {
+      const blocked = await app.request('/api/home/tools/dispatch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profileCode: 'SZ-028', toolName: badTool, prompt: '查看系统文件' }),
+      });
+      assert.equal(blocked.status, 403);
+    }
+
+    // 2. 通过 home-sync 将安全沙箱互动小网页收录进统一成长画册 SZ-028，校验可试玩 htmlCode 完整保留
+    const safeHtml = buildLionRiddleSandboxHtml({ goldenFireworks: true });
+    const syncRes = await app.request('/api/profiles/SZ-028/home-sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: '醒狮新春猜灯谜小网页',
+        templateCode: 'E',
+        htmlCode: safeHtml,
+        ideaText: '和爷爷一起猜灯谜',
+        myChangeText: '加了三盏通关心愿灯笼',
+      }),
+    });
+    assert.equal(syncRes.status, 201);
+
+    const archiveRes = await app.request('/api/profiles/SZ-028');
+    assert.equal(archiveRes.status, 200);
+    const archive = (await archiveRes.json()) as {
+      items: Array<{
+        creation: { sourceProduct: string; title: string; versions: Array<{ htmlCode?: string }> };
+      }>;
+    };
+    const homeWebapp = archive.items.find(
+      (i) => i.creation.sourceProduct === 'home' && i.creation.versions.some((v) => Boolean(v.htmlCode))
+    );
+    assert.ok(homeWebapp, 'Published Home sandbox webapp must retain playable htmlCode in SZ-028 archive');
+  });
 });
