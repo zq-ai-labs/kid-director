@@ -993,7 +993,7 @@ export default function ScreenShowcasePage() {
               </div>
             </div>
 
-            {/* 博物馆三联画廊（自动兼容模块 B 三格连环画与常规作品进化三联展） */}
+            {/* 博物馆三联画廊（自动兼容模块 B 三格连环画、模块 E 互动小网页与常规作品进化三联展） */}
             {latest?.comicPanels && latest.comicPanels.length === 3 ? (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 {latest.comicPanels.map((panel) => (
@@ -1014,6 +1014,26 @@ export default function ScreenShowcasePage() {
                     </figcaption>
                   </figure>
                 ))}
+              </div>
+            ) : latest?.htmlCode ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400/15 border border-emerald-400/35 text-emerald-300 font-extrabold">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    互动小网页现场试玩舞台 · 零联网安全沙箱
+                  </span>
+                  <span className="text-white/65">
+                    由 {seat.nickname} 指挥 AI 共创，主讲可在大屏直接点按示范试玩！
+                  </span>
+                </div>
+                <div className="rounded-3xl overflow-hidden ring-2 ring-[#E06D3B]/70 shadow-[0_0_40px_rgba(224,109,59,0.22)] bg-white">
+                  <iframe
+                    title={seat.workTitle || '学生互动小网页展演'}
+                    sandbox="allow-scripts"
+                    srcDoc={latest.htmlCode}
+                    className="w-full h-[460px] bg-white"
+                  />
+                </div>
               </div>
             ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

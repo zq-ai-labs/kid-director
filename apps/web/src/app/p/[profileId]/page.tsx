@@ -9,7 +9,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Gamepad2,
   Home,
+  Maximize2,
   MessageCircleHeart,
   Plus,
   Printer,
@@ -91,6 +93,7 @@ export default function ParentArchivePage() {
   const [sliderPos, setSliderPos] = useState(48);
   const [exporting, setExporting] = useState(false);
   const [showKitModal, setShowKitModal] = useState(false);
+  const [sandboxFullscreen, setSandboxFullscreen] = useState(false);
   const [aiSummary, setAiSummary] = useState<ParentGrowthSummaryResponse | null>(null);
   const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
 
@@ -100,13 +103,16 @@ export default function ParentArchivePage() {
   const [undoMemories, setUndoMemories] = useState<string[] | null>(null);
 
   useEffect(() => {
-    if (!showKitModal) return;
+    if (!showKitModal && !sandboxFullscreen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowKitModal(false);
+      if (e.key === 'Escape') {
+        setShowKitModal(false);
+        setSandboxFullscreen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showKitModal]);
+  }, [showKitModal, sandboxFullscreen]);
 
   const persistMemories = async (nextList: string[], backupForUndo?: string[], toastMsg?: string) => {
     if (!archive || memoryBusy) return;
@@ -248,6 +254,12 @@ export default function ParentArchivePage() {
   const versions = activeItem?.creation.versions ?? [];
   const firstVer = versions[0];
   const finalVer = versions[versions.length - 1];
+  const latestHtmlVer = [...versions]
+    .reverse()
+    .find((v) => v.auditStatus === 'approved' && Boolean(v.htmlCode));
+  const latestComicVer = [...versions]
+    .reverse()
+    .find((v) => v.auditStatus === 'approved' && (v.comicPanels?.length ?? 0) === 3);
 
   const activeTemplate = getCourseTemplate(activeItem?.creation.templateCode ?? 'S');
   const fallbackSketch = activeTemplate?.demoSketchUrl ?? '/demo/sketch.jpg';
@@ -622,67 +634,149 @@ export default function ParentArchivePage() {
               )}
             </div>
 
-            {/* 画作前后进化对比区 */}
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-black text-slate-800">
-                  作品进化对照 · {activeItem?.creation.title}
-                </span>
-                <div className="no-print flex flex-wrap items-center gap-1.5">
-                  <div className="flex p-0.5 rounded-xl bg-sky-50 border border-sky-200 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setCompareLayout('side')}
-                      className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition ${
-                        compareLayout === 'side' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
-                      }`}
-                    >
-                      双图对照
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCompareLayout('curtain')}
-                      className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition ${
-                        compareLayout === 'curtain' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
-                      }`}
-                    >
-                      滑动幕布
-                    </button>
+            {/* 作品原生展示区（自动适配互动小网页可玩沙箱 / 三格连环故事画 / 前后进化对照图） */}
+            {latestHtmlVer?.htmlCode ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black shrink-0">
+                      <Gamepad2 className="w-3.5 h-3.5" />
+                      可试玩互动小作品
+                    </span>
+                    <span className="font-black text-slate-800 truncate">
+                      {activeItem?.creation.title}
+                    </span>
                   </div>
-                  <div className="flex p-0.5 rounded-xl bg-sky-50 border border-sky-200 shrink-0">
+                  <div className="no-print flex items-center gap-2 shrink-0">
+                    <span className="px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-[11px] font-bold text-sky-700">
+                      零联网安全沙箱 · 点开就能玩
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setCompareMode('v1_v2')}
-                      className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition ${
-                        compareMode === 'v1_v2' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
-                      }`}
+                      onClick={() => setSandboxFullscreen(true)}
+                      className="btn-game btn-game-sky px-3 py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1"
                     >
-                      初稿 ↔ 终版
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCompareMode('sketch_v2')}
-                      className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition ${
-                        compareMode === 'sketch_v2' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
-                      }`}
-                    >
-                      草图 ↔ 终版
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      <span>全屏试玩</span>
                     </button>
                   </div>
                 </div>
+                <div className="rounded-2xl overflow-hidden border-2 border-sky-200 bg-white shadow-inner">
+                  <iframe
+                    title={activeItem?.creation.title || '孩子创作的互动小网页'}
+                    sandbox="allow-scripts"
+                    srcDoc={latestHtmlVer.htmlCode}
+                    className="w-full h-[420px] bg-white"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-500 px-1">
+                  <span>这是孩子用自然语言指挥 AI 共创的互动小网页，爸妈可以直接在上面点按试玩！</span>
+                  <span className="text-emerald-700 font-extrabold">内容由 AI 辅助生成 · 人类小导演主导创作</span>
+                </div>
               </div>
+            ) : latestComicVer?.comicPanels && latestComicVer.comicPanels.length === 3 ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-black text-slate-800">
+                    三格连环故事画 · {activeItem?.creation.title}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 text-[11px] font-extrabold">
+                    主角跨格一致 · 自主编导
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {latestComicVer.comicPanels.map((panel) => {
+                    const stageShort = panel.stageLabel.replace(/^第\s*\d+\s*格\s*[·:：-]?\s*/, '').trim();
+                    const badgeText = stageShort
+                      ? `第 ${panel.panelNo} 格 · ${stageShort}`
+                      : `第 ${panel.panelNo} 格`;
+                    return (
+                      <figure
+                        key={panel.panelNo}
+                        className="rounded-2xl overflow-hidden border-2 border-sky-100 bg-white shadow-xs flex flex-col"
+                      >
+                        <div className="relative aspect-[4/3] bg-slate-100">
+                          <img
+                            src={resolveMediaUrl(panel.imageUrl)}
+                            alt={badgeText}
+                            className="w-full h-full object-cover"
+                          />
+                          <span className="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-slate-900/75 text-white text-[10px] font-extrabold">
+                            {badgeText}
+                          </span>
+                        </div>
+                        <figcaption className="p-2.5 text-xs font-medium text-slate-700 leading-relaxed">
+                          {panel.caption}
+                        </figcaption>
+                      </figure>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-black text-slate-800">
+                    作品进化对照 · {activeItem?.creation.title}
+                  </span>
+                  <div className="no-print flex flex-wrap items-center gap-1.5">
+                    <div className="flex p-0.5 rounded-xl bg-sky-50 border border-sky-200 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setCompareLayout('side')}
+                        className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition ${
+                          compareLayout === 'side' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
+                        }`}
+                      >
+                        双图对照
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCompareLayout('curtain')}
+                        className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition ${
+                          compareLayout === 'curtain' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
+                        }`}
+                      >
+                        滑动幕布
+                      </button>
+                    </div>
+                    {hasMultipleVersions && (
+                      <div className="flex p-0.5 rounded-xl bg-sky-50 border border-sky-200 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setCompareMode('v1_v2')}
+                          className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition ${
+                            compareMode === 'v1_v2' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
+                          }`}
+                        >
+                          初稿 ↔ 终版
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCompareMode('sketch_v2')}
+                          className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition ${
+                            compareMode === 'sketch_v2' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500'
+                          }`}
+                        >
+                          草图 ↔ 终版
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
 
-              <CompareCurtain
-                leftImage={leftImg}
-                rightImage={rightImg}
-                leftLabel={leftLabel}
-                rightLabel="修改终版"
-                position={sliderPos}
-                onPositionChange={setSliderPos}
-                layout={compareLayout}
-                changeNote={activeItem?.reflection?.myChangeText || finalVer?.critiqueReason || undefined}
-              />
-            </div>
+                <CompareCurtain
+                  leftImage={leftImg}
+                  rightImage={rightImg}
+                  leftLabel={leftLabel}
+                  rightLabel={hasMultipleVersions ? '修改终版' : '初稿作品'}
+                  position={sliderPos}
+                  onPositionChange={setSliderPos}
+                  layout={compareLayout}
+                  changeNote={activeItem?.reflection?.myChangeText || finalVer?.critiqueReason || undefined}
+                />
+              </div>
+            )}
 
             {/* 15 秒童声宣言波形播放器 */}
             <VoiceDeclarationBar
@@ -903,6 +997,48 @@ export default function ParentArchivePage() {
       </main>
 
       <ToastBanner message={message} />
+
+      {/* 家长端互动小网页全屏试玩浮层 */}
+      {sandboxFullscreen && latestHtmlVer?.htmlCode && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="全屏试玩孩子创作的互动小网页"
+          className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setSandboxFullscreen(false)}
+        >
+          <div
+            className="game-card w-full max-w-5xl h-[86vh] flex flex-col overflow-hidden anim-pop"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-sky-100 flex items-center justify-between gap-2 bg-gradient-to-r from-sky-50 via-white to-amber-50 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Gamepad2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="text-sm font-black text-slate-800 truncate">
+                  {activeItem?.creation.title || '孩子创作的互动小作品'} · 全屏试玩
+                </span>
+                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                  零联网安全沙箱
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSandboxFullscreen(false)}
+                className="btn-game btn-game-white px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>退出全屏</span>
+              </button>
+            </div>
+            <iframe
+              title="全屏安全沙箱试玩"
+              sandbox="allow-scripts"
+              srcDoc={latestHtmlVer.htmlCode}
+              className="flex-1 w-full bg-white"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
