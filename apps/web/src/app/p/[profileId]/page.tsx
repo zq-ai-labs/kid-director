@@ -7,6 +7,7 @@ import {
   Award,
   BookOpen,
   Download,
+  MessageCircleHeart,
   Printer,
   ShieldCheck,
   Sparkles,
@@ -267,11 +268,12 @@ export default function ParentArchivePage() {
         4
       );
 
-      // 底部隐私护栏脚注
+      // 底部隐私护栏脚注（附 AI 辅助生成显式合规标识，绝不含私密账单或偷懒计数）
       ctx.fillStyle = '#A1A1AA';
       ctx.font = '500 18px -apple-system, "PingFang SC", sans-serif';
+      const peerCount = activeItem.peerFeedbacks?.length ?? 0;
       ctx.fillText(
-        '零注册匿名档案 · 不含真实姓名、学校与儿童正脸 · KidDirector 开源公益项目',
+        `内容由 AI 辅助生成 · 人类小导演把关 · 零真名零正脸${peerCount > 0 ? ` · 收获同伴好奇赞赏 ${peerCount} 次` : ''}`,
         84,
         1398
       );
@@ -463,6 +465,47 @@ export default function ParentArchivePage() {
                 durationSec={activeItem?.reflection?.voiceDurationSec || 13}
                 fallbackSpeakText={`${activeItem?.reflection?.ideaText || ''} ${activeItem?.reflection?.myChangeText || ''}`}
               />
+
+              {/* Club v1：同伴真实欣赏与好奇提问 + 回家亲子提问引子 */}
+              {(activeItem?.peerFeedbacks?.length ?? 0) > 0 && (
+                <div className="p-3.5 rounded-2xl bg-amber-50/75 border border-amber-200 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-extrabold text-amber-900">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MessageCircleHeart className="w-3.5 h-3.5 text-orange-500" />
+                      俱乐部小伙伴的真实欣赏与好奇追问
+                    </span>
+                    <span className="text-[11px] font-bold text-amber-700">
+                      {activeItem?.peerFeedbacks?.length} 位同伴互动
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {(activeItem?.peerFeedbacks ?? []).slice(0, 3).map((fb) => (
+                      <div
+                        key={fb.id}
+                        className="px-3 py-2 rounded-xl bg-white/90 border border-amber-200/80 text-xs text-slate-700 leading-relaxed"
+                      >
+                        <strong className="text-orange-600">{fb.fromNickname}</strong>
+                        <span className="mx-1.5 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                          {fb.reactionLabel}
+                        </span>
+                        {fb.questionText && <span>“{fb.questionText}”</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="px-3.5 py-3 rounded-2xl bg-sky-50/75 border border-sky-200 text-xs text-slate-700 leading-relaxed">
+                <div className="font-extrabold text-sky-800 mb-0.5">回家可以这样问孩子</div>
+                <p>
+                  “如果把这件作品送给另一位家人或同学来用，你觉得最需要修改的细节是哪一处？为什么？”
+                </p>
+                {activeItem?.creation.reviewVerdict === 'keep_v1' && (
+                  <p className="mt-1 text-[11px] font-bold text-amber-700">
+                    本次特别亮点：孩子敢于对比判断并主动决定保留初稿 V1，拒绝盲目听从 AI！
+                  </p>
+                )}
+              </div>
 
               {/* 老师观察手记 + DeepSeek AI 成长观察报告 */}
               <div className="space-y-2.5 pt-1">

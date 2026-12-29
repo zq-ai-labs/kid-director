@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import {
   AlertTriangle,
@@ -13,20 +13,24 @@ import {
   Monitor,
   Plus,
   QrCode,
+  Repeat,
   RotateCcw,
   Send,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Unlock,
+  Users,
   X,
 } from 'lucide-react';
 import {
   COURSE_TEMPLATES,
   type ClassroomInsightsResponse,
+  type ClassroomMode,
   type SeatDetail,
   type SessionOverview,
   type TemplateCode,
+  type TurnSlot,
   type WsEvent,
 } from '@kid-director/shared';
 import { api, resolveMediaUrl } from '@/lib/api';
@@ -43,6 +47,8 @@ export default function TeacherConsolePage() {
 
   const [overview, setOverview] = useState<SessionOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  const [privateQrSeat, setPrivateQrSeat] = useState<SeatDetail | null>(null);
+  const wsDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [helperDrafts, setHelperDrafts] = useState<Record<string, string>>({});
   const [busySeatId, setBusySeatId] = useState<string | null>(null);
@@ -57,7 +63,7 @@ export default function TeacherConsolePage() {
 
   const loadOverview = useCallback(async () => {
     try {
-      const data = await api.getSessionOverview(sessionParam);
+      const data = await api.getSessionOverview(sessionParam, 'teacher');
       setOverview(data);
       setError(null);
       setHelperDrafts((prev) => {
@@ -76,8 +82,18 @@ export default function TeacherConsolePage() {
     }
   }, [sessionParam]);
 
+  const scheduleLoadOverview = useCallback(() => {
+    if (wsDebounceRef.current) clearTimeout(wsDebounceRef.current);
+    wsDebounceRef.current = setTimeout(() => {
+      void loadOverview();
+    }, 250);
+  }, [loadOverview]);
+
   useEffect(() => {
     loadOverview();
+    return () => {
+      if (wsDebounceRef.current) clearTimeout(wsDebounceRef.current);
+    };
   }, [loadOverview]);
 
   const handleWsEvent = useCallback(
@@ -85,23 +101,68 @@ export default function TeacherConsolePage() {
       if (ev.type === 'helper:requested') {
         setHelperDrafts((prev) => ({ ...prev, [ev.seatId]: ev.draftText }));
         showToast(`${String(ev.groupNo).padStart(2, '0')} 组发来「请助教帮打字」请求`);
-        loadOverview();
+        scheduleLoadOverview();
       } else if (ev.type === 'audit:pending') {
         showToast(`${String(ev.groupNo).padStart(2, '0')} 组有新作品等待严审决策`);
-        loadOverview();
+        scheduleLoadOverview();
       } else if (
         ev.type === 'seat:updated' ||
         ev.type === 'session:updated' ||
         ev.type === 'session:lock_changed' ||
-        ev.type === 'audit:resolved'
+        ev.type === 'audit:resolved' ||
+        ev.type === 'peer:feedback_added'
       ) {
-        loadOverview();
+        scheduleLoadOverview();
       }
     },
-    [loadOverview, showToast]
+    [scheduleLoadOverview, showToast]
   );
 
-  const { connected } = useClassroomWs(overview?.session.id, handleWsEvent);
+  const { connected } = useClassroomWs(overview?.session.id, handleWsEvent, 'teacher');
+
+  const handleSwitchTurn = async (turn: TurnSlot) => {
+    if (!overview) return;
+    try {
+      await api.switchSessionTurn(overview.session.id, turn);
+      await loadOverview();
+      showToast(
+        turn === 'B'
+          ? '已开启下半场（B 轮）接力：所有物理工位搭档均拥有独立席位与独立成长档案！'
+          : '已切换回上半场（A 轮）视角'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '切换轮次失败');
+    }
+  };
+
+  const handleTogglePeerGallery = async () => {
+    if (!overview) return;
+    try {
+      const next = !overview.session.peerGalleryOpen;
+      const res = await api.updateSession(overview.session.id, { peerGalleryOpen: next });
+      setOverview(res.overview);
+      showToast(next ? '已开放同伴画廊！小朋友现在可以互相欣赏并送出好奇提问啦' : '已暂停同伴画廊，请大家专注创作');
+    } catch {
+      showToast('切换同伴画廊状态失败');
+    }
+  };
+
+  const handleChangeClassroomMode = async (mode: ClassroomMode) => {
+    if (!overview) return;
+    try {
+      const res = await api.updateSession(overview.session.id, { classroomMode: mode });
+      setOverview(res.overview);
+      showToast(
+        mode === 'rehearsal'
+          ? '已切为排练演示模式（学生端开放快捷演示按钮）'
+          : mode === 'challenge'
+            ? '已切为深度挑战模式（隐藏作弊键，强化自主质检）'
+            : '已切为正式引导课模式（隐藏作弊键，空白起笔）'
+      );
+    } catch {
+      showToast('切换课堂模式失败');
+    }
+  };
 
   const sortedAndFilteredSeats = useMemo(() => {
     const raw = overview?.seats ?? [];
@@ -464,13 +525,41 @@ export default function TeacherConsolePage() {
               <span>{isStrict ? '严审先审后显：已开启' : '自动审核 + 实时巡检'}</span>
             </button>
 
+            <select
+              value={session.classroomMode || 'guided'}
+              onChange={(e) => void handleChangeClassroomMode(e.target.value as ClassroomMode)}
+              className="px-3 py-2 rounded-xl bg-white border border-[var(--border)] text-xs font-medium focus:outline-none focus:border-[#E06D3B]"
+              title="切换课堂防作弊脚手架模式"
+            >
+              <option value="guided">正式引导课（去作弊）</option>
+              <option value="challenge">深度挑战课（严自主）</option>
+              <option value="rehearsal">排练演示课（含快捷）</option>
+            </select>
+
             <button
               type="button"
-              onClick={handleSwapAllRoles}
-              className="px-3.5 py-2 rounded-xl bg-white border border-[var(--border)] text-xs font-medium flex items-center gap-1.5 hover:border-zinc-400 transition"
+              onClick={() => void handleSwitchTurn(session.activeTurn === 'B' ? 'A' : 'B')}
+              className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
+                session.activeTurn === 'B'
+                  ? 'bg-sky-50 border-sky-300 text-sky-700'
+                  : 'bg-white border-[var(--border)] hover:border-sky-400'
+              }`}
             >
-              <ArrowLeftRight className="w-3.5 h-3.5" />
-              <span>全场角色互换</span>
+              <Repeat className="w-3.5 h-3.5" />
+              <span>{session.activeTurn === 'B' ? '当前下半场 B 轮（点回 A 轮）' : '开启下半场 B 轮独立接力'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleTogglePeerGallery()}
+              className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
+                session.peerGalleryOpen
+                  ? 'bg-amber-50 border-amber-300 text-amber-800'
+                  : 'bg-white border-[var(--border)] hover:border-amber-400'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>{session.peerGalleryOpen ? '同伴画廊：已开放' : '开启同伴画廊互赏'}</span>
             </button>
 
             <button
@@ -817,10 +906,11 @@ export default function TeacherConsolePage() {
                   ) : (
                     <>
                       <span className="text-xs text-[var(--muted)]">
-                        已完成 <strong className="text-[var(--ink)]">{revisions}</strong> 次定向修改 · 档案{' '}
+                        工位 {String(seat.stationNo || seat.groupNo).padStart(2, '0')}·{seat.turnSlot} 轮 · 改稿{' '}
+                        <strong className="text-[var(--ink)]">{revisions}</strong> 次 · 档案{' '}
                         <span className="font-mono">{seat.anonCode}</span>
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => handleProjectToScreen(item)}
@@ -833,6 +923,15 @@ export default function TeacherConsolePage() {
                           <Monitor className="w-3.5 h-3.5" />
                           <span>{session.activeShowcaseSeatId === seat.id ? '大屏展示中' : '投至大屏'}</span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setPrivateQrSeat(item)}
+                          className="px-2.5 py-1.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] hover:border-[#E06D3B] text-xs font-medium flex items-center gap-1 transition"
+                          title="一对一出示该孩子的私密家长领取二维码"
+                        >
+                          <QrCode className="w-3.5 h-3.5 text-[#E06D3B]" />
+                          <span>发家长码</span>
+                        </button>
                         <a
                           href={buildPortalUrl('parent', `/p/${seat.anonCode || 'SZ-028'}`)}
                           target="_blank"
@@ -840,7 +939,7 @@ export default function TeacherConsolePage() {
                           className="px-3 py-1.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] hover:border-zinc-400 text-xs font-medium flex items-center gap-1.5 transition"
                         >
                           <Smartphone className="w-3.5 h-3.5" />
-                          <span>作品集</span>
+                          <span>画册</span>
                         </a>
                       </div>
                     </>
@@ -854,6 +953,35 @@ export default function TeacherConsolePage() {
       </main>
 
       <ToastBanner message={message} />
+
+      {/* 逐家一对一私密家长画册二维码弹窗（严禁在大屏混晒全班档案码） */}
+      {privateQrSeat && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white border border-[var(--border)] rounded-3xl p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold text-emerald-700">一对一私密领取 · 严守儿童隐私</div>
+                <h3 className="text-base font-bold mt-0.5">
+                  {privateQrSeat.seat.nickname}（{privateQrSeat.seat.anonCode}）专属画册码
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrivateQrSeat(null)}
+                className="w-8 h-8 rounded-full bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <QrCodeCard
+              path={`/p/${privateQrSeat.seat.anonCode}`}
+              portal="parent"
+              title={`${privateQrSeat.seat.nickname} 的独立成长画册`}
+              subtitle={`仅含已审核作品 · 工位 ${String(privateQrSeat.seat.stationNo || privateQrSeat.seat.groupNo).padStart(2, '0')} (${privateQrSeat.seat.turnSlot} 轮)`}
+            />
+          </div>
+        </div>
+      )}
 
       {/* 局域网扫码入座 & 家长画册二维码弹窗 */}
       {showQrModal && (

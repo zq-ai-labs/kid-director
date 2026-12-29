@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { WsEvent } from '@kid-director/shared';
 import { getWsUrl } from './api';
 
-export function useClassroomWs(sessionId: string | undefined, onEvent: (ev: WsEvent) => void) {
+export function useClassroomWs(
+  sessionId: string | undefined,
+  onEvent: (ev: WsEvent) => void,
+  viewer: 'teacher' | 'student' | 'screen' = 'student'
+) {
   const [connected, setConnected] = useState(false);
   const handlerRef = useRef(onEvent);
   handlerRef.current = onEvent;
@@ -19,7 +23,7 @@ export function useClassroomWs(sessionId: string | undefined, onEvent: (ev: WsEv
     const connect = () => {
       if (disposed) return;
       try {
-        ws = new WebSocket(getWsUrl(sessionId));
+        ws = new WebSocket(getWsUrl(sessionId, viewer));
       } catch {
         reconnectTimer = setTimeout(connect, 2500);
         return;
@@ -66,7 +70,7 @@ export function useClassroomWs(sessionId: string | undefined, onEvent: (ev: WsEv
       if (pingTimer) clearInterval(pingTimer);
       ws?.close();
     };
-  }, [sessionId]);
+  }, [sessionId, viewer]);
 
   return { connected };
 }

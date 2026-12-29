@@ -1,5 +1,13 @@
-import type { HomeAllowedTool, TemplateCode } from './types.js';
-import { getCourseTemplate } from './templates.js';
+import type { HomeAllowedTool, PeerQuestionCode, PeerReactionCode, TemplateCode } from './types.js';
+import { getCourseTemplate, PEER_QUESTION_META, PEER_REACTION_META } from './templates.js';
+
+export function isValidPeerReactionCode(code: string): code is PeerReactionCode {
+  return Object.prototype.hasOwnProperty.call(PEER_REACTION_META, code);
+}
+
+export function isValidPeerQuestionCode(code: string): code is PeerQuestionCode {
+  return Object.prototype.hasOwnProperty.call(PEER_QUESTION_META, code);
+}
 
 /** Product B (qwen-live-harness 裁剪版) 仅允许注册的白名单安全工具 */
 export const HOME_ALLOWED_TOOLS: readonly HomeAllowedTool[] = [
@@ -124,12 +132,52 @@ export interface CritiqueCheckResult {
   checklist?: string[];
 }
 
+const CONCRETE_EDIT_ANCHORS = [
+  '保留',
+  '去掉',
+  '删掉',
+  '换成',
+  '改成',
+  '改为',
+  '增加',
+  '加上',
+  '调整',
+  '放大',
+  '缩小',
+  '背景',
+  '颜色',
+  '光线',
+  '胸口',
+  '手里',
+  '茶杯',
+  '茶桌',
+  '烟花',
+  '车顶',
+  '机翼',
+  '托盘',
+  '围巾',
+  '按钮',
+  '线索',
+  '标题',
+  '第一格',
+  '第二格',
+  '第三格',
+  '第1格',
+  '第2格',
+  '第3格',
+  '第 1 格',
+  '第 2 格',
+  '第 3 格',
+];
+
 /**
- * 思考向导护栏：检测过于笼统的修改指令，拒绝盲目重画，启发孩子具体表达
+ * 思考向导护栏：检测过于笼统的修改指令（含超 22 字的纯空话），拒绝盲目重画，启发孩子具体表达
  */
 export function evaluateCritiqueSpecificity(rawInput: string): CritiqueCheckResult {
   const text = rawInput.trim();
-  const hitVague = VAGUE_PATTERNS.some((p) => text.includes(p)) && text.length < 22;
+  const containsVague = VAGUE_PATTERNS.some((p) => text.includes(p));
+  const hasConcreteAnchor = CONCRETE_EDIT_ANCHORS.some((a) => text.includes(a));
+  const hitVague = containsVague && (text.length < 22 || !hasConcreteAnchor);
   if (text.length < 6 || hitVague) {
     return {
       isSpecific: false,

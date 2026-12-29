@@ -16,15 +16,14 @@ import { LocalMediaStorage } from './services/storage.js';
 import { ClassroomWsHub } from './ws/hub.js';
 
 const config = loadConfig();
+const storage = new LocalMediaStorage(config.uploadsDir);
 const db = new KidDirectorDatabase(config.dbPath);
 db.ensureDemoSeed(config.retentionDays);
 
-const cleaned = db.cleanupExpiredSessions();
+const cleaned = db.cleanupExpiredSessions((url) => storage.deleteByUrl(url));
 if (cleaned > 0) {
   console.log(`[kid-director-server] T+${config.retentionDays} 清理过期课堂 ${cleaned} 场`);
 }
-
-const storage = new LocalMediaStorage(config.uploadsDir);
 
 const adapter: ModelAdapter =
   config.aiProvider === 'sub2api'
@@ -100,7 +99,7 @@ server.on('upgrade', (req, socket, head) => {
 
 // 每小时巡检一次 T+7 自动过期数据清理
 const cleanupTimer = setInterval(() => {
-  const count = db.cleanupExpiredSessions();
+  const count = db.cleanupExpiredSessions((url) => storage.deleteByUrl(url));
   if (count > 0) {
     console.log(`[kid-director-server] scheduled cleanup removed ${count} expired sessions`);
   }

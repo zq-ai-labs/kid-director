@@ -51,13 +51,13 @@ export default function StudentQuickJoinPage() {
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-xs font-extrabold text-sky-700">
               <Sparkles className="w-3.5 h-3.5 text-orange-500" />
-              <span>KidDirector · 少儿 AI 创造力冒险画室</span>
+              <span>KidDirector · 少儿 AI 创造力俱乐部</span>
             </div>
             <h1 className="text-2xl font-black tracking-tight text-slate-800 pt-1">
               输入黑板上的 4 位教室码
             </h1>
             <p className="text-xs font-medium text-slate-500 leading-relaxed max-w-xs mx-auto">
-              无需注册账号，不拍小朋友人脸！输入密码就能和闪电猫一起拍草图、抓 AI 破绽、登台开画展。
+              无需注册账号，不拍小朋友人脸！双人接力当导演、给 AI 挑刺把关，还能逛全班画廊向小伙伴提问。
             </p>
           </div>
         </div>
@@ -86,9 +86,9 @@ export default function StudentQuickJoinPage() {
         {/* 三大核心乐趣标签 */}
         <div className="grid grid-cols-3 gap-2 pt-1">
           {[
-            { label: '01 画纸面草图', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
-            { label: '02 抓 AI 破绽', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
-            { label: '03 登大屏画展', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+            { label: '01 双人接力创作', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
+            { label: '02 质检官抓破绽', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
+            { label: '03 逛展提问合展', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
           ].map((tag) => (
             <div
               key={tag.label}

@@ -6,17 +6,30 @@ import {
   COURSE_TEMPLATES,
   HOME_ALLOWED_TOOLS,
   HONOR_BADGES,
+  PEER_QUESTION_META,
+  PEER_REACTION_META,
   checkL1InputGuardrail,
   evaluateCritiqueSpecificity,
   evaluateFeynmanGuardrail,
   getCourseTemplate,
+  isValidPeerQuestionCode,
+  isValidPeerReactionCode,
   validateSandboxHtml,
+  type ClassroomMode,
+  type ConstraintCheckState,
+  type CreationVersion,
   type HomeBootstrapState,
   type HomeCompanionMode,
+  type PeerQuestionCode,
+  type PeerReactionCode,
+  type ReviewVerdict,
   type SafeReviewMode,
   type ScreenMode,
+  type SeatDetail,
+  type SessionOverview,
   type SessionStatus,
   type TemplateCode,
+  type TurnSlot,
 } from '@kid-director/shared';
 import type { ModelAdapter } from './adapters/types.js';
 import type { ServerConfig } from './config.js';
@@ -29,7 +42,43 @@ import type { HomeRealtimeGateway } from './home/ws-gateway.js';
 import { RtVoiceCoordinator } from './rt-voice/coordinator.js';
 import { createRtVoiceRoutes } from './rt-voice/routes.js';
 import type { LocalMediaStorage } from './services/storage.js';
-import type { ClassroomWsHub } from './ws/hub.js';
+import type { ClassroomWsHub, WsViewerRole } from './ws/hub.js';
+
+function sanitizeVersionForViewer(version: CreationVersion, viewer: WsViewerRole): CreationVersion {
+  if (viewer === 'teacher' || version.auditStatus === 'approved') {
+    return version;
+  }
+  return {
+    ...version,
+    outputUrl: undefined,
+    htmlCode: undefined,
+    comicPanels: undefined,
+  };
+}
+
+function sanitizeSeatDetailForViewer(detail: SeatDetail, viewer: WsViewerRole): SeatDetail {
+  if (viewer === 'teacher' || !detail.creation) return detail;
+  return {
+    ...detail,
+    creation: {
+      ...detail.creation,
+      versions: detail.creation.versions.map((v) => sanitizeVersionForViewer(v, viewer)),
+    },
+  };
+}
+
+function sanitizeOverviewForViewer(overview: SessionOverview, viewer: WsViewerRole): SessionOverview {
+  if (viewer === 'teacher') return overview;
+  return {
+    ...overview,
+    seats: overview.seats.map((d) => sanitizeSeatDetailForViewer(d, viewer)),
+  };
+}
+
+function parseViewerRole(raw?: string | null): WsViewerRole | null {
+  if (raw === 'student' || raw === 'screen' || raw === 'teacher') return raw;
+  return null;
+}
 
 export interface AppDeps {
   config: ServerConfig;
@@ -50,6 +99,17 @@ export function createApp(deps: AppDeps): Hono {
   const homeGateway = deps.homeGateway;
   const rtVoiceCoordinator =
     deps.rtVoiceCoordinator ?? new RtVoiceCoordinator(config, db, adapter, storage, homeToolEngine);
+
+  // 同席位生成并发互斥锁（防跨 await 双发穿透最后一次配额）
+  const inFlightSeatGenerations = new Set<string>();
+
+  const broadcastSeatDetail = (sessionId: string, fullDetail: SeatDetail) => {
+    wsHub.broadcastByViewer(sessionId, (viewer) => ({
+      type: 'seat:updated',
+      sessionId,
+      seatDetail: sanitizeSeatDetailForViewer(fullDetail, viewer),
+    }));
+  };
   const app = new Hono();
 
   app.use(
@@ -77,7 +137,7 @@ export function createApp(deps: AppDeps): Hono {
   // V2.3 跨系统实时流式语音标准路由（/api/rt-voice/v1/*）
   app.route('/api/rt-voice/v1', createRtVoiceRoutes(rtVoiceCoordinator));
 
-  // 本地上传媒体静态读取（草图 & 15 秒童声音频）
+  // 本地上传媒体静态读取（草图 & 15 秒童声音频，强制私有禁缓存）
   app.get('/uploads/:filename', (c) => {
     const resolved = storage.resolveSafeFile(c.req.param('filename'));
     if (!resolved) return c.json({ error: '媒体文件不存在' }, 404);
@@ -86,15 +146,15 @@ export function createApp(deps: AppDeps): Hono {
       status: 200,
       headers: {
         'Content-Type': resolved.contentType,
-        'Cache-Control': 'public, max-age=3600',
+        'Cache-Control': 'private, no-store',
       },
     });
   });
 
   // 健康检查 & 元数据（含各能力通道就绪态与 V2 实时语音网关状态）
   app.get('/api/health', (c) => {
-    const hasDashscopeKey = Boolean(config.dashscopeApiKey);
-    const hasDashscopeAsrTts = config.aiProvider === 'dashscope' && hasDashscopeKey;
+    const hasDashscopeKey = config.aiProvider !== 'mock' && Boolean(config.dashscopeApiKey);
+    const hasDashscopeAsrTts = config.aiProvider === 'dashscope' && Boolean(config.dashscopeApiKey);
     const rtV2 = rtVoiceCoordinator.getHealthSummary();
     return c.json({
       ok: true,
@@ -167,6 +227,8 @@ export function createApp(deps: AppDeps): Hono {
     c.json({
       templates: COURSE_TEMPLATES,
       badges: HONOR_BADGES,
+      peerReactions: PEER_REACTION_META,
+      peerQuestions: PEER_QUESTION_META,
     })
   );
 
@@ -204,7 +266,7 @@ export function createApp(deps: AppDeps): Hono {
     const overview = db.resetDemoSession(config.retentionDays);
     wsHub.broadcast(overview.session.id, { type: 'session:updated', session: overview.session });
     for (const d of overview.seats) {
-      wsHub.broadcast(overview.session.id, { type: 'seat:updated', sessionId: overview.session.id, seatDetail: d });
+      broadcastSeatDetail(overview.session.id, d);
     }
     return c.json({ ok: true, overview });
   });
@@ -276,11 +338,19 @@ export function createApp(deps: AppDeps): Hono {
       templateCode?: TemplateCode;
       safeMode?: SafeReviewMode;
       maxQuotaPerSeat?: number;
+      classroomMode?: ClassroomMode;
+      clubStations?: number;
+      peerGalleryOpen?: boolean;
     };
     const code = (body.templateCode ?? 'S').toUpperCase() as TemplateCode;
     if (!getCourseTemplate(code)) {
       return c.json({ error: `无效课程模板代码: ${code}` }, 400);
     }
+
+    const classroomMode: ClassroomMode =
+      body.classroomMode === 'challenge' || body.classroomMode === 'rehearsal'
+        ? body.classroomMode
+        : 'guided';
 
     const session = db.createSession({
       title: body.title,
@@ -288,10 +358,17 @@ export function createApp(deps: AppDeps): Hono {
       safeMode: body.safeMode ?? 'standard',
       maxQuotaPerSeat: Math.max(1, Math.min(20, Number(body.maxQuotaPerSeat ?? config.defaultMaxQuota))),
       retentionDays: config.retentionDays,
+      classroomMode,
+      peerGalleryOpen: Boolean(body.peerGalleryOpen),
     });
 
-    // 为新课堂自动准备第 1 组引导席位，方便老师直接试演示
-    db.joinOrCreateSeat(session.id, { nickname: '闪电猫', partnerNickname: '火箭熊' });
+    if (body.clubStations && Number(body.clubStations) >= 1) {
+      // 俱乐部多工位班：一次建好 N 个物理工位 × A/B 两轮独立席位与独立 SZ 成长档案
+      db.createClubStations(session.id, Number(body.clubStations));
+    } else {
+      // 为新课堂自动准备第 1 组引导席位，保持向下兼容
+      db.joinOrCreateSeat(session.id, { nickname: '闪电猫', partnerNickname: '火箭熊', stationNo: 1, turnSlot: 'A' });
+    }
 
     const overview = db.getSessionOverview(session.id);
     return c.json({ session, overview }, 201);
@@ -300,7 +377,8 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/api/sessions/:idOrCode', (c) => {
     const overview = db.getSessionOverview(c.req.param('idOrCode'));
     if (!overview) return c.json({ error: '未找到该教室码或课堂，请核对 4 位教室码' }, 404);
-    return c.json(overview);
+    const viewer = parseViewerRole(c.req.query('viewer') ?? c.req.header('x-kid-viewer'));
+    return c.json(viewer ? sanitizeOverviewForViewer(overview, viewer) : overview);
   });
 
   app.patch('/api/sessions/:id', async (c) => {
@@ -311,6 +389,9 @@ export function createApp(deps: AppDeps): Hono {
       status?: SessionStatus;
       safeMode?: SafeReviewMode;
       templateCode?: TemplateCode;
+      classroomMode?: ClassroomMode;
+      activeTurn?: TurnSlot;
+      peerGalleryOpen?: boolean;
       screenMode?: ScreenMode;
       activeShowcaseSeatId?: string | null;
       showBugPins?: boolean;
@@ -362,20 +443,47 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({ session: updated, overview: db.getSessionOverview(updated.id) });
   });
 
-  // 兼容旧骨架路由 PATCH /api/sessions/:id/status
+  // 兼容旧骨架路由 PATCH /api/sessions/:id/status（补齐语音全局锁联动）
   app.patch('/api/sessions/:id/status', async (c) => {
     const target = db.findSession(c.req.param('id'));
     if (!target) return c.json({ error: '课堂不存在' }, 404);
     const body = (await c.req.json().catch(() => ({}))) as { status?: SessionStatus };
     const updated = db.updateSession(target.id, { status: body.status });
     if (!updated) return c.json({ error: '更新失败' }, 500);
+    wsHub.broadcast(updated.id, { type: 'session:updated', session: updated });
     wsHub.broadcast(updated.id, {
       type: 'session:lock_changed',
       sessionId: updated.id,
       locked: updated.status === 'paused',
       status: updated.status,
     });
+    rtVoiceCoordinator.syncClassSessionLock(updated.id, updated.status === 'paused');
     return c.json({ session: updated });
+  });
+
+  // 教师一键幂等切换全班轮次（A 轮上半场 / B 轮下半场独立作品接力，重复点击绝不翻回）
+  app.post('/api/sessions/:id/switch-turn', async (c) => {
+    const target = db.findSession(c.req.param('id'));
+    if (!target) return c.json({ error: '课堂不存在' }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as { turn?: TurnSlot };
+    const turn: TurnSlot = body.turn === 'A' ? 'A' : 'B';
+
+    const result = db.switchSessionTurn(target.id, turn);
+    if (!result) return c.json({ error: '切换轮次失败' }, 500);
+
+    wsHub.broadcast(target.id, { type: 'session:updated', session: result.session });
+    wsHub.broadcast(target.id, {
+      type: 'session:roles_swapped',
+      sessionId: target.id,
+      message:
+        turn === 'B'
+          ? '主讲老师开启了下半场接力（B 轮）：由搭档接棒当主导演，独立创作属于自己的作品与画册！'
+          : '主讲老师切换回上半场（A 轮）作品查看与打磨。',
+    });
+    for (const d of result.seats) {
+      broadcastSeatDetail(target.id, d);
+    }
+    return c.json({ ok: true, session: result.session, seats: result.seats });
   });
 
   // 教师一键广播全场角色互换（导演 <-> 质检官）
@@ -390,7 +498,7 @@ export function createApp(deps: AppDeps): Hono {
       message: '主讲老师发起了全场角色互换：导演与质检官交换职责！',
     });
     for (const d of seats) {
-      wsHub.broadcast(target.id, { type: 'seat:updated', sessionId: target.id, seatDetail: d });
+      broadcastSeatDetail(target.id, d);
     }
     return c.json({ ok: true, seats });
   });
@@ -404,18 +512,165 @@ export function createApp(deps: AppDeps): Hono {
     const body = (await c.req.json().catch(() => ({}))) as {
       nickname?: string;
       partnerNickname?: string;
+      stationNo?: number;
+      turnSlot?: TurnSlot;
     };
 
     const seatDetail = db.joinOrCreateSeat(target.id, body);
     if (!seatDetail) return c.json({ error: '入座失败' }, 500);
-    wsHub.broadcast(target.id, { type: 'seat:updated', sessionId: target.id, seatDetail });
+    broadcastSeatDetail(target.id, seatDetail);
     return c.json({ seatDetail }, 201);
   });
 
   app.get('/api/seats/:seatId', (c) => {
     const detail = db.getSeatDetail(c.req.param('seatId'));
     if (!detail) return c.json({ error: '席位不存在' }, 404);
-    return c.json(detail);
+    const viewer = parseViewerRole(c.req.query('viewer') ?? c.req.header('x-kid-viewer'));
+    return c.json(viewer ? sanitizeSeatDetailForViewer(detail, viewer) : detail);
+  });
+
+  // 同工位 A/B 导演独立接力（按需幂等创建搭档独立席位与独立 SZ 成长档案，零覆盖）
+  app.post('/api/seats/:seatId/relay', (c) => {
+    const seatId = c.req.param('seatId');
+    const current = db.getSeatDetail(seatId);
+    if (!current) return c.json({ error: '席位不存在' }, 404);
+    const session = db.findSession(current.seat.sessionId);
+    if (!session) return c.json({ error: '课堂不存在' }, 404);
+    if (session.status === 'paused') {
+      return c.json({ error: '主讲老师已暂停全班平板，请先抬头看教室大屏哦！', code: 'SESSION_PAUSED' }, 423);
+    }
+
+    const res = db.relayStationSeat(seatId);
+    if (!res) return c.json({ error: '接力失败' }, 500);
+
+    broadcastSeatDetail(session.id, res.partnerSeat);
+    const viewer = parseViewerRole(c.req.query('viewer') ?? c.req.header('x-kid-viewer'));
+    return c.json(
+      {
+        created: res.created,
+        partnerSeat: viewer ? sanitizeSeatDetailForViewer(res.partnerSeat, viewer) : res.partnerSeat,
+      },
+      res.created ? 201 : 200
+    );
+  });
+
+  // 质检官多约束清单勾选与改稿验收结论（支持诚实判定「还没改到位，决定保留 V1」）
+  app.patch('/api/seats/:seatId/constraints', async (c) => {
+    const seatId = c.req.param('seatId');
+    const existing = db.getSeatDetail(seatId);
+    if (!existing) return c.json({ error: '席位不存在' }, 404);
+    const session = db.findSession(existing.seat.sessionId);
+    if (!session) return c.json({ error: '课堂不存在' }, 404);
+    if (session.status === 'paused') {
+      return c.json({ error: '主讲老师已暂停全班平板，请先抬头看教室大屏哦！', code: 'SESSION_PAUSED' }, 423);
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      constraintsState?: Record<string, ConstraintCheckState>;
+      reviewVerdict?: ReviewVerdict | null;
+    };
+
+    const allowedStates = new Set<ConstraintCheckState>(['unchecked', 'passed', 'missing']);
+    let sanitizedConstraints: Record<string, ConstraintCheckState> | undefined;
+    if (body.constraintsState && typeof body.constraintsState === 'object') {
+      sanitizedConstraints = {};
+      for (const [k, v] of Object.entries(body.constraintsState).slice(0, 12)) {
+        if (allowedStates.has(v)) {
+          sanitizedConstraints[k.slice(0, 32)] = v;
+        }
+      }
+    }
+
+    const reviewVerdict =
+      body.reviewVerdict === 'met' || body.reviewVerdict === 'keep_v1' || body.reviewVerdict === null
+        ? body.reviewVerdict
+        : undefined;
+
+    const updated = db.updateCreationConstraints(seatId, {
+      constraintsState: sanitizedConstraints,
+      reviewVerdict,
+    });
+    if (!updated) return c.json({ error: '更新质检记录失败' }, 500);
+
+    broadcastSeatDetail(session.id, updated);
+    const viewer = parseViewerRole(c.req.query('viewer') ?? c.req.header('x-kid-viewer'));
+    return c.json({ seatDetail: viewer ? sanitizeSeatDetailForViewer(updated, viewer) : updated });
+  });
+
+  // 俱乐部零霸凌同伴画廊：白名单赞赏贴纸 + 白名单好奇提问（严禁自由文本输入）
+  app.post('/api/sessions/:idOrCode/peer-feedback', async (c) => {
+    const session = db.findSession(c.req.param('idOrCode'));
+    if (!session) return c.json({ error: '课堂不存在' }, 404);
+    if (session.status === 'paused') {
+      return c.json({ error: '主讲老师已暂停全班平板，请先抬头看教室大屏哦！', code: 'SESSION_PAUSED' }, 423);
+    }
+    if (!session.peerGalleryOpen && session.status !== 'showcase') {
+      return c.json({ error: '同伴画廊暂未开放，请等老师宣布进入互赏交流环节哦！', code: 'GALLERY_CLOSED' }, 403);
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      targetSeatId?: string;
+      fromSeatId?: string;
+      reactionCode?: string;
+      questionCode?: string;
+    };
+
+    if (!body.targetSeatId || !body.fromSeatId) {
+      return c.json({ error: '缺少目标作品席位或来源席位信息' }, 400);
+    }
+    if (!body.reactionCode || !isValidPeerReactionCode(body.reactionCode)) {
+      return c.json({ error: '请选择白名单内的正向赞赏贴纸哦！', code: 'INVALID_REACTION' }, 400);
+    }
+    if (body.questionCode && !isValidPeerQuestionCode(body.questionCode)) {
+      return c.json({ error: '为保护同学隐私与安全，提问仅支持选择预设好奇问题胶囊哦！', code: 'INVALID_QUESTION' }, 400);
+    }
+
+    const targetDetail = db.getSeatDetail(body.targetSeatId);
+    const fromDetail = db.getSeatDetail(body.fromSeatId);
+    if (!targetDetail || !fromDetail) {
+      return c.json({ error: '席位不存在' }, 404);
+    }
+    if (targetDetail.seat.sessionId !== session.id || fromDetail.seat.sessionId !== session.id) {
+      return c.json({ error: '只能给同班同学的作品送出赞赏和提问哦！', code: 'CROSS_SESSION_FORBIDDEN' }, 403);
+    }
+    if (
+      targetDetail.seat.id === fromDetail.seat.id ||
+      (targetDetail.seat.stationNo === fromDetail.seat.stationNo && targetDetail.seat.stationNo > 0)
+    ) {
+      return c.json({ error: '不能给本工位自己的作品投票，去看看其他小组的脑洞吧！', code: 'SELF_FEEDBACK_FORBIDDEN' }, 400);
+    }
+    const approvedVersions = (targetDetail.creation?.versions ?? []).filter((v) => v.auditStatus === 'approved');
+    if (!targetDetail.creation || approvedVersions.length === 0) {
+      return c.json({ error: '该作品还在创作或老师审核中，稍后再来欣赏吧！', code: 'TARGET_NOT_APPROVED' }, 400);
+    }
+
+    const result = db.addPeerFeedback({
+      sessionId: session.id,
+      targetSeatId: targetDetail.seat.id,
+      targetCreationId: targetDetail.creation.id,
+      fromSeatId: fromDetail.seat.id,
+      fromNickname: fromDetail.seat.nickname,
+      reactionCode: body.reactionCode as PeerReactionCode,
+      questionCode: body.questionCode ? (body.questionCode as PeerQuestionCode) : undefined,
+    });
+
+    wsHub.broadcast(session.id, {
+      type: 'peer:feedback_added',
+      sessionId: session.id,
+      targetSeatId: targetDetail.seat.id,
+      targetCreationId: targetDetail.creation.id,
+      feedback: result.feedback,
+    });
+    broadcastSeatDetail(session.id, result.targetDetail);
+
+    return c.json(
+      {
+        ok: true,
+        inserted: result.inserted,
+        feedback: result.feedback,
+      },
+      result.inserted ? 201 : 200
+    );
   });
 
   app.patch('/api/seats/:seatId', async (c) => {
@@ -456,7 +711,7 @@ export function createApp(deps: AppDeps): Hono {
     if (!updated) return c.json({ error: '更新席位失败' }, 500);
 
     const sessionId = updated.seat.sessionId;
-    wsHub.broadcast(sessionId, { type: 'seat:updated', sessionId, seatDetail: updated });
+    broadcastSeatDetail(sessionId, updated);
 
     if (body.requestHelperDraft !== undefined) {
       wsHub.broadcast(sessionId, {
@@ -507,11 +762,7 @@ export function createApp(deps: AppDeps): Hono {
 
     const updated = db.saveSketch(seatId, sketchUrl);
     if (!updated) return c.json({ error: '保存草图失败' }, 500);
-    wsHub.broadcast(updated.seat.sessionId, {
-      type: 'seat:updated',
-      sessionId: updated.seat.sessionId,
-      seatDetail: updated,
-    });
+    broadcastSeatDetail(updated.seat.sessionId, updated);
     return c.json({ seatDetail: updated });
   });
 
@@ -715,8 +966,18 @@ export function createApp(deps: AppDeps): Hono {
 
     const existingVersions = detail.creation?.versions ?? [];
     const isRevision = Boolean(body.forceRevision || (body.critiqueReason && body.critiqueReason.trim().length > 0));
+    const rawConfirmed = body.confirmedText?.trim() || '';
+    if (!isRevision && !rawConfirmed && session.classroomMode !== 'rehearsal') {
+      return c.json(
+        {
+          error: '请先说出或写下你自己的创意想法，再请 AI 动手绘制哦！',
+          code: 'EMPTY_PROMPT_IN_CLASS',
+        },
+        400
+      );
+    }
     const confirmedText =
-      body.confirmedText?.trim() ||
+      rawConfirmed ||
       existingVersions[existingVersions.length - 1]?.confirmedText ||
       tpl.defaultPrompt;
 
@@ -760,6 +1021,44 @@ export function createApp(deps: AppDeps): Hono {
       }
     }
 
+    // 护栏 5：同席位并发生成互斥锁（防止双击或并发请求穿破最后一次配额）
+    if (inFlightSeatGenerations.has(seatId)) {
+      return c.json(
+        {
+          error: '小导演正在认真绘制上一条指令，请稍等几秒完成再发哦！',
+          code: 'GENERATION_IN_PROGRESS',
+        },
+        409
+      );
+    }
+    inFlightSeatGenerations.add(seatId);
+
+    const callerViewer = parseViewerRole(c.req.query('viewer') ?? c.req.header('x-kid-viewer'));
+    const assertStillCommitAllowed = (): Response | null => {
+      const latestSession = db.findSession(session.id);
+      if (!latestSession || latestSession.status === 'paused') {
+        return c.json(
+          {
+            error: '生成期间老师已暂停全班平板，本轮迟到结果已拦截不扣配额。',
+            code: 'SESSION_PAUSED_DURING_GENERATION',
+          },
+          423
+        );
+      }
+      const latestSeat = db.getSeatDetail(seatId);
+      const latestMax = latestSession.maxQuotaPerSeat + (latestSeat?.seat.extraQuota ?? 0);
+      if (!latestSeat || latestSeat.seat.quotaUsed >= latestMax) {
+        return c.json(
+          {
+            error: `本组创作配额（${latestMax} 次）已用完。`,
+            code: 'QUOTA_EXCEEDED',
+          },
+          429
+        );
+      }
+      return null;
+    };
+
     try {
       const strictPending = session.safeMode === 'strict_pre_approve';
 
@@ -784,6 +1083,9 @@ export function createApp(deps: AppDeps): Hono {
           );
         }
 
+        const commitGuard = assertStillCommitAllowed();
+        if (commitGuard) return commitGuard;
+
         const { detail: updatedDetail, version } = db.addCreationVersion(seatId, {
           rawAsrText: body.rawAsrText,
           confirmedText,
@@ -797,7 +1099,7 @@ export function createApp(deps: AppDeps): Hono {
         });
 
         db.incrementSessionCounters(session.id, { apiCostCents: result.estimatedCostCents });
-        wsHub.broadcast(session.id, { type: 'seat:updated', sessionId: session.id, seatDetail: updatedDetail });
+        broadcastSeatDetail(session.id, updatedDetail);
         wsHub.broadcast(session.id, { type: 'session:updated', session: db.findSession(session.id)! });
 
         if (strictPending) {
@@ -811,7 +1113,14 @@ export function createApp(deps: AppDeps): Hono {
           });
         }
 
-        return c.json({ seatDetail: updatedDetail, version, summaryNote: result.summaryNote }, 201);
+        return c.json(
+          {
+            seatDetail: callerViewer ? sanitizeSeatDetailForViewer(updatedDetail, callerViewer) : updatedDetail,
+            version: callerViewer ? sanitizeVersionForViewer(version, callerViewer) : version,
+            summaryNote: result.summaryNote,
+          },
+          201
+        );
       }
 
       // 模块 B：三格奇幻微故事连环画（3 格连续叙事 + 角色一致性约束 + 单格定向修改）
@@ -826,6 +1135,9 @@ export function createApp(deps: AppDeps): Hono {
           previousPanels: prevPanels,
         });
 
+        const commitGuard = assertStillCommitAllowed();
+        if (commitGuard) return commitGuard;
+
         const { detail: updatedDetail, version } = db.addCreationVersion(seatId, {
           rawAsrText: body.rawAsrText,
           confirmedText,
@@ -839,7 +1151,7 @@ export function createApp(deps: AppDeps): Hono {
         });
 
         db.incrementSessionCounters(session.id, { apiCostCents: comicRes.estimatedCostCents });
-        wsHub.broadcast(session.id, { type: 'seat:updated', sessionId: session.id, seatDetail: updatedDetail });
+        broadcastSeatDetail(session.id, updatedDetail);
         wsHub.broadcast(session.id, { type: 'session:updated', session: db.findSession(session.id)! });
         if (strictPending) {
           wsHub.broadcast(session.id, {
@@ -851,7 +1163,14 @@ export function createApp(deps: AppDeps): Hono {
             note: '严审模式：三格连环画待教师审核放行',
           });
         }
-        return c.json({ seatDetail: updatedDetail, version, panels: comicRes.panels }, 201);
+        return c.json(
+          {
+            seatDetail: callerViewer ? sanitizeSeatDetailForViewer(updatedDetail, callerViewer) : updatedDetail,
+            version: callerViewer ? sanitizeVersionForViewer(version, callerViewer) : version,
+            panels: callerViewer && strictPending ? undefined : comicRes.panels,
+          },
+          201
+        );
       }
 
       // 单图模式（S / A / C / D）生成与连续改图
@@ -863,6 +1182,9 @@ export function createApp(deps: AppDeps): Hono {
         critiqueReason: body.critiqueReason,
         isRevision,
       });
+
+      const commitGuard = assertStillCommitAllowed();
+      if (commitGuard) return commitGuard;
 
       const { detail: updatedDetail, version } = db.addCreationVersion(seatId, {
         rawAsrText: body.rawAsrText,
@@ -876,7 +1198,7 @@ export function createApp(deps: AppDeps): Hono {
       });
 
       db.incrementSessionCounters(session.id, { apiCostCents: result.estimatedCostCents });
-      wsHub.broadcast(session.id, { type: 'seat:updated', sessionId: session.id, seatDetail: updatedDetail });
+      broadcastSeatDetail(session.id, updatedDetail);
       wsHub.broadcast(session.id, { type: 'session:updated', session: db.findSession(session.id)! });
 
       if (strictPending) {
@@ -890,7 +1212,14 @@ export function createApp(deps: AppDeps): Hono {
         });
       }
 
-      return c.json({ seatDetail: updatedDetail, version, safePromptUsed: result.safePromptUsed }, 201);
+      return c.json(
+        {
+          seatDetail: callerViewer ? sanitizeSeatDetailForViewer(updatedDetail, callerViewer) : updatedDetail,
+          version: callerViewer ? sanitizeVersionForViewer(version, callerViewer) : version,
+          safePromptUsed: result.safePromptUsed,
+        },
+        201
+      );
     } catch (err) {
       return c.json(
         {
@@ -899,10 +1228,12 @@ export function createApp(deps: AppDeps): Hono {
         },
         502
       );
+    } finally {
+      inFlightSeatGenerations.delete(seatId);
     }
   });
 
-  // 教师人工审核：放行 或 拦截并安全重绘
+  // 教师人工审核：放行 或 拦截并安全重绘（模块 B/E 拒绝不留违规原内容）
   app.post('/api/seats/:seatId/versions/:versionNo/review', async (c) => {
     const seatId = c.req.param('seatId');
     const versionNo = Number(c.req.param('versionNo'));
@@ -914,10 +1245,11 @@ export function createApp(deps: AppDeps): Hono {
       note?: string;
     };
     const approved = Boolean(body.approved);
+    const tpl = getCourseTemplate(detail.creation.templateCode);
+    const isNonImageMode = tpl?.mode === 'comic_3panel' || tpl?.mode === 'mini_web_app';
 
     let safeReplacementUrl: string | undefined;
-    if (!approved) {
-      const tpl = getCourseTemplate(detail.creation.templateCode);
+    if (!approved && !isNonImageMode) {
       const regen = await adapter.generateOrReviseArtwork({
         prompt: detail.creation.versions[detail.creation.versions.length - 1]?.confirmedText ?? tpl?.defaultPrompt ?? '',
         templateCode: detail.creation.templateCode,
@@ -929,17 +1261,20 @@ export function createApp(deps: AppDeps): Hono {
         safetyBlockCount: 1,
         apiCostCents: regen.estimatedCostCents,
       });
+    } else if (!approved && isNonImageMode) {
+      db.incrementSessionCounters(detail.seat.sessionId, { safetyBlockCount: 1 });
     }
 
     const updated = db.reviewVersion(seatId, versionNo, {
       approved,
       safeReplacementUrl,
+      rejectWithoutReplacement: !approved && isNonImageMode,
       note: body.note,
     });
     if (!updated) return c.json({ error: '版本不存在' }, 404);
 
     const sessionId = updated.seat.sessionId;
-    wsHub.broadcast(sessionId, { type: 'seat:updated', sessionId, seatDetail: updated });
+    broadcastSeatDetail(sessionId, updated);
     wsHub.broadcast(sessionId, {
       type: 'audit:resolved',
       sessionId,
@@ -991,7 +1326,7 @@ export function createApp(deps: AppDeps): Hono {
     if (!updated) return c.json({ error: '保存复盘失败' }, 500);
 
     const sessionId = updated.seat.sessionId;
-    wsHub.broadcast(sessionId, { type: 'seat:updated', sessionId, seatDetail: updated });
+    broadcastSeatDetail(sessionId, updated);
     if (body.submittedToShowcase) {
       const session = db.findSession(sessionId)!;
       wsHub.broadcast(sessionId, {
@@ -1018,7 +1353,7 @@ export function createApp(deps: AppDeps): Hono {
       seatId,
       stickersCount: updated.reflection?.stickersCount ?? 1,
     });
-    wsHub.broadcast(sessionId, { type: 'seat:updated', sessionId, seatDetail: updated });
+    broadcastSeatDetail(sessionId, updated);
     return c.json({ seatDetail: updated, stickersCount: updated.reflection?.stickersCount ?? 1 });
   });
 
@@ -1031,11 +1366,7 @@ export function createApp(deps: AppDeps): Hono {
     const updated = db.updateAward(seatId, body);
     if (!updated) return c.json({ error: '席位不存在' }, 404);
 
-    wsHub.broadcast(updated.seat.sessionId, {
-      type: 'seat:updated',
-      sessionId: updated.seat.sessionId,
-      seatDetail: updated,
-    });
+    broadcastSeatDetail(updated.seat.sessionId, updated);
     return c.json({ seatDetail: updated });
   });
 

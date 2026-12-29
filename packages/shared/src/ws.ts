@@ -1,5 +1,6 @@
 import type {
   ClassSession,
+  PeerFeedbackItem,
   ScreenMode,
   SeatDetail,
   SessionStatus,
@@ -18,4 +19,5 @@ export type WsEvent =
   | { type: 'audit:resolved'; sessionId: string; seatId: string; versionNo: number; approved: boolean }
   | { type: 'showcase:updated'; sessionId: string; screenMode: ScreenMode; activeShowcaseSeatId: string | null; showBugPins: boolean }
   | { type: 'sticker:added'; sessionId: string; seatId: string; stickersCount: number }
+  | { type: 'peer:feedback_added'; sessionId: string; targetSeatId: string; targetCreationId: string; feedback: PeerFeedbackItem }
   | { type: 'template:changed'; sessionId: string; templateCode: TemplateCode };

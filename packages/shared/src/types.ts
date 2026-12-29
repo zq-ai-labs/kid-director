@@ -11,8 +11,43 @@ export type SessionStatus = 'waiting' | 'active' | 'paused' | 'showcase' | 'ende
 export type SafeReviewMode = 'standard' | 'strict_pre_approve';
 export type StudentRole = 'director' | 'inspector';
 export type SeatStatus = 'active' | 'review' | 'help' | 'done';
-export type ScreenMode = 'triptych' | 'spot_bug' | 'live_easter_egg';
+export type ScreenMode = 'triptych' | 'spot_bug' | 'live_easter_egg' | 'club_mosaic';
 export type AuditStatus = 'pending' | 'approved' | 'rejected';
+export type ClassroomMode = 'guided' | 'challenge' | 'rehearsal';
+export type TurnSlot = 'A' | 'B';
+export type ConstraintCheckState = 'unchecked' | 'passed' | 'missing';
+export type ReviewVerdict = 'met' | 'keep_v1';
+export type CreationVersionOrigin = 'student' | 'teacher_safe_regen' | 'demo';
+export type PeerReactionCode = 'creative_wow' | 'sharp_inspector' | 'warm_story' | 'want_try';
+export type PeerQuestionCode =
+  | 'q_how_idea'
+  | 'q_hardest_bug'
+  | 'q_for_whom'
+  | 'q_safety_rule'
+  | 'q_next_upgrade'
+  | 'q_co_world';
+
+export interface ChallengeConstraint {
+  id: string;
+  title: string;
+  verifyPrompt: string;
+  fixStarter: string;
+  level: 'core' | 'stretch';
+}
+
+export interface PeerFeedbackItem {
+  id: string;
+  sessionId: string;
+  targetCreationId: string;
+  targetSeatId: string;
+  fromSeatId: string;
+  fromNickname: string;
+  reactionCode: PeerReactionCode;
+  reactionLabel: string;
+  questionCode?: PeerQuestionCode;
+  questionText?: string;
+  createdAt: string;
+}
 
 export interface BugPin {
   id: number;
@@ -46,6 +81,8 @@ export interface CourseTemplate {
   demoFinalUrl: string;
   demoSketchUrl: string;
   bugPins: BugPin[];
+  clubWorldTitle: string;
+  challengeConstraints: ChallengeConstraint[];
 }
 
 export interface GrowthProfile {
@@ -64,6 +101,9 @@ export interface ClassSession {
   status: SessionStatus;
   safeMode: SafeReviewMode;
   maxQuotaPerSeat: number;
+  classroomMode: ClassroomMode;
+  activeTurn: TurnSlot;
+  peerGalleryOpen: boolean;
   screenMode: ScreenMode;
   activeShowcaseSeatId: string | null;
   showBugPins: boolean;
@@ -78,6 +118,8 @@ export interface StudentSeat {
   id: string;
   sessionId: string;
   groupNo: number;
+  stationNo: number;
+  turnSlot: TurnSlot;
   growthProfileId: string;
   anonCode: string;
   nickname: string;
@@ -114,6 +156,7 @@ export interface CreationVersion {
   comicPanels?: ComicPanel[];
   auditStatus: AuditStatus;
   auditNote?: string;
+  origin?: CreationVersionOrigin;
   provider: AiProviderName;
   createdAt: string;
 }
@@ -126,6 +169,8 @@ export interface Creation {
   templateCode: TemplateCode;
   title: string;
   sketchUrl?: string;
+  constraintsState?: Record<string, ConstraintCheckState>;
+  reviewVerdict?: ReviewVerdict | null;
   versions: CreationVersion[];
   isFinal: boolean;
   createdAt: string;
@@ -150,16 +195,19 @@ export interface SeatDetail {
   seat: StudentSeat;
   creation: Creation | null;
   reflection: Reflection | null;
+  peerFeedbacks?: PeerFeedbackItem[];
 }
 
 export interface TeacherMetrics {
   totalSeats: number;
+  stationsCount?: number;
   revisedSeatsCount: number;
   revisedRatePercent: number;
   asrCorrectionCount: number;
   safetyBlockCount: number;
   apiCostCents: number;
   pendingAlertsCount: number;
+  peerFeedbacksCount?: number;
 }
 
 export interface SessionOverview {
@@ -173,6 +221,7 @@ export interface GrowthArchiveItem {
   creation: Creation;
   reflection: Reflection | null;
   sessionTitle?: string;
+  peerFeedbacks?: PeerFeedbackItem[];
 }
 
 export interface GrowthArchiveView {

@@ -11,22 +11,33 @@ import {
   Check,
   Columns2,
   Eye,
+  Heart,
   HelpCircle,
   Lightbulb,
   Lock,
+  MessageCircleHeart,
   Mic,
   PenTool,
+  Repeat,
   Send,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   UserPlus,
+  Users,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
   COURSE_TEMPLATES,
+  PEER_QUESTION_META,
+  PEER_REACTION_META,
+  type ConstraintCheckState,
   type CritiqueHelperResponse,
   type InspirationResponse,
+  type PeerQuestionCode,
+  type PeerReactionCode,
+  type ReviewVerdict,
   type RtCapabilityManifest,
   type SeatDetail,
   type SessionOverview,
@@ -187,19 +198,82 @@ export default function StudentWorkspacePage() {
   const [voiceDuration, setVoiceDuration] = useState(13);
   const [submittingRef, setSubmittingRef] = useState(false);
 
+  // Club v1：A/B 导演接力、多约束质检、零霸凌同伴画廊
+  const [relaying, setRelaying] = useState(false);
+  const [savingConstraint, setSavingConstraint] = useState(false);
+  const [showPeerGallery, setShowPeerGallery] = useState(false);
+  const [galleryTargetSeatId, setGalleryTargetSeatId] = useState<string | null>(null);
+  const [selectedReaction, setSelectedReaction] = useState<PeerReactionCode>('creative_wow');
+  const [selectedQuestion, setSelectedQuestion] = useState<PeerQuestionCode>('q_how_idea');
+  const [sendingFeedback, setSendingFeedback] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const initializedSeatRef = useRef<string | null>(null);
+  const hasAutoPromptedSeatRef = useRef(false);
+
+  const persistSeatBinding = useCallback(
+    (seatId: string) => {
+      try {
+        window.sessionStorage.setItem(`kd_seat_${code}`, seatId);
+      } catch {
+        // 忽略无痕模式存储限制
+      }
+    },
+    [code]
+  );
 
   const fetchOverview = useCallback(async () => {
     try {
-      const data = await api.getSessionOverview(code);
+      const data = await api.getSessionOverview(code, 'student');
       setOverview(data);
       setLoadError(null);
       setActiveSeatId((prev) => {
         if (prev && data.seats.some((s) => s.seat.id === prev)) return prev;
-        // 优先选中 02 组（演示主力组闪电猫）或第一组
+
+        // 1. 优先遵循 URL ?group=N 物理工位绑定（防止多平板踩踏）
+        let urlGroup = 0;
+        let savedSeatId: string | null = null;
+        if (typeof window !== 'undefined') {
+          const sp = new URLSearchParams(window.location.search);
+          urlGroup = Number(sp.get('group') || sp.get('station') || 0);
+          try {
+            savedSeatId = window.sessionStorage.getItem(`kd_seat_${code}`);
+          } catch {
+            savedSeatId = null;
+          }
+        }
+
+        if (urlGroup > 0) {
+          const matched =
+            data.seats.find(
+              (s) =>
+                (s.seat.stationNo === urlGroup || s.seat.groupNo === urlGroup) &&
+                s.seat.turnSlot === (data.session.activeTurn || 'A')
+            ) ?? data.seats.find((s) => s.seat.stationNo === urlGroup || s.seat.groupNo === urlGroup);
+          if (matched) return matched.seat.id;
+        }
+
+        // 2. 其次恢复本机 sessionStorage 已绑定的独立席位
+        if (savedSeatId && data.seats.some((s) => s.seat.id === savedSeatId)) {
+          return savedSeatId;
+        }
+
+        // 3. 新建多工位正式班首次打开无绑定时，自动弹出防踩踏选工位卡
+        if (
+          data.session.id !== 'sess_demo' &&
+          data.seats.length > 1 &&
+          !hasAutoPromptedSeatRef.current
+        ) {
+          hasAutoPromptedSeatRef.current = true;
+          setShowSeatPicker(true);
+        }
+
+        // 4. 演示场 8429 默认落位 02 组闪电猫；否则落位当前轮次首席
         const preferred =
-          data.seats.find((s) => s.seat.id === 'seat_demo_02') ?? data.seats[0] ?? null;
+          data.seats.find((s) => s.seat.id === 'seat_demo_02') ??
+          data.seats.find((s) => s.seat.turnSlot === (data.session.activeTurn || 'A')) ??
+          data.seats[0] ??
+          null;
         return preferred ? preferred.seat.id : null;
       });
     } catch (err) {
@@ -229,39 +303,53 @@ export default function StudentWorkspacePage() {
     return COURSE_TEMPLATES.find((t) => t.code === tCode) ?? COURSE_TEMPLATES[0]!;
   }, [themeOverride, overview?.session.templateCode]);
 
-  // 选中席位变化时同步草稿、复盘与最新版本号
+  // 选中席位变化时彻底隔离并同步草稿、复盘、录音与最新版本号（零跨人污染）
   useEffect(() => {
-    if (!activeSeatDetail) return;
+    if (!activeSeatDetail || !overview) return;
     if (initializedSeatRef.current === activeSeatDetail.seat.id) return;
     initializedSeatRef.current = activeSeatDetail.seat.id;
+    persistSeatBinding(activeSeatDetail.seat.id);
 
+    const isRehearsalMode = overview.session.classroomMode === 'rehearsal';
     setStep(activeSeatDetail.seat.step);
     const versions = activeSeatDetail.creation?.versions ?? [];
     const latest = versions[versions.length - 1];
     setPromptText(
       activeSeatDetail.seat.helperPushedText ||
         latest?.confirmedText ||
-        activeTemplate.defaultPrompt
+        (isRehearsalMode ? activeTemplate.defaultPrompt : '')
     );
-    if (latest) {
-      setSelectedVerNo(latest.versionNo);
-    }
+    setRawAsrText('');
+    setCorrections([]);
+    setCritiqueInput('');
+    setCoachBubble(null);
+    setCritiqueHelperData(null);
+    setInspirationData(null);
+    setVoiceDataUrl(undefined);
+    setSelectedVerNo(latest ? latest.versionNo : 1);
+
     setRefIdea(
       activeSeatDetail.reflection?.ideaText ||
-        '我想给爱喝茶的爷爷设计一台红色醒狮功夫茶机器人，在深圳过年时陪他自动控温泡茶。'
+        (isRehearsalMode
+          ? '我想给爱喝茶的爷爷设计一台红色醒狮功夫茶机器人，在深圳过年时陪他自动控温泡茶。'
+          : '')
     );
     setRefAiHelp(
       activeSeatDetail.reflection?.aiHelpText ||
-        'AI 把我的想法和草图变成了很有电影感的 3D 画面，还做出了茶杯里冒热气的细节。'
+        (isRehearsalMode
+          ? 'AI 把我的想法和草图变成了很有电影感的 3D 画面，还做出了茶杯里冒热气的细节。'
+          : '')
     );
     setRefMyChange(
       activeSeatDetail.reflection?.myChangeText ||
-        '第一版 AI 画在了冷冰冰的灰暗实验室里，还多画了一只机械手、胸口文字糊成乱码。我指挥它改回温暖的原木茶桌、加上深圳湾烟花，并去掉多余的手臂。'
+        (isRehearsalMode
+          ? '第一版 AI 画在了冷冰冰的灰暗实验室里，还多画了一只机械手、胸口文字糊成乱码。我指挥它改回温暖的原木茶桌、加上深圳湾烟花，并去掉多余的手臂。'
+          : '')
     );
     setVoiceDuration(activeSeatDetail.reflection?.voiceDurationSec || 13);
-  }, [activeSeatDetail, activeTemplate.defaultPrompt]);
+  }, [activeSeatDetail, activeTemplate.defaultPrompt, overview, persistSeatBinding]);
 
-  // 实时 WebSocket 监听：锁屏、角色互换、助教代打字推送、严审结果
+  // 实时 WebSocket 监听：锁屏、角色/轮次接力、助教代打字推送、同伴提问与严审结果
   const handleWsEvent = useCallback(
     (ev: WsEvent) => {
       if (ev.type === 'session:lock_changed') {
@@ -283,11 +371,18 @@ export default function StudentWorkspacePage() {
             : [...prev.seats, ev.seatDetail];
           return { ...prev, seats: nextSeats };
         });
+      } else if (ev.type === 'peer:feedback_added') {
+        if (ev.targetSeatId === activeSeatId) {
+          showToast(
+            `收到小伙伴「${ev.feedback.fromNickname}」的赞赏：${ev.feedback.reactionLabel}！`
+          );
+        }
+        fetchOverview();
       } else if (ev.type === 'helper:pushed' && ev.seatId === activeSeatId) {
         setPromptText(ev.pushedText);
         showToast('收到助教推送的核对文字，请和搭档一起读一遍！');
       } else if (ev.type === 'audit:resolved' && ev.seatId === activeSeatId) {
-        showToast(ev.approved ? '老师已放行你的作品！' : '老师已帮你安全重绘优化版本，快看看吧！');
+        showToast(ev.approved ? '老师已放行你的作品！' : '老师已完成安全审核处理，快查看最新状态！');
         fetchOverview();
       } else if (ev.type === 'template:changed') {
         setThemeOverride(null);
@@ -297,7 +392,7 @@ export default function StudentWorkspacePage() {
     [activeSeatId, fetchOverview, showToast]
   );
 
-  const { connected } = useClassroomWs(overview?.session.id, handleWsEvent);
+  const { connected } = useClassroomWs(overview?.session.id, handleWsEvent, 'student');
 
   const syncSeatInOverview = (detail: SeatDetail) => {
     setOverview((prev) => {
@@ -557,6 +652,100 @@ export default function StudentWorkspacePage() {
     }
   };
 
+  // Club v1：同工位 A/B 导演独立接力（自动切至搭档的独立席位与独立 SZ 成长档案）
+  const handleRelayPartner = async () => {
+    if (!activeSeatDetail || relaying) return;
+    setRelaying(true);
+    try {
+      const res = await api.relayStationSeat(activeSeatDetail.seat.id, 'student');
+      syncSeatInOverview(res.partnerSeat);
+      initializedSeatRef.current = null;
+      setActiveSeatId(res.partnerSeat.seat.id);
+      persistSeatBinding(res.partnerSeat.seat.id);
+      showToast(
+        res.created
+          ? `接力成功！已为「${res.partnerSeat.seat.nickname}」开启专属档案 ${res.partnerSeat.seat.anonCode} 与全新独立画布！`
+          : `已切换至「${res.partnerSeat.seat.nickname}」的独立画室（${res.partnerSeat.seat.turnSlot} 轮 · ${res.partnerSeat.seat.anonCode}）！`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '接力切换失败');
+    } finally {
+      setRelaying(false);
+    }
+  };
+
+  // Club v1：保存质检官多约束清单打勾与诚实验收结论（支持保留 V1）
+  const handleToggleConstraint = async (constraintId: string, nextState: ConstraintCheckState, fixStarter?: string) => {
+    if (!activeSeatDetail || savingConstraint) return;
+    setSavingConstraint(true);
+    try {
+      const res = await api.updateSeatConstraints(
+        activeSeatDetail.seat.id,
+        { constraintsState: { [constraintId]: nextState } },
+        'student'
+      );
+      syncSeatInOverview(res.seatDetail);
+      if (nextState === 'missing' && fixStarter) {
+        setCritiqueInput(fixStarter);
+        setCoachBubble(null);
+        showToast('已把半句改稿支架填入下方输入框，请把【】里的内容换成你的具体想法哦！');
+      } else if (nextState === 'passed') {
+        showToast('质检官已确认这项约束达标！');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存质检状态失败');
+    } finally {
+      setSavingConstraint(false);
+    }
+  };
+
+  const handleSetReviewVerdict = async (verdict: ReviewVerdict) => {
+    if (!activeSeatDetail || savingConstraint) return;
+    setSavingConstraint(true);
+    try {
+      const res = await api.updateSeatConstraints(
+        activeSeatDetail.seat.id,
+        { reviewVerdict: verdict },
+        'student'
+      );
+      syncSeatInOverview(res.seatDetail);
+      if (verdict === 'keep_v1') {
+        setSelectedVerNo(1);
+        showToast('超有主见！敢把不满意的 V2 退回、保留 V1 也是超厉害的小导演判断！');
+      } else {
+        showToast('太棒啦！质检官确认改稿达标，快去第 4 关登台发布吧！');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存验收结论失败');
+    } finally {
+      setSavingConstraint(false);
+    }
+  };
+
+  // Club v1：零霸凌同伴画廊送出白名单赞赏贴纸与好奇提问
+  const handleSendPeerFeedback = async (targetSeatId: string) => {
+    if (!overview || !activeSeatDetail || sendingFeedback) return;
+    setSendingFeedback(true);
+    try {
+      const res = await api.submitPeerFeedback(overview.session.id, {
+        targetSeatId,
+        fromSeatId: activeSeatDetail.seat.id,
+        reactionCode: selectedReaction,
+        questionCode: selectedQuestion,
+      });
+      await fetchOverview();
+      showToast(
+        res.inserted
+          ? `已送出「${res.feedback.reactionLabel}」和好奇提问，小伙伴们都会看到哦！`
+          : `已更新你对这组作品的赞赏与好奇提问！`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '发送赞赏失败');
+    } finally {
+      setSendingFeedback(false);
+    }
+  };
+
   const handleSelectThemePreview = async (tCode: TemplateCode) => {
     setThemeOverride(tCode);
     const tpl = COURSE_TEMPLATES.find((t) => t.code === tCode)!;
@@ -675,21 +864,54 @@ export default function StudentWorkspacePage() {
   const { session } = overview;
   const { seat, creation, reflection } = activeSeatDetail;
   const isPausedAll = session.status === 'paused';
+  const isRehearsal = session.classroomMode === 'rehearsal';
+  const isGalleryAccessible = Boolean(session.peerGalleryOpen || session.status === 'showcase');
   const totalQuota = session.maxQuotaPerSeat + seat.extraQuota;
   const quotaLeft = Math.max(0, totalQuota - seat.quotaUsed);
+
+  const peerWorks = useMemo(() => {
+    return overview.seats.filter((d) => {
+      if (d.seat.id === seat.id) return false;
+      if (d.seat.stationNo > 0 && d.seat.stationNo === seat.stationNo) return false;
+      const approved = (d.creation?.versions ?? []).filter((v) => v.auditStatus === 'approved');
+      return approved.length > 0;
+    });
+  }, [overview.seats, seat.id, seat.stationNo]);
+
+  const stationNo = seat.stationNo || seat.groupNo;
+  const partnerSeatInStation = overview.seats.find(
+    (d) => (d.seat.stationNo || d.seat.groupNo) === stationNo && d.seat.id !== seat.id
+  );
+  const constraintsState = creation?.constraintsState ?? {};
+  const reviewVerdict = creation?.reviewVerdict ?? null;
 
   const versions = creation?.versions ?? [];
   const v1 = versions[0];
   const latestVer = versions[versions.length - 1];
   const currentVer = versions.find((v) => v.versionNo === selectedVerNo) ?? latestVer;
-  const latestHtmlVer = [...versions].reverse().find((v) => Boolean(v.htmlCode));
-  const latestComicVer = [...versions].reverse().find((v) => (v.comicPanels?.length ?? 0) === 3);
+  const latestHtmlVer = [...versions].reverse().find((v) => v.auditStatus === 'approved' && Boolean(v.htmlCode));
+  const latestComicVer = [...versions]
+    .reverse()
+    .find((v) => v.auditStatus === 'approved' && (v.comicPanels?.length ?? 0) === 3);
 
   const sketchSrc = creation?.sketchUrl || activeTemplate.demoSketchUrl;
-  const leftImg = compareLeft === 'sketch' ? sketchSrc : v1?.outputUrl || activeTemplate.demoDraftUrl;
+  const leftImg =
+    compareLeft === 'sketch'
+      ? sketchSrc
+      : v1?.auditStatus === 'approved' && v1.outputUrl
+        ? v1.outputUrl
+        : activeTemplate.demoDraftUrl;
   const leftLabel = compareLeft === 'sketch' ? '我的手绘草图' : 'AI 初稿 V1（寻找破绽）';
-  const rightImg = currentVer?.outputUrl || activeTemplate.demoFinalUrl;
   const isPendingAudit = currentVer?.auditStatus === 'pending';
+  const isRejectedAudit = currentVer?.auditStatus === 'rejected';
+  const rightImg =
+    currentVer && currentVer.auditStatus === 'approved' && currentVer.outputUrl
+      ? currentVer.outputUrl
+      : activeTemplate.demoFinalUrl;
+  const canShowLionBugPins =
+    activeTemplate.code === 'S' &&
+    ((compareLeft === 'v1' && leftImg.includes('/demo/v1.jpg')) ||
+      (currentVer?.versionNo === 1 && rightImg.includes('/demo/v1.jpg')));
 
   const stepList: Array<{ n: 1 | 2 | 3 | 4; label: string; subtitle: string }> = [
     { n: 1, label: '01 拍草图', subtitle: '先画原始脑洞' },
@@ -879,7 +1101,7 @@ export default function StudentWorkspacePage() {
               onClick={() => setShowSeatPicker(true)}
               className="btn-game btn-game-sky px-3.5 py-1.5 rounded-full font-extrabold"
             >
-              {String(seat.groupNo).padStart(2, '0')} 组
+              {String(stationNo).padStart(2, '0')} 号工位 · {seat.turnSlot === 'A' ? '上半场 A' : '下半场 B'}
             </button>
             <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 border-2 border-white shadow-[0_3px_0_#d9e5f7]">
               <span className="text-slate-400 font-bold">导演</span>
@@ -889,13 +1111,37 @@ export default function StudentWorkspacePage() {
               <span className="font-extrabold text-sky-600">{seat.partnerNickname}</span>
               <button
                 type="button"
-                onClick={handleSwapRoles}
-                className="btn-game ml-0.5 p-1 rounded-full bg-orange-50 hover:bg-orange-100 text-orange-600"
-                title="互换导演与质检官角色"
+                disabled={relaying}
+                onClick={handleRelayPartner}
+                className="btn-game ml-0.5 px-2.5 py-1 rounded-full bg-orange-50 hover:bg-orange-100 text-orange-700 font-extrabold inline-flex items-center gap-1 disabled:opacity-50"
+                title="切换到搭档的独立画室与独立成长档案，绝不覆盖当前作品"
               >
-                <ArrowLeftRight className="w-3.5 h-3.5" />
+                <Repeat className="w-3 h-3" />
+                <span>
+                  {relaying
+                    ? '接力中...'
+                    : partnerSeatInStation
+                      ? `切到 ${partnerSeatInStation.seat.nickname}`
+                      : `换 ${seat.partnerNickname} 接力开拍`}
+                </span>
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (!isGalleryAccessible) {
+                  showToast('同伴画廊会在展示交流阶段由老师一键开放，先安心打磨作品吧！');
+                  return;
+                }
+                setShowPeerGallery(true);
+              }}
+              className={`btn-game px-3.5 py-1.5 rounded-full font-extrabold inline-flex items-center gap-1.5 ${
+                isGalleryAccessible ? 'btn-game-gold' : 'btn-game-white opacity-80'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>同伴画廊 ({peerWorks.length})</span>
+            </button>
             <div className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-50 border-2 border-amber-200 shadow-[0_3px_0_#fde68a] text-amber-900 font-extrabold">
               <span>能量配额</span>
               <span className="font-mono font-black">
@@ -1599,38 +1845,155 @@ export default function StudentWorkspacePage() {
                 </div>
               </div>
 
-              {isPendingAudit && (
-                <div className="mb-3 px-4 py-3 rounded-2xl bg-amber-50 border-2 border-amber-300 text-xs font-bold text-amber-900 flex items-center justify-between gap-2">
-                  <span>
-                    严审先审后显保护已启动：V{currentVer?.versionNo} 正在等待主讲老师复核放行或安全重绘...
-                  </span>
+              {isPendingAudit ? (
+                <div className="rounded-3xl bg-amber-50/90 border-2 border-amber-300 p-8 text-center space-y-3">
+                  <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-400/20 text-amber-700 flex items-center justify-center">
+                    <ShieldCheck className="w-7 h-7" />
+                  </div>
+                  <h3 className="text-base font-black text-amber-900">
+                    严审先审后显保护已启动 · V{currentVer?.versionNo} 审核中
+                  </h3>
+                  <p className="text-xs font-medium text-amber-800 max-w-md mx-auto leading-relaxed">
+                    画面已经画好，正在请主讲老师在指挥台确认安全与清晰度。放行前不提前展示未审核画面，请耐心等待几秒或看看你的手绘草图！
+                  </p>
                 </div>
+              ) : isRejectedAudit ? (
+                <div className="rounded-3xl bg-rose-50/90 border-2 border-rose-200 p-8 text-center space-y-3">
+                  <h3 className="text-base font-black text-rose-800">
+                    V{currentVer?.versionNo} 未通过安全审核，已由系统安全拦截
+                  </h3>
+                  <p className="text-xs font-medium text-rose-700 max-w-md mx-auto">
+                    {currentVer?.auditNote || '请和质检官一起修改一下提示词，重新创作一份更棒的作品吧！'}
+                  </p>
+                </div>
+              ) : (
+                <CompareCurtain
+                  leftImage={leftImg}
+                  rightImage={rightImg}
+                  leftLabel={leftLabel}
+                  rightLabel={
+                    currentVer && currentVer.versionNo >= 2
+                      ? compareLayout === 'curtain'
+                        ? `小导演修改稿 V${currentVer.versionNo}（拖动对比）`
+                        : `小导演修改稿 V${currentVer.versionNo}（请质检官验收）`
+                      : 'AI 初稿 V1（快找破绽！）'
+                  }
+                  position={curtainPos}
+                  onPositionChange={setCurtainPos}
+                  layout={compareLayout}
+                  bugPins={canShowLionBugPins ? activeTemplate.bugPins : []}
+                  showPinsOnLeft={showPins && canShowLionBugPins && compareLeft === 'v1'}
+                  showPinsOnRight={showPins && canShowLionBugPins && currentVer?.versionNo === 1}
+                  isGenerating={isGenerating}
+                  changeNote={
+                    currentVer && currentVer.versionNo >= 2
+                      ? currentVer.critiqueReason || (isRehearsal ? activeTemplate.sampleCritique : undefined)
+                      : undefined
+                  }
+                />
               )}
 
-              <CompareCurtain
-                leftImage={leftImg}
-                rightImage={rightImg}
-                leftLabel={leftLabel}
-                rightLabel={
-                  currentVer && currentVer.versionNo >= 2
-                    ? compareLayout === 'curtain'
-                      ? `小导演修改终稿 V${currentVer.versionNo}（拖动对比）`
-                      : `小导演修改终稿 V${currentVer.versionNo}（已按指令变身）`
-                    : 'AI 初稿 V1（快找破绽！）'
-                }
-                position={curtainPos}
-                onPositionChange={setCurtainPos}
-                layout={compareLayout}
-                bugPins={activeTemplate.bugPins}
-                showPinsOnLeft={showPins && compareLeft === 'v1'}
-                showPinsOnRight={showPins && currentVer?.versionNo === 1}
-                isGenerating={isGenerating}
-                changeNote={
-                  currentVer && currentVer.versionNo >= 2
-                    ? currentVer.critiqueReason || activeTemplate.sampleCritique
-                    : undefined
-                }
-              />
+              {/* Club v1：质检官多约束挑战验收板 + 诚实判断（允许保留 V1） */}
+              <div className="mt-4 pt-4 border-t-2 border-sky-100 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-slate-800">
+                    <ShieldCheck className="w-4 h-4 text-sky-600" />
+                    <span>
+                      质检官（<span className="text-sky-700">{seat.partnerNickname}</span>）多约束挑刺清单
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[11px] font-bold text-sky-700">
+                      点“AI 漏画了”自动送半句支架
+                    </span>
+                  </div>
+                  {versions.length >= 2 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                      <span className="text-slate-500">改稿诚实验收：</span>
+                      <button
+                        type="button"
+                        disabled={savingConstraint}
+                        onClick={() => handleSetReviewVerdict('met')}
+                        className={`px-3 py-1 rounded-full border transition ${
+                          reviewVerdict === 'met'
+                            ? 'bg-emerald-500 text-white border-emerald-600 shadow-xs'
+                            : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                        }`}
+                      >
+                        已改到位（选 V{versions.length}）
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingConstraint}
+                        onClick={() => handleSetReviewVerdict('keep_v1')}
+                        className={`px-3 py-1 rounded-full border transition ${
+                          reviewVerdict === 'keep_v1'
+                            ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
+                            : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
+                        }`}
+                      >
+                        还没改到位 · 决定保留 V1
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  {activeTemplate.challengeConstraints.map((c) => {
+                    const st = constraintsState[c.id] ?? 'unchecked';
+                    return (
+                      <div
+                        key={c.id}
+                        className={`p-3 rounded-2xl border-2 transition space-y-2 ${
+                          st === 'passed'
+                            ? 'bg-emerald-50/70 border-emerald-300'
+                            : st === 'missing'
+                              ? 'bg-orange-50/80 border-orange-300'
+                              : 'bg-white/90 border-sky-100'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs font-extrabold text-slate-800">{c.title}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                              c.level === 'core'
+                                ? 'bg-orange-100 text-orange-700'
+                                : 'bg-violet-100 text-violet-700'
+                            }`}
+                          >
+                            {c.level === 'core' ? '必达' : '挑战'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 leading-relaxed">{c.verifyPrompt}</p>
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            disabled={savingConstraint}
+                            onClick={() => handleToggleConstraint(c.id, 'passed')}
+                            className={`flex-1 py-1 rounded-xl text-[11px] font-extrabold border transition ${
+                              st === 'passed'
+                                ? 'bg-emerald-500 text-white border-emerald-600'
+                                : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                            }`}
+                          >
+                            达标
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingConstraint}
+                            onClick={() => handleToggleConstraint(c.id, 'missing', c.fixStarter)}
+                            className={`flex-1 py-1 rounded-xl text-[11px] font-extrabold border transition ${
+                              st === 'missing'
+                                ? 'bg-orange-500 text-white border-orange-600'
+                                : 'bg-white text-orange-700 border-orange-200 hover:bg-orange-50'
+                            }`}
+                          >
+                            AI 漏画了
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {/* 弹跳先扬后抑思考向导 */}
@@ -1726,23 +2089,27 @@ export default function StudentWorkspacePage() {
                     <Wand2 className="w-3 h-3" />
                     <span>{critiqueHelperLoading ? '构思中...' : 'AI 改稿魔法句'}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCritiqueInput('不好看，帮我改好看点');
-                      handleSubmitCritique('不好看，帮我改好看点');
-                    }}
-                    className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-orange-50 text-slate-600 hover:text-orange-700 text-[11px] font-bold transition"
-                  >
-                    测模糊指令拦截
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSubmitCritique(activeTemplate.sampleCritique)}
-                    className="px-2.5 py-1 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-extrabold transition"
-                  >
-                    一键精准升级 V{versions.length + 1}
-                  </button>
+                  {isRehearsal && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCritiqueInput('不好看，帮我改好看点');
+                          handleSubmitCritique('不好看，帮我改好看点');
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-orange-50 text-slate-600 hover:text-orange-700 text-[11px] font-bold transition"
+                      >
+                        测模糊指令拦截
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSubmitCritique(activeTemplate.sampleCritique)}
+                        className="px-2.5 py-1 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-extrabold transition"
+                      >
+                        一键精准升级 V{versions.length + 1}
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -1750,11 +2117,16 @@ export default function StudentWorkspacePage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setCritiqueInput(activeTemplate.sampleCritique);
-                    showToast('已填入具体修改示范句，可直接改字或点右侧施展魔法重绘！');
+                    if (isRehearsal) {
+                      setCritiqueInput(activeTemplate.sampleCritique);
+                      showToast('已填入具体修改示范句，可直接改字或点右侧施展魔法重绘！');
+                    } else {
+                      setCritiqueInput('保留【哪部分】，去掉【哪处问题】，换成【什么具体细节】');
+                      showToast('已填入半句改稿公式，请把【】换成你自己的观察哦！');
+                    }
                   }}
                   className="btn-game btn-game-sky w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
-                  title="填入修改示范句"
+                  title={isRehearsal ? '填入修改示范句' : '填入半句改稿公式'}
                 >
                   <Mic className="w-4 h-4" />
                 </button>
@@ -1915,7 +2287,30 @@ export default function StudentWorkspacePage() {
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>回去继续打磨</span>
                 </button>
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={relaying}
+                    onClick={handleRelayPartner}
+                    className="btn-game btn-game-white px-4 py-3 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5"
+                  >
+                    <Repeat className="w-3.5 h-3.5 text-orange-500" />
+                    <span>
+                      {partnerSeatInStation
+                        ? `切到搭档 ${partnerSeatInStation.seat.nickname}`
+                        : `换 ${seat.partnerNickname} 接力创作`}
+                    </span>
+                  </button>
+                  {isGalleryAccessible && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPeerGallery(true)}
+                      className="btn-game btn-game-gold px-4 py-3 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5"
+                    >
+                      <MessageCircleHeart className="w-3.5 h-3.5" />
+                      <span>逛同伴画廊提问</span>
+                    </button>
+                  )}
                   {reflection?.submittedToShowcase && (
                     <a
                       href={buildPortalUrl('screen', `/screen/${session.id}`)}
@@ -1947,6 +2342,184 @@ export default function StudentWorkspacePage() {
           </div>
         )}
       </main>
+
+      {/* Club v1：零霸凌同伴画廊 & 白名单好奇提问抽屉 */}
+      {showPeerGallery && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl max-h-[88vh] overflow-y-auto game-card p-6 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-extrabold">
+                  <Users className="w-3.5 h-3.5" />
+                  俱乐部同伴画廊 · {activeTemplate.clubWorldTitle}
+                </span>
+                <h3 className="text-xl font-black text-slate-800 mt-1.5">
+                  欣赏小伙伴的脑洞，当一回友善的小用户来提问！
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  按工位顺序展示（不做人气排行），选一枚正向赞赏贴纸 + 一个好奇问题送给相邻小组吧。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPeerGallery(false)}
+                className="btn-game btn-game-white p-2 rounded-full"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {peerWorks.length === 0 ? (
+              <div className="py-12 text-center text-sm font-bold text-slate-500 bg-sky-50/70 rounded-3xl border-2 border-dashed border-sky-200">
+                其他小组的小伙伴还在认真打磨作品中，稍等一会儿再来看展吧！
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {peerWorks.map((item) => {
+                  const approvedVers = (item.creation?.versions ?? []).filter(
+                    (v) => v.auditStatus === 'approved'
+                  );
+                  const coverUrl =
+                    approvedVers[approvedVers.length - 1]?.outputUrl || activeTemplate.demoFinalUrl;
+                  const isExpanded = galleryTargetSeatId === item.seat.id;
+                  const myExisting = (item.peerFeedbacks ?? []).find(
+                    (f) => f.fromSeatId === seat.id
+                  );
+
+                  return (
+                    <div
+                      key={item.seat.id}
+                      className={`rounded-3xl border-2 p-4 space-y-3 transition ${
+                        isExpanded
+                          ? 'bg-orange-50/60 border-orange-300 shadow-md'
+                          : 'bg-white border-sky-100'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <div className="font-extrabold text-slate-800">
+                          {String(item.seat.stationNo || item.seat.groupNo).padStart(2, '0')} 号工位 ·{' '}
+                          <span className="text-orange-600">{item.seat.nickname}</span>
+                          <span className="text-slate-400 font-semibold ml-1">
+                            ({item.seat.turnSlot} 轮)
+                          </span>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">
+                          共 {approvedVers.length} 版
+                        </span>
+                      </div>
+
+                      <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 relative">
+                        <img
+                          src={resolveMediaUrl(coverUrl)}
+                          alt={item.seat.workTitle}
+                          className="w-full h-full object-cover"
+                        />
+                        <span className="absolute bottom-2 left-2 px-2.5 py-0.5 rounded-full bg-slate-900/75 text-white text-[10px] font-bold">
+                          {item.seat.workTitle}
+                        </span>
+                      </div>
+
+                      {(item.peerFeedbacks?.length ?? 0) > 0 && (
+                        <div className="space-y-1.5">
+                          {(item.peerFeedbacks ?? []).slice(0, 2).map((fb) => (
+                            <div
+                              key={fb.id}
+                              className="px-3 py-2 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-950"
+                            >
+                              <span className="font-extrabold text-orange-700">{fb.fromNickname}</span>
+                              <span className="mx-1 px-1.5 py-0.5 rounded-md bg-white text-amber-800 font-bold">
+                                {fb.reactionLabel}
+                              </span>
+                              {fb.questionText && (
+                                <span className="text-slate-700">“{fb.questionText}”</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {!isExpanded ? (
+                        <button
+                          type="button"
+                          onClick={() => setGalleryTargetSeatId(item.seat.id)}
+                          className="btn-game btn-game-sky w-full py-2.5 rounded-2xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Heart className="w-3.5 h-3.5" />
+                          <span>{myExisting ? '更新我的赞赏与提问' : '送赞赏贴纸 + 提个好奇问题'}</span>
+                        </button>
+                      ) : (
+                        <div className="pt-2 border-t border-orange-200 space-y-3">
+                          <div className="space-y-1.5">
+                            <div className="text-[11px] font-extrabold text-slate-600">
+                              1. 选一枚正向赞赏贴纸：
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {(Object.keys(PEER_REACTION_META) as PeerReactionCode[]).map((rk) => (
+                                <button
+                                  key={rk}
+                                  type="button"
+                                  onClick={() => setSelectedReaction(rk)}
+                                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border transition ${
+                                    selectedReaction === rk
+                                      ? 'bg-orange-500 text-white border-orange-600'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:border-orange-300'
+                                  }`}
+                                >
+                                  {PEER_REACTION_META[rk].label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="text-[11px] font-extrabold text-slate-600">
+                              2. 选一个想问作者的好奇问题：
+                            </div>
+                            <div className="space-y-1">
+                              {(Object.keys(PEER_QUESTION_META) as PeerQuestionCode[]).map((qk) => (
+                                <button
+                                  key={qk}
+                                  type="button"
+                                  onClick={() => setSelectedQuestion(qk)}
+                                  className={`w-full text-left px-3 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                                    selectedQuestion === qk
+                                      ? 'bg-sky-600 text-white border-sky-700'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:border-sky-300'
+                                  }`}
+                                >
+                                  {PEER_QUESTION_META[qk]}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setGalleryTargetSeatId(null)}
+                              className="btn-game btn-game-white px-3 py-2 rounded-xl text-xs font-bold"
+                            >
+                              取消
+                            </button>
+                            <button
+                              type="button"
+                              disabled={sendingFeedback}
+                              onClick={() => handleSendPeerFeedback(item.seat.id)}
+                              className="btn-game btn-game-orange flex-1 py-2 rounded-xl text-xs font-extrabold"
+                            >
+                              {sendingFeedback ? '发送中...' : '送出赞赏与提问！'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <ToastBanner message={message} />
     </div>

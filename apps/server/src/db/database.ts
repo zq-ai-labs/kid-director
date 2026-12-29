@@ -6,22 +6,31 @@ import {
   ANONYMOUS_NICKNAMES,
   HOME_ALLOWED_TOOLS,
   HONOR_BADGES,
+  PEER_QUESTION_META,
+  PEER_REACTION_META,
   getCourseTemplate,
   type AdminSystemSummary,
   type AiProviderName,
   type AuditStatus,
   type ClassSession,
+  type ClassroomMode,
   type ComicPanel,
+  type ConstraintCheckState,
   type Creation,
   type CreationVersion,
+  type CreationVersionOrigin,
   type GrowthArchiveItem,
   type GrowthArchiveView,
   type GrowthProfile,
   type HomeCompanionMode,
   type HomeGuardrailSettings,
   type HomeSessionSummary,
+  type PeerFeedbackItem,
+  type PeerQuestionCode,
+  type PeerReactionCode,
   type ProductSource,
   type Reflection,
+  type ReviewVerdict,
   type RtOperationRecord,
   type RtTimelineEntry,
   type SafeReviewMode,
@@ -35,6 +44,7 @@ import {
   type StudentSeat,
   type TeacherMetrics,
   type TemplateCode,
+  type TurnSlot,
 } from '@kid-director/shared';
 import { hashParentPin, verifyParentPinHash } from '../home/parent-auth.js';
 
@@ -207,19 +217,44 @@ export class KidDirectorDatabase {
         snapshot_ref TEXT,
         created_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS peer_feedbacks (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        target_creation_id TEXT NOT NULL,
+        target_seat_id TEXT NOT NULL,
+        from_seat_id TEXT NOT NULL,
+        from_nickname TEXT NOT NULL,
+        reaction_code TEXT NOT NULL,
+        question_code TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (session_id) REFERENCES class_sessions(id) ON DELETE CASCADE,
+        FOREIGN KEY (target_creation_id) REFERENCES creations(id) ON DELETE CASCADE
+      );
     `);
 
-    // 幂等列迁移：无损兼容 Stage 1 已有本地数据库
+    // 幂等列迁移：无损兼容已有本地/线上数据库
     this.ensureColumn('growth_profiles', 'parent_pin_hash', 'TEXT');
     this.ensureColumn('growth_profiles', 'daily_limit_minutes', 'INTEGER NOT NULL DEFAULT 30');
     this.ensureColumn('growth_profiles', 'daily_cost_cap_cents', 'INTEGER NOT NULL DEFAULT 500');
     this.ensureColumn('home_live_sessions', 'mode', "TEXT NOT NULL DEFAULT 'create'");
     this.ensureColumn('home_live_sessions', 'ended_at', 'TEXT');
     this.ensureColumn('creation_versions', 'comic_panels_json', 'TEXT');
+    this.ensureColumn('creation_versions', 'origin', "TEXT NOT NULL DEFAULT 'student'");
+    this.ensureColumn('class_sessions', 'classroom_mode', "TEXT NOT NULL DEFAULT 'guided'");
+    this.ensureColumn('class_sessions', 'active_turn', "TEXT NOT NULL DEFAULT 'A'");
+    this.ensureColumn('class_sessions', 'peer_gallery_open', 'INTEGER NOT NULL DEFAULT 0');
+    this.ensureColumn('student_seats', 'station_no', 'INTEGER NOT NULL DEFAULT 0');
+    this.ensureColumn('student_seats', 'turn_slot', "TEXT NOT NULL DEFAULT 'A'");
+    this.ensureColumn('creations', 'constraints_state_json', "TEXT NOT NULL DEFAULT '{}'");
+    this.ensureColumn('creations', 'review_verdict', 'TEXT');
+
+    // 回填历史席位的物理工位号
+    this.db.exec(`UPDATE student_seats SET station_no = group_no WHERE station_no = 0`);
 
     // 高频课中并发查询索引（幂等创建，显著加速多平板实时同步与管理台统计）
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS idx_student_seats_session_group ON student_seats(session_id, group_no);
+      CREATE INDEX IF NOT EXISTS idx_student_seats_session_station ON student_seats(session_id, station_no, turn_slot);
       CREATE INDEX IF NOT EXISTS idx_creations_seat_id ON creations(seat_id);
       CREATE INDEX IF NOT EXISTS idx_creations_profile_updated ON creations(growth_profile_id, updated_at DESC);
       CREATE INDEX IF NOT EXISTS idx_creation_versions_creation_ver ON creation_versions(creation_id, version_no);
@@ -227,7 +262,19 @@ export class KidDirectorDatabase {
       CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_rt_voice_ops_session ON rt_voice_operations(session_id, updated_at DESC);
       CREATE INDEX IF NOT EXISTS idx_rt_voice_timeline_part ON rt_voice_timeline(profile_id, session_id, principal_epoch, created_at DESC);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_peer_feedback_unique ON peer_feedbacks(target_creation_id, from_seat_id);
+      CREATE INDEX IF NOT EXISTS idx_peer_feedback_session ON peer_feedbacks(session_id, target_seat_id, created_at DESC);
     `);
+  }
+
+  private generateUniqueAnonCode(): string {
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const num = 100 + crypto.randomInt(0, 900);
+      const code = `SZ-${num}`;
+      const hit = this.db.prepare('SELECT 1 FROM growth_profiles WHERE anon_code = ?').get(code);
+      if (!hit) return code;
+    }
+    return `SZ-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   }
 
   private ensureColumn(table: string, column: string, definition: string): void {
@@ -238,18 +285,52 @@ export class KidDirectorDatabase {
   }
 
   /**
-   * T+7 自动清理已过期临时课堂，永久保留 growth_profiles 与成长档案作品
+   * T+7 自动清理已过期临时课堂及关联本地上传媒体（保护 sess_demo 与 /demo/* 静态素材）
    */
-  cleanupExpiredSessions(): number {
+  cleanupExpiredSessions(onDeleteUploadUrl?: (url: string) => void): number {
     const now = new Date().toISOString();
     const expired = this.db
       .prepare(`SELECT id FROM class_sessions WHERE expire_at < ? AND id != 'sess_demo'`)
       .all(now) as Row[];
 
     if (expired.length === 0) return 0;
+
     const del = this.db.prepare('DELETE FROM class_sessions WHERE id = ?');
     for (const row of expired) {
-      del.run(String(row.id));
+      const sessionId = String(row.id);
+      if (onDeleteUploadUrl) {
+        const mediaRows = this.db
+          .prepare(
+            `SELECT c.sketch_url, r.voice_audio_url
+             FROM creations c
+             JOIN student_seats s ON s.id = c.seat_id
+             LEFT JOIN reflections r ON r.creation_id = c.id
+             WHERE s.session_id = ?`
+          )
+          .all(sessionId) as Row[];
+        const verRows = this.db
+          .prepare(
+            `SELECT v.output_url
+             FROM creation_versions v
+             JOIN creations c ON c.id = v.creation_id
+             JOIN student_seats s ON s.id = c.seat_id
+             WHERE s.session_id = ?`
+          )
+          .all(sessionId) as Row[];
+
+        const urls = new Set<string>();
+        for (const m of mediaRows) {
+          if (m.sketch_url && String(m.sketch_url).startsWith('/uploads/')) urls.add(String(m.sketch_url));
+          if (m.voice_audio_url && String(m.voice_audio_url).startsWith('/uploads/')) urls.add(String(m.voice_audio_url));
+        }
+        for (const v of verRows) {
+          if (v.output_url && String(v.output_url).startsWith('/uploads/')) urls.add(String(v.output_url));
+        }
+        for (const url of urls) {
+          onDeleteUploadUrl(url);
+        }
+      }
+      del.run(sessionId);
     }
     return expired.length;
   }
@@ -259,7 +340,19 @@ export class KidDirectorDatabase {
    */
   ensureDemoSeed(retentionDays = 7): void {
     const existing = this.db.prepare(`SELECT id FROM class_sessions WHERE id = 'sess_demo'`).get() as Row | undefined;
-    if (existing) return;
+    if (existing) {
+      // 对已有旧库升级幂等补齐 Club v1 演示字段与同伴好奇提问种子
+      this.db
+        .prepare(
+          `UPDATE class_sessions
+           SET classroom_mode = CASE WHEN classroom_mode = 'guided' THEN 'rehearsal' ELSE classroom_mode END,
+               peer_gallery_open = 1
+           WHERE id = 'sess_demo'`
+        )
+        .run();
+      this.ensureDemoPeerFeedbacks();
+      return;
+    }
 
     const now = new Date();
     const nowIso = now.toISOString();
@@ -513,6 +606,71 @@ export class KidDirectorDatabase {
       null,
       nowIso
     );
+
+    // 演示场默认启用 rehearsal 快捷体验模式与同伴画廊，并写入 2 条同班白名单好奇提问
+    this.db
+      .prepare(`UPDATE class_sessions SET classroom_mode = 'rehearsal', peer_gallery_open = 1 WHERE id = 'sess_demo'`)
+      .run();
+    this.db
+      .prepare(`UPDATE student_seats SET station_no = group_no, turn_slot = 'A' WHERE session_id = 'sess_demo'`)
+      .run();
+    this.db
+      .prepare(
+        `UPDATE creations
+         SET constraints_state_json = ?, review_verdict = 'met'
+         WHERE id = 'cr_demo_02'`
+      )
+      .run(JSON.stringify({ s_user: 'passed', s_symmetry: 'passed', s_scene: 'passed' }));
+    this.ensureDemoPeerFeedbacks();
+  }
+
+  private ensureDemoPeerFeedbacks(): void {
+    const cnt = this.db
+      .prepare(`SELECT COUNT(*) AS cnt FROM peer_feedbacks WHERE session_id = 'sess_demo'`)
+      .get() as Row;
+    if (Number(cnt?.cnt ?? 0) > 0) return;
+
+    const nowIso = new Date().toISOString();
+    const hasDemoCr = this.db.prepare(`SELECT 1 FROM creations WHERE id = 'cr_demo_02'`).get();
+    if (!hasDemoCr) return;
+
+    const insFb = this.db.prepare(
+      `INSERT OR IGNORE INTO peer_feedbacks (
+        id, session_id, target_creation_id, target_seat_id, from_seat_id, from_nickname,
+        reaction_code, question_code, created_at
+      ) VALUES (?, 'sess_demo', ?, ?, ?, ?, ?, ?, ?)`
+    );
+    insFb.run('pfb_demo_1', 'cr_demo_02', 'seat_demo_02', 'seat_demo_01', '乐高侠', 'sharp_inspector', 'q_hardest_bug', nowIso);
+    insFb.run('pfb_demo_2', 'cr_demo_02', 'seat_demo_02', 'seat_demo_04', '小海豚', 'warm_story', 'q_how_idea', nowIso);
+    const hasDemoCr1 = this.db.prepare(`SELECT 1 FROM creations WHERE id = 'cr_demo_01'`).get();
+    if (hasDemoCr1) {
+      insFb.run('pfb_demo_3', 'cr_demo_01', 'seat_demo_01', 'seat_demo_02', '闪电猫', 'creative_wow', 'q_co_world', nowIso);
+    }
+  }
+
+  private mapPeerFeedback(row: Row): PeerFeedbackItem {
+    const reactionCode = String(row.reaction_code) as PeerReactionCode;
+    const questionCode = row.question_code ? (String(row.question_code) as PeerQuestionCode) : undefined;
+    return {
+      id: String(row.id),
+      sessionId: String(row.session_id),
+      targetCreationId: String(row.target_creation_id),
+      targetSeatId: String(row.target_seat_id),
+      fromSeatId: String(row.from_seat_id),
+      fromNickname: String(row.from_nickname),
+      reactionCode,
+      reactionLabel: PEER_REACTION_META[reactionCode]?.label ?? '真棒的创意',
+      questionCode,
+      questionText: questionCode ? PEER_QUESTION_META[questionCode] : undefined,
+      createdAt: String(row.created_at),
+    };
+  }
+
+  private listPeerFeedbacksByCreation(creationId: string): PeerFeedbackItem[] {
+    const rows = this.db
+      .prepare('SELECT * FROM peer_feedbacks WHERE target_creation_id = ? ORDER BY created_at DESC')
+      .all(creationId) as Row[];
+    return rows.map((r) => this.mapPeerFeedback(r));
   }
 
   private mapSession(row: Row): ClassSession {
@@ -524,6 +682,9 @@ export class KidDirectorDatabase {
       status: String(row.status) as SessionStatus,
       safeMode: String(row.safe_mode) as SafeReviewMode,
       maxQuotaPerSeat: Number(row.max_quota_per_seat),
+      classroomMode: (String(row.classroom_mode || 'guided') as ClassroomMode),
+      activeTurn: (String(row.active_turn || 'A') as TurnSlot),
+      peerGalleryOpen: Boolean(row.peer_gallery_open),
       screenMode: (String(row.screen_mode || 'triptych') as ScreenMode),
       activeShowcaseSeatId: row.active_showcase_seat_id ? String(row.active_showcase_seat_id) : null,
       showBugPins: Boolean(row.show_bug_pins),
@@ -536,10 +697,14 @@ export class KidDirectorDatabase {
   }
 
   private mapSeat(row: Row): StudentSeat {
+    const groupNo = Number(row.group_no);
+    const stationNo = Number(row.station_no ?? 0) || groupNo;
     return {
       id: String(row.id),
       sessionId: String(row.session_id),
-      groupNo: Number(row.group_no),
+      groupNo,
+      stationNo,
+      turnSlot: (String(row.turn_slot || 'A') as TurnSlot),
       growthProfileId: String(row.growth_profile_id),
       anonCode: String(row.anon_code ?? ''),
       nickname: String(row.nickname),
@@ -576,9 +741,20 @@ export class KidDirectorDatabase {
         : undefined,
       auditStatus: String(v.audit_status) as AuditStatus,
       auditNote: v.audit_note ? String(v.audit_note) : undefined,
+      origin: (String(v.origin || 'student') as CreationVersionOrigin),
       provider: (String(v.provider || 'mock') as AiProviderName),
       createdAt: String(v.created_at),
     }));
+
+    let constraintsState: Record<string, ConstraintCheckState> = {};
+    try {
+      constraintsState = JSON.parse(String(row.constraints_state_json || '{}')) as Record<
+        string,
+        ConstraintCheckState
+      >;
+    } catch {
+      constraintsState = {};
+    }
 
     return {
       id: String(row.id),
@@ -588,6 +764,8 @@ export class KidDirectorDatabase {
       templateCode: String(row.template_code) as TemplateCode,
       title: String(row.title),
       sketchUrl: row.sketch_url ? String(row.sketch_url) : undefined,
+      constraintsState,
+      reviewVerdict: (row.review_verdict ? String(row.review_verdict) : null) as ReviewVerdict | null,
       versions,
       isFinal: Boolean(row.is_final),
       createdAt: String(row.created_at),
@@ -695,6 +873,8 @@ export class KidDirectorDatabase {
     safeMode: SafeReviewMode;
     maxQuotaPerSeat: number;
     retentionDays: number;
+    classroomMode?: ClassroomMode;
+    peerGalleryOpen?: boolean;
   }): ClassSession {
     const now = new Date();
     const expire = new Date(now.getTime() + input.retentionDays * 86_400_000);
@@ -707,16 +887,30 @@ export class KidDirectorDatabase {
 
     const id = uid('sess');
     const title = input.title?.trim() || `${tpl?.tag ?? input.templateCode} · 互动创作场`;
+    const classroomMode: ClassroomMode = input.classroomMode ?? 'guided';
+    const peerGalleryOpen = input.peerGalleryOpen ? 1 : 0;
 
     this.db
       .prepare(
         `INSERT INTO class_sessions (
           id, title, join_code, template_code, status, safe_mode, max_quota_per_seat,
+          classroom_mode, active_turn, peer_gallery_open,
           screen_mode, active_showcase_seat_id, show_bug_pins, api_cost_cents,
           safety_block_count, asr_correction_count, created_at, expire_at
-        ) VALUES (?, ?, ?, ?, 'active', ?, ?, 'triptych', NULL, 1, 0, 0, 0, ?, ?)`
+        ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, 'A', ?, 'triptych', NULL, 1, 0, 0, 0, ?, ?)`
       )
-      .run(id, title, joinCode, input.templateCode, input.safeMode, input.maxQuotaPerSeat, now.toISOString(), expire.toISOString());
+      .run(
+        id,
+        title,
+        joinCode,
+        input.templateCode,
+        input.safeMode,
+        input.maxQuotaPerSeat,
+        classroomMode,
+        peerGalleryOpen,
+        now.toISOString(),
+        expire.toISOString()
+      );
 
     return this.findSession(id)!;
   }
@@ -727,6 +921,9 @@ export class KidDirectorDatabase {
       status: SessionStatus;
       safeMode: SafeReviewMode;
       templateCode: TemplateCode;
+      classroomMode: ClassroomMode;
+      activeTurn: TurnSlot;
+      peerGalleryOpen: boolean;
       screenMode: ScreenMode;
       activeShowcaseSeatId: string | null;
       showBugPins: boolean;
@@ -740,6 +937,14 @@ export class KidDirectorDatabase {
       status: patch.status ?? current.status,
       safeMode: patch.safeMode ?? current.safeMode,
       templateCode: patch.templateCode ?? current.templateCode,
+      classroomMode: patch.classroomMode ?? current.classroomMode,
+      activeTurn: patch.activeTurn ?? current.activeTurn,
+      peerGalleryOpen:
+        patch.peerGalleryOpen !== undefined
+          ? patch.peerGalleryOpen
+          : patch.status === 'paused'
+            ? false
+            : current.peerGalleryOpen,
       screenMode: patch.screenMode ?? current.screenMode,
       activeShowcaseSeatId:
         patch.activeShowcaseSeatId !== undefined ? patch.activeShowcaseSeatId : current.activeShowcaseSeatId,
@@ -750,7 +955,8 @@ export class KidDirectorDatabase {
     this.db
       .prepare(
         `UPDATE class_sessions
-         SET status = ?, safe_mode = ?, template_code = ?, screen_mode = ?,
+         SET status = ?, safe_mode = ?, template_code = ?, classroom_mode = ?,
+             active_turn = ?, peer_gallery_open = ?, screen_mode = ?,
              active_showcase_seat_id = ?, show_bug_pins = ?, max_quota_per_seat = ?
          WHERE id = ?`
       )
@@ -758,6 +964,9 @@ export class KidDirectorDatabase {
         next.status,
         next.safeMode,
         next.templateCode,
+        next.classroomMode,
+        next.activeTurn,
+        next.peerGalleryOpen ? 1 : 0,
         next.screenMode,
         next.activeShowcaseSeatId,
         next.showBugPins ? 1 : 0,
@@ -825,11 +1034,13 @@ export class KidDirectorDatabase {
     const refRow = creation
       ? (this.db.prepare('SELECT * FROM reflections WHERE creation_id = ?').get(creation.id) as Row | undefined)
       : undefined;
+    const peerFeedbacks = creation ? this.listPeerFeedbacksByCreation(creation.id) : [];
 
     return {
       seat,
       creation,
       reflection: this.mapReflection(refRow),
+      peerFeedbacks,
     };
   }
 
@@ -843,7 +1054,7 @@ export class KidDirectorDatabase {
         `SELECT s.id
          FROM student_seats s
          WHERE s.session_id = ?
-         ORDER BY s.group_no ASC`
+         ORDER BY s.station_no ASC, s.turn_slot ASC, s.group_no ASC`
       )
       .all(session.id) as Row[];
 
@@ -854,19 +1065,27 @@ export class KidDirectorDatabase {
     }
 
     const totalSeats = seats.length;
-    const revisedSeatsCount = seats.filter((d) => (d.creation?.versions.length ?? 0) >= 2).length;
+    const stationsCount = new Set(seats.map((d) => d.seat.stationNo || d.seat.groupNo)).size;
+    // 校准真实改稿率：排除教师安全重绘（teacher_safe_regen），只计学生主动二次迭代
+    const revisedSeatsCount = seats.filter((d) => {
+      const studentVers = (d.creation?.versions ?? []).filter((v) => v.origin !== 'teacher_safe_regen');
+      return studentVers.length >= 2;
+    }).length;
     const pendingAlertsCount = seats.filter(
       (d) => d.seat.status === 'review' || d.seat.status === 'help'
     ).length;
+    const peerFeedbacksCount = seats.reduce((acc, d) => acc + (d.peerFeedbacks?.length ?? 0), 0);
 
     const metrics: TeacherMetrics = {
       totalSeats,
+      stationsCount,
       revisedSeatsCount,
       revisedRatePercent: totalSeats > 0 ? Math.round((revisedSeatsCount / totalSeats) * 100) : 0,
       asrCorrectionCount: session.asrCorrectionCount,
       safetyBlockCount: session.safetyBlockCount,
       apiCostCents: session.apiCostCents,
       pendingAlertsCount,
+      peerFeedbacksCount,
     };
 
     return { session, template, seats, metrics };
@@ -874,15 +1093,17 @@ export class KidDirectorDatabase {
 
   joinOrCreateSeat(
     sessionId: string,
-    input: { nickname?: string; partnerNickname?: string }
+    input: { nickname?: string; partnerNickname?: string; stationNo?: number; turnSlot?: TurnSlot }
   ): SeatDetail | null {
     const session = this.findSession(sessionId);
     if (!session) return null;
 
     const countRow = this.db
-      .prepare('SELECT COALESCE(MAX(group_no), 0) AS max_group FROM student_seats WHERE session_id = ?')
+      .prepare('SELECT COALESCE(MAX(group_no), 0) AS max_group, COALESCE(MAX(station_no), 0) AS max_station FROM student_seats WHERE session_id = ?')
       .get(session.id) as Row;
     const groupNo = Number(countRow.max_group ?? 0) + 1;
+    const stationNo = input.stationNo && input.stationNo > 0 ? input.stationNo : Number(countRow.max_station ?? 0) + 1;
+    const turnSlot: TurnSlot = input.turnSlot === 'B' ? 'B' : 'A';
 
     const now = new Date().toISOString();
     const nickname =
@@ -891,7 +1112,7 @@ export class KidDirectorDatabase {
       input.partnerNickname?.trim() || ANONYMOUS_NICKNAMES[(groupNo * 2 - 1) % ANONYMOUS_NICKNAMES.length]!;
 
     const profileId = uid('prof');
-    const anonCode = `SZ-${String(100 + Math.floor(Math.random() * 899))}`;
+    const anonCode = this.generateUniqueAnonCode();
     this.db
       .prepare(
         `INSERT INTO growth_profiles (id, anon_code, nickname, interest_memory_json, created_at)
@@ -904,11 +1125,23 @@ export class KidDirectorDatabase {
     this.db
       .prepare(
         `INSERT INTO student_seats (
-          id, session_id, group_no, growth_profile_id, nickname, partner_nickname,
+          id, session_id, group_no, station_no, turn_slot, growth_profile_id, nickname, partner_nickname,
           current_role, step, quota_used, extra_quota, status, work_title, status_note, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, 'director', 1, 0, 0, 'active', ?, '已入座，正在绘制纸面草图', ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'director', 1, 0, 0, 'active', ?, ?, ?)`
       )
-      .run(seatId, session.id, groupNo, profileId, nickname, partnerNickname, tpl?.title ?? '我的 AI 创意作品', now);
+      .run(
+        seatId,
+        session.id,
+        groupNo,
+        stationNo,
+        turnSlot,
+        profileId,
+        nickname,
+        partnerNickname,
+        tpl?.title ?? '我的 AI 创意作品',
+        turnSlot === 'B' ? '下半场接力入座，独立开启你的专属作品' : '已入座，正在绘制纸面草图',
+        now
+      );
 
     const creationId = uid('cr');
     this.db
@@ -928,6 +1161,213 @@ export class KidDirectorDatabase {
       );
 
     return this.getSeatDetail(seatId);
+  }
+
+  /**
+   * 俱乐部批量建工位：在事务内为每个物理工位建立 A/B 两名孩子的独立席位与独立 SZ 成长档案
+   */
+  createClubStations(sessionId: string, stationCount: number): SeatDetail[] {
+    const safeCount = Math.max(1, Math.min(8, Math.round(stationCount)));
+    const created: SeatDetail[] = [];
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (let st = 1; st <= safeCount; st += 1) {
+        const nickA = ANONYMOUS_NICKNAMES[(st * 2 - 2) % ANONYMOUS_NICKNAMES.length]!;
+        const nickB = ANONYMOUS_NICKNAMES[(st * 2 - 1) % ANONYMOUS_NICKNAMES.length]!;
+        const seatA = this.joinOrCreateSeat(sessionId, {
+          nickname: nickA,
+          partnerNickname: nickB,
+          stationNo: st,
+          turnSlot: 'A',
+        });
+        const seatB = this.joinOrCreateSeat(sessionId, {
+          nickname: nickB,
+          partnerNickname: nickA,
+          stationNo: st,
+          turnSlot: 'B',
+        });
+        if (seatA) created.push(seatA);
+        if (seatB) created.push(seatB);
+      }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+    return created;
+  }
+
+  /**
+   * 物理工位 A/B 导演独立接力：幂等找到或按需创建同工位搭档的独立席位与独立 SZ 成长档案（零串写、零覆盖）
+   */
+  relayStationSeat(seatId: string): { activeSeat: SeatDetail; partnerSeat: SeatDetail; created: boolean } | null {
+    const current = this.getSeatDetail(seatId);
+    if (!current) return null;
+
+    const targetTurn: TurnSlot = current.seat.turnSlot === 'A' ? 'B' : 'A';
+    const existingRow = this.db
+      .prepare(
+        `SELECT id FROM student_seats
+         WHERE session_id = ? AND station_no = ? AND turn_slot = ?
+         LIMIT 1`
+      )
+      .get(current.seat.sessionId, current.seat.stationNo, targetTurn) as Row | undefined;
+
+    if (existingRow) {
+      const partner = this.getSeatDetail(String(existingRow.id))!;
+      return { activeSeat: current, partnerSeat: partner, created: false };
+    }
+
+    const partner = this.joinOrCreateSeat(current.seat.sessionId, {
+      nickname: current.seat.partnerNickname,
+      partnerNickname: current.seat.nickname,
+      stationNo: current.seat.stationNo,
+      turnSlot: targetTurn,
+    });
+    if (!partner) return null;
+    return { activeSeat: current, partnerSeat: partner, created: true };
+  }
+
+  /**
+   * 教师幂等切换全班轮次（A 轮 / B 轮）：重复点击不会把已进 B 轮的小组误翻回 A 轮
+   */
+  switchSessionTurn(sessionId: string, targetTurn: TurnSlot): { session: ClassSession; seats: SeatDetail[] } | null {
+    const session = this.findSession(sessionId);
+    if (!session) return null;
+
+    const stationRows = this.db
+      .prepare(
+        `SELECT DISTINCT station_no FROM student_seats WHERE session_id = ? ORDER BY station_no ASC`
+      )
+      .all(session.id) as Row[];
+
+    if (targetTurn === 'B') {
+      for (const stRow of stationRows) {
+        const stNo = Number(stRow.station_no);
+        const hasB = this.db
+          .prepare(
+            `SELECT id FROM student_seats WHERE session_id = ? AND station_no = ? AND turn_slot = 'B' LIMIT 1`
+          )
+          .get(session.id, stNo);
+        if (!hasB) {
+          const seatA = this.db
+            .prepare(
+              `SELECT id FROM student_seats WHERE session_id = ? AND station_no = ? AND turn_slot = 'A' LIMIT 1`
+            )
+            .get(session.id, stNo) as Row | undefined;
+          if (seatA) {
+            this.relayStationSeat(String(seatA.id));
+          }
+        }
+      }
+    }
+
+    const updatedSession = this.updateSession(session.id, { activeTurn: targetTurn })!;
+    const overview = this.getSessionOverview(session.id)!;
+    return { session: updatedSession, seats: overview.seats };
+  }
+
+  updateCreationConstraints(
+    seatId: string,
+    patch: {
+      constraintsState?: Record<string, ConstraintCheckState>;
+      reviewVerdict?: ReviewVerdict | null;
+    }
+  ): SeatDetail | null {
+    const detail = this.getSeatDetail(seatId);
+    if (!detail?.creation) return null;
+
+    const now = new Date().toISOString();
+    const nextState =
+      patch.constraintsState !== undefined
+        ? { ...(detail.creation.constraintsState ?? {}), ...patch.constraintsState }
+        : detail.creation.constraintsState ?? {};
+    const nextVerdict =
+      patch.reviewVerdict !== undefined ? patch.reviewVerdict : detail.creation.reviewVerdict ?? null;
+
+    this.db
+      .prepare(
+        `UPDATE creations
+         SET constraints_state_json = ?, review_verdict = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(JSON.stringify(nextState), nextVerdict, now, detail.creation.id);
+
+    return this.getSeatDetail(seatId);
+  }
+
+  addPeerFeedback(input: {
+    sessionId: string;
+    targetSeatId: string;
+    targetCreationId: string;
+    fromSeatId: string;
+    fromNickname: string;
+    reactionCode: PeerReactionCode;
+    questionCode?: PeerQuestionCode;
+  }): { feedback: PeerFeedbackItem; inserted: boolean; targetDetail: SeatDetail } {
+    const now = new Date().toISOString();
+    const existing = this.db
+      .prepare(
+        `SELECT id FROM peer_feedbacks WHERE target_creation_id = ? AND from_seat_id = ?`
+      )
+      .get(input.targetCreationId, input.fromSeatId) as Row | undefined;
+
+    let feedbackId: string;
+    let inserted = false;
+    if (existing) {
+      feedbackId = String(existing.id);
+      this.db
+        .prepare(
+          `UPDATE peer_feedbacks
+           SET from_nickname = ?, reaction_code = ?, question_code = ?, created_at = ?
+           WHERE id = ?`
+        )
+        .run(
+          input.fromNickname,
+          input.reactionCode,
+          input.questionCode ?? null,
+          now,
+          feedbackId
+        );
+    } else {
+      feedbackId = uid('pfb');
+      inserted = true;
+      this.db
+        .prepare(
+          `INSERT INTO peer_feedbacks (
+            id, session_id, target_creation_id, target_seat_id, from_seat_id,
+            from_nickname, reaction_code, question_code, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          feedbackId,
+          input.sessionId,
+          input.targetCreationId,
+          input.targetSeatId,
+          input.fromSeatId,
+          input.fromNickname,
+          input.reactionCode,
+          input.questionCode ?? null,
+          now
+        );
+
+      // 仅首次提交时递增贴纸数，且严禁替未定稿作品自动伪造提交展示
+      const hasRef = this.db
+        .prepare('SELECT 1 FROM reflections WHERE creation_id = ?')
+        .get(input.targetCreationId);
+      if (hasRef) {
+        this.db
+          .prepare('UPDATE reflections SET stickers_count = stickers_count + 1, updated_at = ? WHERE creation_id = ?')
+          .run(now, input.targetCreationId);
+      }
+    }
+
+    const fbRow = this.db.prepare('SELECT * FROM peer_feedbacks WHERE id = ?').get(feedbackId) as Row;
+    return {
+      feedback: this.mapPeerFeedback(fbRow),
+      inserted,
+      targetDetail: this.getSeatDetail(input.targetSeatId)!,
+    };
   }
 
   updateSeat(
@@ -1135,6 +1575,7 @@ export class KidDirectorDatabase {
       approved: boolean;
       safeReplacementUrl?: string;
       note?: string;
+      rejectWithoutReplacement?: boolean;
     }
   ): SeatDetail | null {
     const detail = this.getSeatDetail(seatId);
@@ -1151,10 +1592,26 @@ export class KidDirectorDatabase {
       this.db
         .prepare(`UPDATE student_seats SET status = 'active', status_note = ?, updated_at = ? WHERE id = ?`)
         .run('教师已审核放行，可继续打磨或定稿', now, seatId);
+    } else if (decision.rejectWithoutReplacement) {
+      // 漫画或沙箱网页缺失安全替换物时，绝不可保留违规原内容并置 approved
+      this.db
+        .prepare(
+          `UPDATE creation_versions
+           SET audit_status = 'rejected', html_code = NULL, comic_panels_json = NULL, output_url = NULL,
+               origin = 'teacher_safe_regen', audit_note = ?
+           WHERE id = ?`
+        )
+        .run(decision.note || '教师已驳回未通过审核的内容，请调整提示后重新生成', target.id);
+      this.db
+        .prepare(`UPDATE student_seats SET status = 'active', status_note = ?, updated_at = ? WHERE id = ?`)
+        .run('该版本未通过安全审核，已拦截，请修改描述后重新创作', now, seatId);
     } else {
       this.db
         .prepare(
-          `UPDATE creation_versions SET audit_status = 'approved', output_url = COALESCE(?, output_url), audit_note = ? WHERE id = ?`
+          `UPDATE creation_versions
+           SET audit_status = 'approved', output_url = COALESCE(?, output_url),
+               origin = 'teacher_safe_regen', audit_note = ?
+           WHERE id = ?`
         )
         .run(decision.safeReplacementUrl ?? null, decision.note || '教师已拦截异常图并完成安全重绘', target.id);
       this.db
@@ -1241,11 +1698,16 @@ export class KidDirectorDatabase {
 
     const now = new Date().toISOString();
     if (!detail.reflection) {
+      // 安全修复：给未提交复盘的作品送贴纸绝不可替孩子伪造定稿并强占大屏
+      const hasApprovedVersion = detail.creation.versions.some((v) => v.auditStatus === 'approved');
+      if (!hasApprovedVersion) {
+        return detail;
+      }
       this.saveReflection(seatId, {
         ideaText: detail.seat.workTitle,
-        aiHelpText: 'AI 帮我将想法可视化。',
-        myChangeText: '我对照草图完成了修改打磨。',
-        submittedToShowcase: true,
+        aiHelpText: '',
+        myChangeText: '',
+        submittedToShowcase: false,
       });
     }
 
@@ -1311,17 +1773,26 @@ export class KidDirectorDatabase {
       )
       .all(profile.id) as Row[];
 
-    const items: GrowthArchiveItem[] = creationRows.map((row) => {
-      const creation = this.mapCreation(row);
-      const refRow = this.db
-        .prepare('SELECT * FROM reflections WHERE creation_id = ?')
-        .get(creation.id) as Row | undefined;
-      return {
-        creation,
-        reflection: this.mapReflection(refRow),
-        sessionTitle: row.session_title ? String(row.session_title) : undefined,
-      };
-    });
+    const items: GrowthArchiveItem[] = creationRows
+      .map((row) => {
+        const rawCreation = this.mapCreation(row);
+        // 家长公开画册严审防泄图：只呈现已审核通过的版本
+        const approvedVersions = rawCreation.versions.filter((v) => v.auditStatus === 'approved');
+        const creation: Creation = {
+          ...rawCreation,
+          versions: approvedVersions,
+        };
+        const refRow = this.db
+          .prepare('SELECT * FROM reflections WHERE creation_id = ?')
+          .get(creation.id) as Row | undefined;
+        return {
+          creation,
+          reflection: this.mapReflection(refRow),
+          sessionTitle: row.session_title ? String(row.session_title) : undefined,
+          peerFeedbacks: this.listPeerFeedbacksByCreation(creation.id),
+        };
+      })
+      .filter((item) => item.creation.versions.length > 0 || item.creation.sourceProduct === 'home');
 
     return { profile, items };
   }
@@ -1608,7 +2079,10 @@ export class KidDirectorDatabase {
     if (!row) return null;
     const profileId = String(row.id);
 
-    this.db.prepare('DELETE FROM home_live_sessions WHERE growth_profile_id = ?').run(profileId);
+    // 安全修复：清理缓存与兴趣记忆时严禁删除当日熔断账本行（防止绕过每日时长/费用限额）
+    this.db
+      .prepare(`UPDATE home_live_sessions SET summary_notes = '' WHERE growth_profile_id = ?`)
+      .run(profileId);
     if (clearMemory) {
       this.db
         .prepare(`UPDATE growth_profiles SET interest_memory_json = '[]' WHERE id = ?`)

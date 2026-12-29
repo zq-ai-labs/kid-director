@@ -3,13 +3,16 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { WsEvent } from '@kid-director/shared';
 
+export type WsViewerRole = 'teacher' | 'student' | 'screen';
+
 interface ClientMeta {
   ws: WebSocket;
   sessionId: string;
+  viewer: WsViewerRole;
 }
 
 /**
- * Product A 教室实时广播中心（/ws）：支持 noServer 统一 Upgrade 路由分发
+ * Product A 教室实时广播中心（/ws）：支持 noServer 统一 Upgrade 路由分发与按视角字段裁剪
  */
 export class ClassroomWsHub {
   private readonly rooms = new Map<string, Set<ClientMeta>>();
@@ -19,7 +22,10 @@ export class ClassroomWsHub {
     this.wss.on('connection', (ws, req) => {
       const url = new URL(req.url ?? '/ws', 'http://localhost');
       const sessionId = url.searchParams.get('sessionId')?.trim() || 'sess_demo';
-      const client: ClientMeta = { ws, sessionId };
+      const rawViewer = url.searchParams.get('viewer')?.trim();
+      const viewer: WsViewerRole =
+        rawViewer === 'teacher' || rawViewer === 'screen' ? rawViewer : 'student';
+      const client: ClientMeta = { ws, sessionId, viewer };
 
       let set = this.rooms.get(sessionId);
       if (!set) {
@@ -74,6 +80,22 @@ export class ClassroomWsHub {
       if (client.ws.readyState === WebSocket.OPEN) {
         client.ws.send(payload);
       }
+    }
+  }
+
+  broadcastByViewer(sessionId: string, makeEvent: (viewer: WsViewerRole) => WsEvent): void {
+    const clients = this.rooms.get(sessionId);
+    if (!clients || clients.size === 0) return;
+
+    const cache = new Map<WsViewerRole, string>();
+    for (const client of clients) {
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+      let payload = cache.get(client.viewer);
+      if (!payload) {
+        payload = JSON.stringify(makeEvent(client.viewer));
+        cache.set(client.viewer, payload);
+      }
+      client.ws.send(payload);
     }
   }
 

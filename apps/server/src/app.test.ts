@@ -612,4 +612,382 @@ describe('KidDirector Core Engine & Guardrails', () => {
       .all() as Array<{ name: string }>;
     assert.ok(idxRows.length >= 6);
   });
+
+  it('Club v1: creates 4 physical stations with 8 independent seats/profiles and idempotent A/B turn relay', async () => {
+    const createRes = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: '俱乐部 4 工位双人接力班',
+        templateCode: 'C',
+        classroomMode: 'challenge',
+        clubStations: 4,
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()) as {
+      session: { id: string; classroomMode: string; activeTurn: string };
+      overview: {
+        seats: Array<{ seat: { id: string; stationNo: number; turnSlot: string; anonCode: string; nickname: string } }>;
+        metrics: { stationsCount: number };
+      };
+    };
+    assert.equal(created.session.classroomMode, 'challenge');
+    assert.equal(created.session.activeTurn, 'A');
+    assert.equal(created.overview.seats.length, 8);
+    assert.equal(created.overview.metrics.stationsCount, 4);
+
+    const uniqueCodes = new Set(created.overview.seats.map((s) => s.seat.anonCode));
+    assert.equal(uniqueCodes.size, 8);
+
+    // 幂等切 B 轮两次，绝不误翻回 A 轮
+    const turn1 = await app.request(`/api/sessions/${created.session.id}/switch-turn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ turn: 'B' }),
+    });
+    assert.equal(turn1.status, 200);
+    const turn2 = await app.request(`/api/sessions/${created.session.id}/switch-turn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ turn: 'B' }),
+    });
+    assert.equal(turn2.status, 200);
+    const t2Json = (await turn2.json()) as { session: { activeTurn: string } };
+    assert.equal(t2Json.session.activeTurn, 'B');
+
+    // 单工位接力切回对方独立席位，作品与档案零串写
+    const seat1A = created.overview.seats.find((s) => s.seat.stationNo === 1 && s.seat.turnSlot === 'A')!;
+    const relayRes = await app.request(`/api/seats/${seat1A.seat.id}/relay`, { method: 'POST' });
+    assert.equal(relayRes.status, 200);
+    const relayJson = (await relayRes.json()) as { created: boolean; partnerSeat: { seat: { id: string; turnSlot: string; anonCode: string } } };
+    assert.equal(relayJson.created, false);
+    assert.equal(relayJson.partnerSeat.seat.turnSlot, 'B');
+    assert.notEqual(relayJson.partnerSeat.seat.id, seat1A.seat.id);
+    assert.notEqual(relayJson.partnerSeat.seat.anonCode, seat1A.seat.anonCode);
+  });
+
+  it('Club v1: enforces formal blank-prompt block, long-fluff vague critique catch, constraints & honest keep_v1 verdict', async () => {
+    const createRes = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'C', classroomMode: 'guided' }),
+    });
+    const created = (await createRes.json()) as {
+      overview: { seats: Array<{ seat: { id: string } }> };
+    };
+    const seatId = created.overview.seats[0]!.seat.id;
+
+    // 正式课堂拒绝空白 V1 直接提交
+    const emptyRes = await app.request(`/api/seats/${seatId}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmedText: '   ' }),
+    });
+    assert.equal(emptyRes.status, 400);
+
+    // 正常提交 V1
+    const v1Res = await app.request(`/api/seats/${seatId}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmedText: '给小学生设计的静音书桌收纳螃蟹机器人，带透明草稿托盘' }),
+    });
+    assert.equal(v1Res.status, 201);
+
+    // 超 22 字纯空话改稿指令同样必须被 422 拦截
+    const longFluffRes = await app.request(`/api/seats/${seatId}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        forceRevision: true,
+        critiqueReason: '我觉得这张图特别不好看请你帮我重新画一张更好看的吧真的太普通了',
+      }),
+    });
+    assert.equal(longFluffRes.status, 422);
+
+    // 质检官保存多约束勾选与“还没改到位，决定保留 V1”诚实结论
+    const cRes = await app.request(`/api/seats/${seatId}/constraints`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        constraintsState: { c_mechanism: 'passed', c_safety: 'missing' },
+        reviewVerdict: 'keep_v1',
+      }),
+    });
+    assert.equal(cRes.status, 200);
+    const cJson = (await cRes.json()) as {
+      seatDetail: { creation: { constraintsState: Record<string, string>; reviewVerdict: string } };
+    };
+    assert.equal(cJson.seatDetail.creation.constraintsState.c_safety, 'missing');
+    assert.equal(cJson.seatDetail.creation.reviewVerdict, 'keep_v1');
+  });
+
+  it('Club v1: enforces whitelist-only peer feedback gallery guardrails without free-text bullying or self-voting', async () => {
+    const createRes = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'S', clubStations: 2, peerGalleryOpen: false }),
+    });
+    const created = (await createRes.json()) as {
+      session: { id: string };
+      overview: { seats: Array<{ seat: { id: string; stationNo: number; turnSlot: string } }> };
+    };
+    const s1A = created.overview.seats.find((s) => s.seat.stationNo === 1 && s.seat.turnSlot === 'A')!;
+    const s1B = created.overview.seats.find((s) => s.seat.stationNo === 1 && s.seat.turnSlot === 'B')!;
+    const s2A = created.overview.seats.find((s) => s.seat.stationNo === 2 && s.seat.turnSlot === 'A')!;
+
+    // 先为 s1A 生成一张已审作品
+    await app.request(`/api/seats/${s1A.seat.id}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmedText: '送给爷爷的温暖红色醒狮控温茶壶机器人' }),
+    });
+
+    // 1. 画廊关闭时返回 403
+    const closedRes = await app.request(`/api/sessions/${created.session.id}/peer-feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetSeatId: s1A.seat.id, fromSeatId: s2A.seat.id, reactionCode: 'creative_wow' }),
+    });
+    assert.equal(closedRes.status, 403);
+
+    // 教师开启同伴画廊
+    await app.request(`/api/sessions/${created.session.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ peerGalleryOpen: true }),
+    });
+
+    // 2. 同工位（s1B -> s1A）互投被拦截 (400)
+    const sameStationRes = await app.request(`/api/sessions/${created.session.id}/peer-feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetSeatId: s1A.seat.id, fromSeatId: s1B.seat.id, reactionCode: 'creative_wow' }),
+    });
+    assert.equal(sameStationRes.status, 400);
+
+    // 3. 非白名单自定义文本/枚举被拦截 (400)
+    const badCodeRes = await app.request(`/api/sessions/${created.session.id}/peer-feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetSeatId: s1A.seat.id,
+        fromSeatId: s2A.seat.id,
+        reactionCode: 'creative_wow',
+        questionCode: '自由输入王小明画得好丑',
+      }),
+    });
+    assert.equal(badCodeRes.status, 400);
+
+    // 4. 跨工位合法白名单赞赏 + 好奇提问成功 (201)，再次提交幂等更新不刷票 (200)
+    const okRes = await app.request(`/api/sessions/${created.session.id}/peer-feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetSeatId: s1A.seat.id,
+        fromSeatId: s2A.seat.id,
+        reactionCode: 'sharp_inspector',
+        questionCode: 'q_how_idea',
+      }),
+    });
+    assert.equal(okRes.status, 201);
+
+    const updRes = await app.request(`/api/sessions/${created.session.id}/peer-feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetSeatId: s1A.seat.id,
+        fromSeatId: s2A.seat.id,
+        reactionCode: 'warm_story',
+        questionCode: 'q_hardest_bug',
+      }),
+    });
+    assert.equal(updRes.status, 200);
+    const seatAfter = (await (await app.request(`/api/seats/${s1A.seat.id}`)).json()) as {
+      peerFeedbacks: Array<{ reactionCode: string; questionCode: string }>;
+    };
+    assert.equal(seatAfter.peerFeedbacks.length, 1);
+    assert.equal(seatAfter.peerFeedbacks[0]!.questionCode, 'q_hardest_bug');
+  });
+
+  it('Security P0: redacts pending media for student/screen viewers, rejects unsafe Module E cleanly, and stops sticker side-effects', async () => {
+    const createRes = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'E', safeMode: 'strict_pre_approve' }),
+    });
+    const created = (await createRes.json()) as {
+      session: { id: string };
+      overview: { seats: Array<{ seat: { id: string; anonCode: string } }> };
+    };
+    const seatId = created.overview.seats[0]!.seat.id;
+    const anonCode = created.overview.seats[0]!.seat.anonCode;
+
+    // 1. 无版本空席位点贴纸不再伪造复盘、不跳 Step 4、不篡改大屏投屏
+    const emptySticker = await app.request(`/api/seats/${seatId}/stickers`, { method: 'POST' });
+    assert.equal(emptySticker.status, 200);
+    const afterSticker = (await (await app.request(`/api/seats/${seatId}`)).json()) as {
+      seat: { step: number };
+      reflection: unknown;
+    };
+    assert.equal(afterSticker.seat.step, 1);
+    assert.equal(afterSticker.reflection, null);
+
+    // 2. 严审模式下模块 E 生成待审网页 -> student/screen 视角绝不泄 htmlCode / outputUrl
+    const genRes = await app.request(`/api/seats/${seatId}/generate?viewer=student`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        templateCode: 'E',
+        confirmedText: '做一个恐龙英语单词闯关小网页，答错只给线索不报答案',
+      }),
+    });
+    assert.equal(genRes.status, 201);
+    const genJson = (await genRes.json()) as { version: { auditStatus: string; htmlCode?: string; outputUrl?: string } };
+    assert.equal(genJson.version.auditStatus, 'pending');
+    assert.equal(genJson.version.htmlCode, undefined);
+    assert.equal(genJson.version.outputUrl, undefined);
+
+    // 家长画册同样过滤未审版本
+    const archivePending = (await (await app.request(`/api/profiles/${anonCode}`)).json()) as { items: unknown[] };
+    assert.equal(archivePending.items.length, 0);
+
+    // 3. 教师驳回模块 E 网页 -> 必须置 rejected 且清空 htmlCode，绝不误标 approved 放行原代码
+    const rejRes = await app.request(`/api/seats/${seatId}/versions/1/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ approved: false }),
+    });
+    assert.equal(rejRes.status, 200);
+    const rejJson = (await rejRes.json()) as {
+      seatDetail: { creation: { versions: Array<{ auditStatus: string; htmlCode?: string }> } };
+    };
+    assert.equal(rejJson.seatDetail.creation.versions[0]!.auditStatus, 'rejected');
+    assert.equal(rejJson.seatDetail.creation.versions[0]!.htmlCode, undefined);
+  });
+
+  it('Security P0: isolates mock provider even when DashScope key exists, preserves home daily limits on cache clear, and enforces private uploads', async () => {
+    // 1. Mock 模式即使配置了占位 DASHSCOPE_API_KEY，/api/health 仍绝不激活付费百炼引擎
+    const mockWithKeyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kd-mock-key-'));
+    try {
+      const mStorage = new LocalMediaStorage(path.join(mockWithKeyDir, 'uploads'));
+      const mDb = new KidDirectorDatabase(path.join(mockWithKeyDir, 'test.db'));
+      mDb.ensureDemoSeed(7);
+      const mWs = new ClassroomWsHub();
+      const mApp = createApp({
+        config: {
+          port: 3001,
+          webOrigin: 'http://localhost:3000',
+          dataDir: mockWithKeyDir,
+          uploadsDir: path.join(mockWithKeyDir, 'uploads'),
+          dbPath: path.join(mockWithKeyDir, 'test.db'),
+          retentionDays: 7,
+          aiProvider: 'mock',
+          dashscopeApiKey: 'sk-fake-key-should-never-activate-in-mock',
+          dashscopeBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+          dashscopeLlmModel: 'qwen-plus',
+          dashscopeImageModel: 'wanx2.1-t2i-turbo',
+          dashscopeImageEditModel: 'wanx2.1-imageedit',
+          dashscopeAsrModel: 'paraformer-realtime-v2',
+          dashscopeTtsModel: 'cosyvoice-v2',
+          dashscopeVisionModel: 'qwen-vl-plus',
+          dashscopeRealtimeModel: 'qwen-audio-3.1-realtime-flash',
+          dashscopeRealtimeVoice: 'longpaopao_v3.6',
+          dashscopeRealtimeUrl: 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime',
+          sub2apiApiKey: '',
+          sub2apiBaseUrl: 'http://127.0.0.1:8320/v1',
+          sub2apiLlmModel: 'deepseek-v4.1-flash-1017',
+          sub2apiImageModel: '',
+          defaultMaxQuota: 3,
+          homeDailyLimitMinutes: 30,
+          homeDailyCostCapCents: 500,
+          rtVoiceAllowedOrigins: [],
+        },
+        db: mDb,
+        adapter: new MockModelAdapter(),
+        storage: mStorage,
+        wsHub: mWs,
+      });
+
+      const hRes = await mApp.request('/api/health');
+      const hJson = (await hRes.json()) as {
+        realtimeReady: boolean;
+        capabilities: { speechAsr: { status: string }; rtVoiceV2: { activeEngine: string } };
+      };
+      assert.equal(hJson.realtimeReady, false);
+      assert.equal(hJson.capabilities.speechAsr.status, 'reserved');
+      assert.equal(hJson.capabilities.rtVoiceV2.activeEngine, 'compat-dual-brain');
+
+      // 2. /uploads/* 强制返回 Cache-Control: private, no-store，且过期课堂清理联删物理文件
+      const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const expCreate = await mApp.request('/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templateCode: 'S' }),
+      });
+      const expJson = (await expCreate.json()) as {
+        session: { id: string };
+        overview: { seats: Array<{ seat: { id: string } }> };
+      };
+      const sketchRes = await mApp.request(`/api/seats/${expJson.overview.seats[0]!.seat.id}/sketch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageDataUrl: tinyPng }),
+      });
+      const sketchJson = (await sketchRes.json()) as { seatDetail: { creation: { sketchUrl: string } } };
+      const uploadUrl = sketchJson.seatDetail.creation.sketchUrl;
+      const mediaRes = await mApp.request(uploadUrl);
+      assert.equal(mediaRes.status, 200);
+      assert.equal(mediaRes.headers.get('cache-control'), 'private, no-store');
+
+      // 模拟课堂过期后触发清理 -> 物理文件同步删除
+      mDb.db.prepare('UPDATE class_sessions SET expire_at = ? WHERE id = ?').run('2020-01-01T00:00:00.000Z', expJson.session.id);
+      const removed = mDb.cleanupExpiredSessions((u) => mStorage.deleteByUrl(u));
+      assert.equal(removed, 1);
+      const mediaAfter = await mApp.request(uploadUrl);
+      assert.equal(mediaAfter.status, 404);
+
+      // 3. 清理居家缓存与兴趣记忆绝不重置当日使用时长熔断账本
+      const homeSess = mDb.getOrCreateActiveHomeSession('prof_sz028', 'create')!;
+      mDb.recordHomeUsage(homeSess.id, { durationSec: 600, costCents: 120 });
+      const afterClear = mDb.clearHomeDailyUsageAndCache('SZ-028', true)!;
+      assert.ok(afterClear.usedMinutesToday >= 10);
+      assert.ok(afterClear.usedCostCentsToday >= 120);
+
+      // 4. 并发双发防穿透（最后 1 次配额并发提交，最多成功 1 次，绝不出现 quotaUsed = 2）
+      const concSess = await mApp.request('/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templateCode: 'S', maxQuotaPerSeat: 1 }),
+      });
+      const concJson = (await concSess.json()) as {
+        overview: { seats: Array<{ seat: { id: string } }> };
+      };
+      const concSeatId = concJson.overview.seats[0]!.seat.id;
+      const [r1, r2] = await Promise.all([
+        mApp.request(`/api/seats/${concSeatId}/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirmedText: '送给爷爷的红色醒狮泡茶机器人方案一' }),
+        }),
+        mApp.request(`/api/seats/${concSeatId}/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirmedText: '送给爷爷的红色醒狮泡茶机器人方案二' }),
+        }),
+      ]);
+      const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+      assert.equal(statuses[0], 201);
+      assert.ok(statuses[1] === 409 || statuses[1] === 429);
+      const seatFinal = (await (await mApp.request(`/api/seats/${concSeatId}`)).json()) as {
+        seat: { quotaUsed: number };
+      };
+      assert.equal(seatFinal.seat.quotaUsed, 1);
+
+      mWs.close();
+      mDb.close();
+    } finally {
+      fs.rmSync(mockWithKeyDir, { recursive: true, force: true });
+    }
+  });
 });

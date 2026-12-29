@@ -84,4 +84,19 @@ export class LocalMediaStorage {
       contentType: contentTypeMap[ext] ?? 'application/octet-stream',
     };
   }
+
+  deleteByUrl(url?: string | null): boolean {
+    if (!url || !url.startsWith('/uploads/')) return false;
+    const rawName = url.slice('/uploads/'.length);
+    const clean = path.basename(rawName);
+    if (!clean || clean !== rawName || clean.startsWith('.')) return false;
+    const fullPath = path.join(this.uploadsDir, clean);
+    if (!fs.existsSync(fullPath)) return false;
+    try {
+      fs.unlinkSync(fullPath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }

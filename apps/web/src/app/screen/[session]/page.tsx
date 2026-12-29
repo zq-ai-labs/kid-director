@@ -9,7 +9,9 @@ import {
   ChevronRight,
   Eye,
   Keyboard,
+  LayoutGrid,
   Maximize2,
+  MessageCircleHeart,
   Mic,
   Minimize2,
   Pause,
@@ -66,7 +68,7 @@ export default function ScreenShowcasePage() {
 
   const loadOverview = useCallback(async () => {
     try {
-      const data = await api.getSessionOverview(sessionParam);
+      const data = await api.getSessionOverview(sessionParam, 'screen');
       setOverview(data);
       setError(null);
     } catch (err) {
@@ -106,7 +108,8 @@ export default function ScreenShowcasePage() {
         ev.type === 'showcase:updated' ||
         ev.type === 'sticker:added' ||
         ev.type === 'seat:updated' ||
-        ev.type === 'session:updated'
+        ev.type === 'session:updated' ||
+        ev.type === 'peer:feedback_added'
       ) {
         loadOverview();
       }
@@ -114,7 +117,7 @@ export default function ScreenShowcasePage() {
     [loadOverview]
   );
 
-  const { connected } = useClassroomWs(overview?.session.id, handleWsEvent);
+  const { connected } = useClassroomWs(overview?.session.id, handleWsEvent, 'screen');
 
   const activeSeatDetail: SeatDetail | null = useMemo(() => {
     if (!overview) return null;
@@ -203,6 +206,8 @@ export default function ScreenShowcasePage() {
         api.updateSession(overview.session.id, { screenMode: 'spot_bug' }).then((r) => setOverview(r.overview)).catch(() => {});
       } else if (e.key === '3') {
         api.updateSession(overview.session.id, { screenMode: 'live_easter_egg' }).then((r) => setOverview(r.overview)).catch(() => {});
+      } else if (e.key === '4') {
+        api.updateSession(overview.session.id, { screenMode: 'club_mosaic' }).then((r) => setOverview(r.overview)).catch(() => {});
       } else if (e.key.toLowerCase() === 'b') {
         api
           .updateSession(overview.session.id, { showBugPins: !overview.session.showBugPins })
@@ -483,8 +488,131 @@ export default function ScreenShowcasePage() {
               <Sparkles className="w-3.5 h-3.5" />
               <span>单路 Live 识草图彩蛋</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setScreenMode('club_mosaic')}
+              className={`btn-game px-4 py-2 rounded-xl font-extrabold flex items-center gap-1.5 ${
+                screenMode === 'club_mosaic'
+                  ? 'btn-game-mint'
+                  : 'text-white/70 hover:text-white'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>全班共创星光画卷</span>
+            </button>
           </div>
         </div>
+
+        {/* 模式 D（Club v1）：全班共创星光画卷（按物理工位固定排布，零排行榜，含金色同伴提问气泡） */}
+        {screenMode === 'club_mosaic' && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400/15 border border-emerald-400/30 text-emerald-300 text-xs font-extrabold">
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  少儿 AI 创造力俱乐部 · 全班平行共创合展
+                </span>
+                <h2 className="text-2xl font-black tracking-tight mt-2">{template.clubWorldTitle}</h2>
+                <p className="text-xs text-white/60 mt-1">
+                  按工位顺序展示每位小导演的独立创作成果与小伙伴的真实好奇提问，点击任意作品即可切入三联特写首映。
+                </p>
+              </div>
+              <div className="text-xs text-white/65 bg-white/8 border border-white/15 px-4 py-2 rounded-2xl">
+                已审参展作品{' '}
+                <strong className="text-amber-300 font-mono text-sm">
+                  {overview.seats.filter((d) => (d.creation?.versions ?? []).some((v) => v.auditStatus === 'approved')).length}
+                </strong>{' '}
+                件 · 同伴好奇提问{' '}
+                <strong className="text-emerald-300 font-mono text-sm">
+                  {overview.seats.reduce((sum, d) => sum + (d.peerFeedbacks?.length ?? 0), 0)}
+                </strong>{' '}
+                条
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {overview.seats
+                .filter((d) => (d.creation?.versions ?? []).some((v) => v.auditStatus === 'approved'))
+                .map((d) => {
+                  const approvedVers = (d.creation?.versions ?? []).filter((v) => v.auditStatus === 'approved');
+                  const finalV = approvedVers[approvedVers.length - 1];
+                  const firstFeedback = d.peerFeedbacks?.[0];
+                  return (
+                    <button
+                      key={d.seat.id}
+                      type="button"
+                      onClick={async () => {
+                        const res = await api.updateSession(session.id, {
+                          activeShowcaseSeatId: d.seat.id,
+                          screenMode: 'triptych',
+                        });
+                        setOverview(res.overview);
+                      }}
+                      className="group text-left rounded-3xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/15 hover:border-amber-400/70 p-3.5 space-y-3 transition shadow-xl"
+                    >
+                      <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-slate-900">
+                        <img
+                          src={resolveMediaUrl(finalV?.outputUrl || template.demoFinalUrl)}
+                          alt={d.seat.workTitle}
+                          className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300"
+                        />
+                        {d.creation?.sketchUrl && (
+                          <div className="absolute bottom-2 left-2 w-14 h-10 rounded-lg overflow-hidden border-2 border-white/80 shadow-md bg-white">
+                            <img
+                              src={resolveMediaUrl(d.creation.sketchUrl)}
+                              alt="手绘草图"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        )}
+                        <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-slate-950/75 text-amber-300 text-[10px] font-black">
+                          工位 {String(d.seat.stationNo || d.seat.groupNo).padStart(2, '0')} · {d.seat.turnSlot}轮
+                        </span>
+                        <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-emerald-500/85 text-white text-[10px] font-bold">
+                          V{approvedVers.length}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-black text-white truncate">{d.seat.nickname}</span>
+                          <span className="text-[11px] text-white/50 shrink-0">
+                            质检 {d.seat.partnerNickname}
+                          </span>
+                        </div>
+                        <div className="text-xs text-white/75 line-clamp-1">{d.seat.workTitle}</div>
+                        {d.creation?.reviewVerdict === 'keep_v1' && (
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 text-[10px] font-bold">
+                            独立判断：决定保留 V1
+                          </span>
+                        )}
+                      </div>
+
+                      {firstFeedback ? (
+                        <div className="p-2.5 rounded-2xl bg-amber-400/12 border border-amber-300/30 text-[11px] text-amber-100 space-y-1">
+                          <div className="flex items-center gap-1 font-bold text-amber-300">
+                            <MessageCircleHeart className="w-3 h-3 shrink-0" />
+                            <span>
+                              {firstFeedback.fromNickname} · {firstFeedback.reactionLabel}
+                            </span>
+                          </div>
+                          {firstFeedback.questionText && (
+                            <p className="text-white/85 line-clamp-2 leading-relaxed">
+                              “{firstFeedback.questionText}”
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-white/45 pt-1">
+                          点击放大观看三联进化与童声宣言 →
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        )}
 
         {/* 模式 A：破冰找茬 */}
         {screenMode === 'spot_bug' && (
@@ -830,11 +958,40 @@ export default function ScreenShowcasePage() {
                 </div>
                   <figcaption className="flex items-center justify-between text-xs px-1">
                     <span className="font-semibold text-white">
-                      03 · 小导演修改终稿 V{latest?.versionNo ?? 2}
+                      03 · 小导演修改稿 V{latest?.versionNo ?? 2}
                     </span>
-                    <span className="text-emerald-400 font-medium">完美达成</span>
+                    <span
+                      className={`font-medium ${
+                        creation?.reviewVerdict === 'keep_v1' ? 'text-amber-300' : 'text-emerald-400'
+                      }`}
+                    >
+                      {creation?.reviewVerdict === 'keep_v1'
+                        ? '独立判断 · 决定保留 V1'
+                        : creation?.reviewVerdict === 'met'
+                          ? '质检官验收达标'
+                          : '已完成自主迭代'}
+                    </span>
                   </figcaption>
                 </figure>
+              </div>
+            )}
+
+            {/* Club v1：同伴真实赞赏与好奇提问上墙 */}
+            {(activeSeatDetail.peerFeedbacks?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
+                  <MessageCircleHeart className="w-4 h-4" />
+                  小伙伴的好奇提问：
+                </span>
+                {(activeSeatDetail.peerFeedbacks ?? []).slice(0, 3).map((fb) => (
+                  <div
+                    key={fb.id}
+                    className="px-3.5 py-1.5 rounded-full bg-amber-400/12 border border-amber-300/30 text-xs text-amber-100"
+                  >
+                    <strong className="text-amber-300">{fb.fromNickname}</strong>（{fb.reactionLabel}）
+                    {fb.questionText ? `：${fb.questionText}` : ''}
+                  </div>
+                ))}
               </div>
             )}
 
@@ -883,7 +1040,7 @@ export default function ScreenShowcasePage() {
                 <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono">Space</kbd> 自动轮播
               </span>
               <span>
-                <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono">1 / 2 / 3</kbd> 切换展厅模式
+                <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono">1 / 2 / 3 / 4</kbd> 切换展厅/共创画卷
               </span>
               <span>
                 <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono">B</kbd> 翻车标点

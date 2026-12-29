@@ -101,6 +101,7 @@ function isSharedAssetPath(pathname) {
   return (
     pathname.startsWith('/_next/') ||
     pathname.startsWith('/demo/') ||
+    pathname.startsWith('/mascots/') ||
     pathname === '/favicon.ico' ||
     pathname === '/icon.svg' ||
     pathname === '/robots.txt'

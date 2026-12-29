@@ -157,7 +157,11 @@ export class RtVoiceCoordinator {
   }
 
   get hasDashScopeRealtime(): boolean {
-    return !this.opts.disableExternalUpstream && Boolean(this.config.dashscopeApiKey);
+    return (
+      this.config.aiProvider !== 'mock' &&
+      !this.opts.disableExternalUpstream &&
+      Boolean(this.config.dashscopeApiKey)
+    );
   }
 
   getHealthSummary(): RtVoiceHealthSummary {

@@ -4,6 +4,8 @@ import type {
   AsrCorrectionResult,
   ClassSession,
   ClassroomInsightsResponse,
+  ClassroomMode,
+  ConstraintCheckState,
   CourseTemplate,
   CreationVersion,
   CritiqueHelperResponse,
@@ -16,6 +18,10 @@ import type {
   InspirationResponse,
   LiveEasterEggResponse,
   ParentGrowthSummaryResponse,
+  PeerFeedbackItem,
+  PeerQuestionCode,
+  PeerReactionCode,
+  ReviewVerdict,
   SafeReviewMode,
   ScreenMode,
   SeatDetail,
@@ -26,6 +32,7 @@ import type {
   SpeechTranscribeResult,
   SpeechTtsResult,
   TemplateCode,
+  TurnSlot,
 } from '@kid-director/shared';
 
 export function getApiBase(): string {
@@ -57,8 +64,8 @@ function getWsOrigin(): string {
   return 'ws://localhost:3001';
 }
 
-export function getWsUrl(sessionId: string): string {
-  return `${getWsOrigin()}/ws?sessionId=${encodeURIComponent(sessionId)}`;
+export function getWsUrl(sessionId: string, viewer: 'teacher' | 'student' | 'screen' = 'student'): string {
+  return `${getWsOrigin()}/ws?sessionId=${encodeURIComponent(sessionId)}&viewer=${encodeURIComponent(viewer)}`;
 }
 
 export function getHomeWsUrl(profileCode: string): string {
@@ -142,14 +149,19 @@ export const api = {
     templateCode: TemplateCode;
     safeMode: SafeReviewMode;
     maxQuotaPerSeat: number;
+    classroomMode?: ClassroomMode;
+    clubStations?: number;
+    peerGalleryOpen?: boolean;
   }) =>
     request<{ session: ClassSession; overview: SessionOverview }>('/api/sessions', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
-  getSessionOverview: (idOrCode: string) =>
-    request<SessionOverview>(`/api/sessions/${encodeURIComponent(idOrCode)}`),
+  getSessionOverview: (idOrCode: string, viewer?: 'teacher' | 'student' | 'screen') =>
+    request<SessionOverview>(
+      `/api/sessions/${encodeURIComponent(idOrCode)}${viewer ? `?viewer=${viewer}` : ''}`
+    ),
 
   updateSession: (
     sessionId: string,
@@ -157,6 +169,9 @@ export const api = {
       status: SessionStatus;
       safeMode: SafeReviewMode;
       templateCode: TemplateCode;
+      classroomMode: ClassroomMode;
+      activeTurn: TurnSlot;
+      peerGalleryOpen: boolean;
       screenMode: ScreenMode;
       activeShowcaseSeatId: string | null;
       showBugPins: boolean;
@@ -168,6 +183,54 @@ export const api = {
       {
         method: 'PATCH',
         body: JSON.stringify(patch),
+      }
+    ),
+
+  switchSessionTurn: (sessionId: string, turn: TurnSlot) =>
+    request<{ ok: boolean; session: ClassSession; seats: SeatDetail[] }>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/switch-turn`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ turn }),
+      }
+    ),
+
+  relayStationSeat: (seatId: string, viewer: 'student' | 'teacher' = 'student') =>
+    request<{ created: boolean; partnerSeat: SeatDetail }>(
+      `/api/seats/${encodeURIComponent(seatId)}/relay?viewer=${viewer}`,
+      { method: 'POST' }
+    ),
+
+  updateSeatConstraints: (
+    seatId: string,
+    payload: {
+      constraintsState?: Record<string, ConstraintCheckState>;
+      reviewVerdict?: ReviewVerdict | null;
+    },
+    viewer: 'student' | 'teacher' = 'student'
+  ) =>
+    request<{ seatDetail: SeatDetail }>(
+      `/api/seats/${encodeURIComponent(seatId)}/constraints?viewer=${viewer}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  submitPeerFeedback: (
+    sessionIdOrCode: string,
+    payload: {
+      targetSeatId: string;
+      fromSeatId: string;
+      reactionCode: PeerReactionCode;
+      questionCode?: PeerQuestionCode;
+    }
+  ) =>
+    request<{ ok: boolean; inserted: boolean; feedback: PeerFeedbackItem }>(
+      `/api/sessions/${encodeURIComponent(sessionIdOrCode)}/peer-feedback`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
       }
     ),
 
@@ -278,10 +341,11 @@ export const api = {
       forceRevision?: boolean;
       panelDrafts?: [string, string, string];
       targetPanelNo?: 1 | 2 | 3;
-    }
+    },
+    viewer: 'student' | 'teacher' = 'student'
   ) =>
     request<{ seatDetail: SeatDetail; version: CreationVersion; summaryNote?: string }>(
-      `/api/seats/${encodeURIComponent(seatId)}/generate`,
+      `/api/seats/${encodeURIComponent(seatId)}/generate?viewer=${viewer}`,
       {
         method: 'POST',
         body: JSON.stringify(payload),

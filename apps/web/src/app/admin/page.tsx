@@ -25,6 +25,7 @@ import {
   COURSE_TEMPLATES,
   type AdminSystemSummary,
   type ClassSession,
+  type ClassroomMode,
   type SafeReviewMode,
   type TemplateCode,
 } from '@kid-director/shared';
@@ -75,6 +76,8 @@ export default function AdminHubPage() {
   const [newTitle, setNewTitle] = useState('');
   const [newTemplate, setNewTemplate] = useState<TemplateCode>('S');
   const [newSafeMode, setNewSafeMode] = useState<SafeReviewMode>('standard');
+  const [newClassroomMode, setNewClassroomMode] = useState<ClassroomMode>('guided');
+  const [newClubStations, setNewClubStations] = useState<number>(4);
   const [newQuota, setNewQuota] = useState(6);
 
   const loadDashboard = useCallback(async () => {
@@ -118,10 +121,14 @@ export default function AdminHubPage() {
         title: newTitle.trim() || undefined,
         templateCode: newTemplate,
         safeMode: newSafeMode,
+        classroomMode: newClassroomMode,
+        clubStations: newClubStations > 0 ? newClubStations : undefined,
         maxQuotaPerSeat: newQuota,
       });
       setSessions((prev) => [res.session, ...prev]);
-      showToast(`已创建新课堂，教室码：${res.session.joinCode}`);
+      showToast(
+        `已创建俱乐部新课堂，教室码：${res.session.joinCode}（${newClubStations > 0 ? `${newClubStations} 工位 · ${newClubStations * 2} 位小导演独立档案` : '单组体验席'}）`
+      );
       void loadDashboard();
       const teacherUrl = buildPortalUrl('teacher', `/t/${res.session.id}`);
       window.open(teacherUrl, '_blank', 'noopener,noreferrer');
@@ -602,7 +609,7 @@ export default function AdminHubPage() {
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[var(--muted)] mb-1">课堂名称（可选）</label>
                 <input
@@ -612,6 +619,31 @@ export default function AdminHubPage() {
                   placeholder="例如：南山社区公益课"
                   className="w-full h-10 px-3 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs focus:outline-none focus:border-[#E06D3B]"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--muted)] mb-1">俱乐部课堂模式</label>
+                <select
+                  value={newClassroomMode}
+                  onChange={(e) => setNewClassroomMode(e.target.value as ClassroomMode)}
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs focus:outline-none focus:border-[#E06D3B]"
+                >
+                  <option value="guided">正式引导课（去作弊键 · 多约束质检）</option>
+                  <option value="challenge">深度挑战课（自主表达 · 独立验收）</option>
+                  <option value="rehearsal">排练演示课（保留快捷演示按钮）</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--muted)] mb-1">物理工位与独立档案规模</label>
+                <select
+                  value={newClubStations}
+                  onChange={(e) => setNewClubStations(Number(e.target.value))}
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs focus:outline-none focus:border-[#E06D3B]"
+                >
+                  <option value={4}>4 工位 · 8 人双轮接力（推荐标准小班）</option>
+                  <option value={2}>2 工位 · 4 人精品试讲</option>
+                  <option value={6}>6 工位 · 12 人进校社团</option>
+                  <option value={0}>1 席 · 个人快速试演</option>
+                </select>
               </div>
               <div>
                 <label className="block text-xs font-medium text-[var(--muted)] mb-1">安全审核模式</label>
@@ -625,7 +657,7 @@ export default function AdminHubPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--muted)] mb-1">每组生成配额上限</label>
+                <label className="block text-xs font-medium text-[var(--muted)] mb-1">每人生成配额上限</label>
                 <input
                   type="number"
                   min={2}
