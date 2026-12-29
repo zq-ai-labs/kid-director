@@ -39,6 +39,17 @@ export function buildDinoVocabSandboxHtml(options: {
   .next-btn { display: none; margin: 12px auto 0; background: linear-gradient(180deg, #FB923C 0%, #EA580C 100%); color: #FFFFFF; border: none; border-radius: 14px; padding: 9px 20px; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 #9A3412; }
   .win { display: none; padding: 18px; text-align: center; }
   .win h2 { margin: 8px 0 6px; font-size: 20px; }
+  @media (max-width: 480px) {
+    body { padding: 8px; align-items: flex-start; }
+    .card { padding: 12px 14px; border-radius: 18px; }
+    .top { font-size: 11px; margin-bottom: 8px; gap: 6px; flex-wrap: wrap; }
+    .sub { font-size: 11px; margin-bottom: 8px; }
+    .stage { padding: 12px; border-radius: 14px; }
+    .word { font-size: 24px; margin: 4px 0; }
+    .opts { grid-template-columns: 1fr; gap: 8px; margin-top: 10px; }
+    .opt { padding: 10px; font-size: 14px; }
+    .feedback { margin-top: 8px; font-size: 11px; }
+  }
 </style>
 </head>
 <body>
