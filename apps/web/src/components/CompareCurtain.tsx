@@ -100,7 +100,7 @@ export function CompareCurtain({
     return (
       <div className={compact ? 'space-y-2.5' : 'space-y-2.5'}>
         <div className={compact ? 'grid grid-cols-1 gap-2.5' : 'relative grid grid-cols-1 md:grid-cols-2 gap-3.5'}>
-          <div className={`relative aspect-[16/9] ${compact ? '' : 'md:max-h-[210px] xl:max-h-[255px] w-full'} rounded-[22px] overflow-hidden bg-slate-100 border-[3px] border-sky-200 shadow-[0_8px_20px_rgba(14,165,233,0.12)]`}>
+          <div className={`relative aspect-[16/9] ${compact ? '' : 'md:max-h-[172px] xl:max-h-[255px] w-full'} rounded-[22px] overflow-hidden bg-slate-100 border-[3px] border-sky-200 shadow-[0_8px_20px_rgba(14,165,233,0.12)]`}>
             <img src={leftSrc} alt={leftLabel} className="w-full h-full object-cover" decoding="async" />
             <BugPinsOverlay pins={bugPins} visible={showPinsOnLeft} compact={!compact} />
             <div
@@ -125,7 +125,7 @@ export function CompareCurtain({
             </div>
           )}
 
-          <div className={`relative aspect-[16/9] ${compact ? '' : 'md:max-h-[210px] xl:max-h-[255px] w-full'} rounded-[22px] overflow-hidden bg-slate-100 border-[3px] border-orange-300 shadow-[0_10px_26px_rgba(249,115,22,0.18)]`}>
+          <div className={`relative aspect-[16/9] ${compact ? '' : 'md:max-h-[172px] xl:max-h-[255px] w-full'} rounded-[22px] overflow-hidden bg-slate-100 border-[3px] border-orange-300 shadow-[0_10px_26px_rgba(249,115,22,0.18)]`}>
             <img src={rightSrc} alt={rightLabel} className="w-full h-full object-cover" decoding="async" />
             <BugPinsOverlay pins={bugPins} visible={showPinsOnRight} compact={!compact} />
             <span className="pointer-events-none absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-black/50 backdrop-blur-xs text-[10px] font-medium text-white/90">

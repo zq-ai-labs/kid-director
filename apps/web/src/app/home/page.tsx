@@ -225,7 +225,7 @@ const INITIAL_FEYNMAN_MESSAGES_BY_TOPIC: Record<
       who: 'ai',
       time: '16:50',
       tag: '闪电猫费曼导师 · 禁报答案',
-      text: '好问题！今天换你当小老师讲给我听：先把题目里「每分钟各走多少米」和「两人一开始离多远」圈出来告诉我，咱们一起在右边画线段图！',
+      text: '好问题！今天换你当小老师讲给我听：先把题目里「每分钟各走多少米」和「两人一开始离多远」圈出来告诉我，咱们一起在互动白板画线段图！',
       matchedMemories: ['偏好用画线段图理解应用题'],
     },
   ],
@@ -325,6 +325,7 @@ export default function HomeCompanionPage() {
 
   const [activeJob, setActiveJob] = useState<HomeJobRecord | null>(null);
   const [previewTab, setPreviewTab] = useState<'sandbox' | 'card'>('sandbox');
+  const [mobilePlayTab, setMobilePlayTab] = useState<'chat' | 'stage'>('chat');
   const [securityBanner, setSecurityBanner] = useState<string | null>(null);
 
   const [feynmanBoard, setFeynmanBoard] = useState<FeynmanBoardState>(DEFAULT_BOARD);
@@ -807,7 +808,7 @@ export default function HomeCompanionPage() {
       : mode === 'feynman'
         ? feynmanBoard.solvedByChild
           ? '太厉害啦小老师！你已经用自己的思路讲透这道题了！'
-          : '先别急着要答案，把你的想法说给闪电猫听，我帮你画在右边白板上～'
+          : '先别急着要答案，把你的想法说给闪电猫听，我帮你画在互动白板上～'
         : '创意魔法台已就绪！点右上角语音或直接发一句话，一起造一个可玩的小网页吧！';
 
   const earnedStars =
@@ -955,13 +956,16 @@ export default function HomeCompanionPage() {
             {homeScene === 'play' && (
               <span
                 data-rt-anchor="home.modeSwitch"
-                className={`px-4 py-1 rounded-full text-xs sm:text-sm font-black border ${
+                className={`px-3 sm:px-4 py-1 rounded-full text-xs sm:text-sm font-black border whitespace-nowrap truncate ${
                   mode === 'create'
                     ? 'bg-orange-50 border-orange-200 text-orange-700'
                     : 'bg-sky-50 border-sky-200 text-sky-800'
                 }`}
               >
-                {mode === 'create' ? '创意魔法台 · 实时共创' : '费曼小老师 · 绝不直接报答案'}
+                <span className="sm:hidden">{mode === 'create' ? '创意魔法台' : '费曼小老师'}</span>
+                <span className="hidden sm:inline">
+                  {mode === 'create' ? '创意魔法台 · 实时共创' : '费曼小老师 · 绝不直接报答案'}
+                </span>
               </span>
             )}
           </div>
@@ -1441,17 +1445,49 @@ export default function HomeCompanionPage() {
           </div>
         )}
 
+        {/* 移动端双态一键切换条（手机端直观在「伴学对话」与「互动白板 / 作品舞台」间切换，告别找不到右栏白板） */}
+        <div className="lg:hidden flex items-center gap-2 p-1 rounded-2xl bg-white/90 border-2 border-sky-100 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setMobilePlayTab('chat')}
+            className={`flex-1 py-2 px-3 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 transition ${
+              mobilePlayTab === 'chat'
+                ? 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-xs'
+                : 'text-slate-600'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>闪电猫对话</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePlayTab('stage')}
+            className={`flex-1 py-2 px-3 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 transition ${
+              mobilePlayTab === 'stage'
+                ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-xs'
+                : 'text-slate-600'
+            }`}
+          >
+            {mode === 'create' ? <Cpu className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
+            <span>{mode === 'create' ? '魔法作品台' : `费曼互动白板 (${feynmanBoard.step}/3)`}</span>
+          </button>
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] xl:grid-cols-12 gap-4 xl:gap-5 items-start">
           {/* 左栏：3D 闪电猫动态伴学舞台 / 书桌草图镜头 + 单一清爽对话舱 */}
-          <div className="xl:col-span-5 game-card p-4 sm:p-5 flex flex-col justify-between gap-3.5">
-            <div className="space-y-3.5">
+          <div
+            className={`xl:col-span-5 game-card p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-3.5 ${
+              mobilePlayTab === 'stage' ? 'hidden lg:flex' : 'flex'
+            }`}
+          >
+            <div className="space-y-2.5 sm:space-y-3.5">
               {/* 顶部小切换：3D 伴学小伙伴 ↔ 书桌草图镜头 */}
               <div className="flex items-center justify-between gap-2">
                 <div className="inline-flex p-1 rounded-2xl bg-sky-50 border border-sky-200/80 text-[11px] font-bold">
                   <button
                     type="button"
                     onClick={() => setLeftVisualTab('mascot')}
-                    className={`px-3 py-1 rounded-xl transition ${
+                    className={`px-2.5 sm:px-3 py-1 rounded-xl transition whitespace-nowrap ${
                       leftVisualTab === 'mascot'
                         ? 'bg-white text-sky-800 shadow-xs'
                         : 'text-slate-500 hover:text-slate-700'
@@ -1462,7 +1498,7 @@ export default function HomeCompanionPage() {
                   <button
                     type="button"
                     onClick={() => setLeftVisualTab('camera')}
-                    className={`px-3 py-1 rounded-xl transition ${
+                    className={`px-2.5 sm:px-3 py-1 rounded-xl transition whitespace-nowrap ${
                       leftVisualTab === 'camera'
                         ? 'bg-white text-orange-700 shadow-xs'
                         : 'text-slate-500 hover:text-slate-700'
@@ -1471,26 +1507,33 @@ export default function HomeCompanionPage() {
                     书桌识草图镜头
                   </button>
                 </div>
-                <span className="text-[11px] font-bold text-emerald-600">
-                  {wsStatus.upstreamConnected ? '实时双脑在线' : '安全伴学就绪'}
+                <span className="text-[11px] font-bold text-emerald-600 whitespace-nowrap shrink-0">
+                  {wsStatus.upstreamConnected ? '双脑在线' : '伴学就绪'}
                 </span>
               </div>
 
               {leftVisualTab === 'mascot' ? (
-                <MascotStage
-                  mood={mascotMood}
-                  speech={mascotSpeech}
-                  actionSlot={
-                    <button
-                      type="button"
-                      onClick={() => setLeftVisualTab('camera')}
-                      className="btn-game btn-game-white px-3 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1"
-                    >
-                      <Camera className="w-3 h-3 text-sky-500" />
-                      <span>举起纸面草图给它看</span>
-                    </button>
-                  }
-                />
+                <>
+                  <div className="sm:hidden">
+                    <MascotStage compact mood={mascotMood} speech={mascotSpeech} />
+                  </div>
+                  <div className="hidden sm:block">
+                    <MascotStage
+                      mood={mascotMood}
+                      speech={mascotSpeech}
+                      actionSlot={
+                        <button
+                          type="button"
+                          onClick={() => setLeftVisualTab('camera')}
+                          className="btn-game btn-game-white px-3 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1"
+                        >
+                          <Camera className="w-3 h-3 text-sky-500" />
+                          <span>举起纸面草图给它看</span>
+                        </button>
+                      }
+                    />
+                  </div>
+                </>
               ) : (
                 <div className="relative aspect-[16/9] rounded-[22px] overflow-hidden bg-slate-950 border-2 border-sky-200 shadow-md">
                   {camOn ? (
@@ -1641,7 +1684,11 @@ export default function HomeCompanionPage() {
           </div>
 
           {/* 右栏：游戏化魔法创作沙箱 / 跨区荧光费曼互动写字台 */}
-          <div className="xl:col-span-7 flex flex-col gap-3.5 min-w-0">
+          <div
+            className={`xl:col-span-7 flex flex-col gap-3.5 min-w-0 ${
+              mobilePlayTab === 'chat' ? 'hidden lg:flex' : 'flex'
+            }`}
+          >
             {mode === 'create' ? (
               <div
                 data-rt-anchor="home.sandboxPanel"

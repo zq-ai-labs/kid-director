@@ -496,14 +496,14 @@ export default function ScreenShowcasePage() {
         }
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-7 space-y-7">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-4 xl:py-6 space-y-4 xl:space-y-6">
         {/* 美术馆抬头与模式切换 */}
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/10">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 xl:pb-4 border-b border-white/10">
           <div>
-            <div className="text-xs uppercase tracking-[0.2em] text-[#E06D3B] font-semibold">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#E06D3B] font-semibold">
               SHENZHEN KIDS AI EXHIBITION · LIVE
             </div>
-            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight mt-1">
+            <h1 className="text-xl sm:text-2xl xl:text-3xl font-semibold tracking-tight mt-0.5">
               {screenMode === 'triptych'
                 ? '小小产品发布会 · 作品进化三联展'
                 : screenMode === 'spot_bug'
@@ -562,34 +562,31 @@ export default function ScreenShowcasePage() {
 
         {/* 模式 D（Club v1）：全班共创星光画卷（按物理工位固定排布，零排行榜，含金色同伴提问气泡） */}
         {screenMode === 'club_mosaic' && (
-          <div className="space-y-6">
+          <div className="space-y-4 xl:space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400/15 border border-emerald-400/30 text-emerald-300 text-xs font-extrabold">
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  少儿 AI 创造力俱乐部 · 全班平行共创合展
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-xl xl:text-2xl font-black tracking-tight">{template.clubWorldTitle}</h2>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-400/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-extrabold">
+                  <LayoutGrid className="w-3 h-3" />
+                  点击任意作品切入三联特写首映
                 </span>
-                <h2 className="text-2xl font-black tracking-tight mt-2">{template.clubWorldTitle}</h2>
-                <p className="text-xs text-white/60 mt-1">
-                  按工位顺序展示每位小导演的独立创作成果与小伙伴的真实好奇提问，点击任意作品即可切入三联特写首映。
-                </p>
               </div>
-              <div className="text-sm text-white/75 bg-white/8 border border-white/15 px-4 py-2 rounded-2xl">
+              <div className="text-xs xl:text-sm text-white/75 bg-white/8 border border-white/15 px-3.5 py-1.5 rounded-2xl">
                 全班{' '}
-                <strong className="text-sky-300 font-mono text-base">{sortedSeats.length}</strong>{' '}
+                <strong className="text-sky-300 font-mono text-sm xl:text-base">{sortedSeats.length}</strong>{' '}
                 组展位 · 已参展{' '}
-                <strong className="text-amber-300 font-mono text-base">
+                <strong className="text-amber-300 font-mono text-sm xl:text-base">
                   {overview.seats.filter((d) => (d.creation?.versions ?? []).some((v) => v.auditStatus === 'approved')).length}
                 </strong>{' '}
                 件 · 同伴提问{' '}
-                <strong className="text-emerald-300 font-mono text-base">
+                <strong className="text-emerald-300 font-mono text-sm xl:text-base">
                   {overview.seats.reduce((sum, d) => sum + (d.peerFeedbacks?.length ?? 0), 0)}
                 </strong>{' '}
                 条
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 xl:gap-5 items-stretch">
               {sortedSeats.map((d) => {
                 const approvedVers = (d.creation?.versions ?? []).filter((v) => v.auditStatus === 'approved');
                 const hasApproved = approvedVers.length > 0;
@@ -627,10 +624,10 @@ export default function ScreenShowcasePage() {
                               alt="原始手绘脑洞"
                               className="w-full h-full object-cover opacity-85 group-hover:scale-[1.03] transition duration-300"
                             />
-                            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent flex flex-col justify-end p-3">
-                              <span className="inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-full bg-amber-400/95 text-slate-950 text-[11px] font-black shadow-md">
-                                <ShieldCheck className="w-3.5 h-3.5" />
-                                <span>{isPendingReview ? '老师安全把关中 · 手绘脑洞抢先看' : '创意构思进行中'}</span>
+                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent p-2.5 flex items-end">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400/95 text-slate-950 text-[11px] font-black shadow-md whitespace-nowrap">
+                                <ShieldCheck className="w-3 h-3 shrink-0" />
+                                <span>{isPendingReview ? '老师安全把关中 · 抢先看手绘' : '创意构思进行中'}</span>
                               </span>
                             </div>
                           </>
@@ -682,11 +679,11 @@ export default function ScreenShowcasePage() {
                     </div>
 
                     {firstFeedback ? (
-                      <div className="p-3 rounded-2xl bg-amber-400/18 border border-amber-300/45 text-sm text-amber-50 space-y-1.5">
+                      <div className="min-h-[68px] p-3 rounded-2xl bg-amber-400/18 border border-amber-300/45 text-sm text-amber-50 flex flex-col justify-center space-y-1">
                         <div className="flex items-center justify-between gap-1 font-extrabold text-amber-300 text-xs">
                           <span className="inline-flex items-center gap-1 truncate">
                             <MessageCircleHeart className="w-3.5 h-3.5 shrink-0" />
-                            <span>
+                            <span className="truncate">
                               {firstFeedback.fromNickname} · {firstFeedback.reactionLabel}
                             </span>
                           </span>
@@ -703,8 +700,10 @@ export default function ScreenShowcasePage() {
                         )}
                       </div>
                     ) : (
-                      <div className="p-3 rounded-2xl bg-white/[0.05] border border-white/15 text-xs font-bold text-sky-200/90 flex items-center justify-between gap-2">
-                        <span>{isPendingReview ? '放行后即刻加入三联首映' : '好奇提问征集中 · 点击放大展演'}</span>
+                      <div className="min-h-[68px] p-3 rounded-2xl bg-white/[0.05] border border-white/15 text-xs font-bold text-sky-200/90 flex items-center justify-between gap-2">
+                        <span className="leading-snug">
+                          {isPendingReview ? '老师审核放行后，即刻点亮三联首映大屏' : '好奇提问征集中 · 点击放大展演'}
+                        </span>
                         <span className="text-amber-300 shrink-0">→</span>
                       </div>
                     )}

@@ -1538,8 +1538,8 @@ export default function StudentWorkspacePage() {
 
             {/* STEP 3: 抓破绽 + 定向修改（针对 iPad 1024×768 紧凑垂直优化，底部按钮零遮挡） */}
             {step === 3 && (
-              <div className="space-y-3">
-                <div className="game-card p-3.5 sm:p-4 space-y-3">
+              <div className="space-y-2.5 xl:space-y-3">
+                <div className="game-card p-3 xl:p-4 space-y-2.5 xl:space-y-3">
                   {/* 画布顶部极简单行工具条 */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -1785,7 +1785,7 @@ export default function StudentWorkspacePage() {
                   )}
 
                   {/* 紧凑 3 列质检官多约束挑刺清单 + 诚实验收（允许保留 V1） */}
-                  <div className="pt-3 border-t border-sky-100 space-y-2.5">
+                  <div className="pt-2.5 border-t border-sky-100 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-extrabold text-slate-800 inline-flex items-center gap-1.5">
                         <ShieldCheck className="w-4 h-4 text-sky-600" />
@@ -1937,7 +1937,7 @@ export default function StudentWorkspacePage() {
                 )}
 
                 {/* 底部简洁指挥栏 */}
-                <div className="game-card p-3.5 space-y-2">
+                <div className="game-card p-3 xl:p-3.5 space-y-1.5 xl:space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-1">
                     <span className="font-bold text-slate-600">
                       指挥 AI 定向修改（公式：保留什么 + 去掉哪里 + 换成什么）
@@ -1994,7 +1994,7 @@ export default function StudentWorkspacePage() {
                           void handleSubmitCritique();
                         }
                       }}
-                      placeholder={`说说哪里没画对？例如：${activeTemplate.sampleCritique.slice(0, 36)}...`}
+                      placeholder={`说说哪里没画对？例：${activeTemplate.sampleCritique.slice(0, 24)}...`}
                       className="flex-1 h-11 px-4 rounded-2xl bg-sky-50/70 border-2 border-sky-200 text-sm font-medium focus:outline-none focus:bg-white focus:border-orange-400"
                     />
                     <button

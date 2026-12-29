@@ -40,7 +40,7 @@ export function buildDinoVocabSandboxHtml(options: {
   .win { display: none; padding: 18px; text-align: center; }
   .win h2 { margin: 8px 0 6px; font-size: 20px; }
   @media (max-width: 480px) {
-    body { padding: 8px; align-items: flex-start; }
+    body { padding: 10px 8px; align-items: safe center; }
     .card { padding: 12px 14px; border-radius: 18px; }
     .top { font-size: 11px; margin-bottom: 8px; gap: 6px; flex-wrap: wrap; }
     .sub { font-size: 11px; margin-bottom: 8px; }
@@ -208,7 +208,7 @@ export function buildLionRiddleSandboxHtml(options: {
   .msg { margin-top: 12px; font-size: 13px; min-height: 20px; color: ${isGolden ? '#FDE68A' : '#C2410C'}; font-weight: 700; }
   .next { display: none; margin-top: 12px; padding: 10px 18px; border: none; border-radius: 14px; background: ${accent}; color: #FFFFFF; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 #9A3412; }
   @media (max-width: 480px) {
-    body { padding: 8px; align-items: flex-start; }
+    body { padding: 10px 8px; align-items: safe center; }
     .shell { padding: 14px 14px 16px; border-radius: 18px; }
     .top { margin-bottom: 10px; gap: 6px; font-size: 11px; }
     .pill { padding: 4px 10px; white-space: nowrap; }

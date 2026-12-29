@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BookOpen,
   Building2,
@@ -292,6 +293,11 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
   const [category, setCategory] = useState<WorldCategory>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [wishedIds, setWishedIds] = useState<string[]>([]);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const visibleModules = useMemo(
     () =>
@@ -364,7 +370,7 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
   const wishedInSetCount = allModules.filter((m) => wishedIds.includes(m.id)).length;
 
   return (
-    <section className="space-y-3.5">
+    <section id={preset === 'portal' ? 'future-worlds' : undefined} className="space-y-3.5 scroll-mt-16">
       <div className="flex flex-wrap items-end justify-between gap-2.5 px-1">
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-black text-sky-700">
@@ -484,141 +490,144 @@ export function FeatureWorldHub({ preset, title, subtitle }: FeatureWorldHubProp
         })}
       </div>
 
-      {/* 锁定模块探索预告弹窗（支持左右连翻 + 筹备进度条 + 许愿计数） */}
-      {selected && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={selected.title}
-          className="fixed inset-0 z-[60] bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setSelectedId(null)}
-        >
+      {/* 锁定模块探索预告弹窗（Portal 挂载至 body 彻底脱离祖先 transform，支持小屏滚动与左右连翻） */}
+      {mounted &&
+        selected &&
+        createPortal(
           <div
-            className="game-card max-w-md w-full overflow-hidden anim-pop"
-            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={selected.title}
+            className="fixed inset-0 z-[70] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+            onClick={() => setSelectedId(null)}
           >
-            <div className={`h-2.5 bg-gradient-to-r ${selected.accentGradient}`} />
-            <div className="p-6 space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`w-12 h-12 rounded-2xl ${selected.iconBg} flex items-center justify-center shadow-sm shrink-0`}
-                  >
-                    <selected.icon className="w-6 h-6" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">
-                      <Lock className="w-2.5 h-2.5" />
-                      <span>{selected.unlockTag} · {selected.categoryLabel}</span>
+            <div
+              className="game-card max-w-md w-full max-h-[88dvh] overflow-y-auto anim-pop"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className={`h-2.5 bg-gradient-to-r ${selected.accentGradient}`} />
+              <div className="p-5 sm:p-6 space-y-3.5 sm:space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl ${selected.iconBg} flex items-center justify-center shadow-sm shrink-0`}
+                    >
+                      <selected.icon className="w-6 h-6" />
                     </div>
-                    <h3 className="text-lg font-black text-slate-800 mt-1 truncate">{selected.title}</h3>
+                    <div className="min-w-0">
+                      <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>{selected.unlockTag} · {selected.categoryLabel}</span>
+                      </div>
+                      <h3 className="text-base sm:text-lg font-black text-slate-800 mt-1 truncate">{selected.title}</h3>
+                    </div>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedId(null)}
-                  aria-label="关闭预告弹窗"
-                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <p className="text-xs font-semibold text-slate-600 leading-relaxed">
-                {selected.subtitle}
-              </p>
-
-              {/* 筹备进度感微条 */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] font-bold">
-                  <span className="text-slate-500">教研与互动筹备进度</span>
-                  <span className="font-mono text-sky-700">{selected.readinessPct}%</span>
-                </div>
-                <div className="h-2 rounded-full bg-sky-100 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full bg-gradient-to-r ${selected.accentGradient} transition-all duration-300`}
-                    style={{ width: `${selected.readinessPct}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                <span className="px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-[11px] font-extrabold text-sky-700">
-                  {selected.ageTag}
-                </span>
-                {selected.skills.map((sk) => (
-                  <span
-                    key={sk}
-                    className="px-2.5 py-1 rounded-full bg-slate-100 text-[11px] font-bold text-slate-600"
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(null)}
+                    aria-label="关闭预告弹窗"
+                    className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 shrink-0"
                   >
-                    #{sk}
-                  </span>
-                ))}
-              </div>
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
 
-              <div className="rounded-2xl bg-sky-50/70 border border-sky-100 p-3.5 space-y-2">
-                <div className="text-[11px] font-black text-sky-800">解锁后你将这样玩：</div>
-                <ul className="space-y-1.5">
-                  {selected.highlights.map((h) => (
-                    <li key={h} className="text-xs font-medium text-slate-700 flex items-start gap-2">
-                      <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5 stroke-[3]" />
-                      <span className="leading-relaxed">{h}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                <p className="text-xs font-semibold text-slate-600 leading-relaxed">
+                  {selected.subtitle}
+                </p>
 
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => toggleWish(selected.id)}
-                  className={`btn-game flex-1 h-11 px-4 rounded-2xl text-xs font-black inline-flex items-center justify-center gap-1.5 ${
-                    wishedIds.includes(selected.id) ? 'btn-game-orange' : 'btn-game-cream'
-                  }`}
-                >
-                  <Heart
-                    className={`w-4 h-4 ${wishedIds.includes(selected.id) ? 'fill-white' : 'text-orange-500'}`}
-                  />
-                  <span>
-                    {wishedIds.includes(selected.id)
-                      ? `已点亮心愿 (${selected.baseWishes + 1})`
-                      : `我想先玩这个 (${selected.baseWishes})`}
-                  </span>
-                </button>
-                {visibleModules.length > 1 && (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="px-2 py-1 rounded-xl bg-sky-50 border border-sky-200/80 text-[11px] font-mono font-extrabold text-sky-700 tabular-nums">
-                      {selectedIndex + 1}/{visibleModules.length}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const prevIdx = (selectedIndex - 1 + visibleModules.length) % visibleModules.length;
-                        setSelectedId(visibleModules[prevIdx]!.id);
-                      }}
-                      aria-label="上一个锁定世界"
-                      className="btn-game btn-game-white w-10 h-11 rounded-2xl flex items-center justify-center"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextIdx = (selectedIndex + 1) % visibleModules.length;
-                        setSelectedId(visibleModules[nextIdx]!.id);
-                      }}
-                      aria-label="下一个锁定世界"
-                      className="btn-game btn-game-white w-10 h-11 rounded-2xl flex items-center justify-center"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
+                {/* 筹备进度感微条 */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] font-bold">
+                    <span className="text-slate-500">教研与互动筹备进度</span>
+                    <span className="font-mono text-sky-700">{selected.readinessPct}%</span>
                   </div>
-                )}
+                  <div className="h-2 rounded-full bg-sky-100 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full bg-gradient-to-r ${selected.accentGradient} transition-all duration-300`}
+                      style={{ width: `${selected.readinessPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-[11px] font-extrabold text-sky-700">
+                    {selected.ageTag}
+                  </span>
+                  {selected.skills.map((sk) => (
+                    <span
+                      key={sk}
+                      className="px-2.5 py-1 rounded-full bg-slate-100 text-[11px] font-bold text-slate-600"
+                    >
+                      #{sk}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="rounded-2xl bg-sky-50/70 border border-sky-100 p-3.5 space-y-2">
+                  <div className="text-[11px] font-black text-sky-800">解锁后你将这样玩：</div>
+                  <ul className="space-y-1.5">
+                    {selected.highlights.map((h) => (
+                      <li key={h} className="text-xs font-medium text-slate-700 flex items-start gap-2">
+                        <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5 stroke-[3]" />
+                        <span className="leading-relaxed">{h}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => toggleWish(selected.id)}
+                    className={`btn-game flex-1 h-11 px-3 sm:px-4 rounded-2xl text-xs font-black inline-flex items-center justify-center gap-1.5 ${
+                      wishedIds.includes(selected.id) ? 'btn-game-orange' : 'btn-game-cream'
+                    }`}
+                  >
+                    <Heart
+                      className={`w-4 h-4 shrink-0 ${wishedIds.includes(selected.id) ? 'fill-white' : 'text-orange-500'}`}
+                    />
+                    <span className="whitespace-nowrap">
+                      {wishedIds.includes(selected.id)
+                        ? `已点亮心愿 (${selected.baseWishes + 1})`
+                        : `我想先玩这个 (${selected.baseWishes})`}
+                    </span>
+                  </button>
+                  {visibleModules.length > 1 && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="px-2 py-1 rounded-xl bg-sky-50 border border-sky-200/80 text-[11px] font-mono font-extrabold text-sky-700 tabular-nums">
+                        {selectedIndex + 1}/{visibleModules.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const prevIdx = (selectedIndex - 1 + visibleModules.length) % visibleModules.length;
+                          setSelectedId(visibleModules[prevIdx]!.id);
+                        }}
+                        aria-label="上一个锁定世界"
+                        className="btn-game btn-game-white w-10 h-11 rounded-2xl flex items-center justify-center"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextIdx = (selectedIndex + 1) % visibleModules.length;
+                          setSelectedId(visibleModules[nextIdx]!.id);
+                        }}
+                        aria-label="下一个锁定世界"
+                        className="btn-game btn-game-white w-10 h-11 rounded-2xl flex items-center justify-center"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </section>
   );
 }

@@ -113,8 +113,8 @@ export function MascotStage({
               decoding="async"
             />
           </div>
-          {/* 发光圆形舞台底座 */}
-          <div className="mt-1.5 w-24 h-2.5 rounded-full bg-gradient-to-r from-sky-300/50 via-indigo-400/60 to-orange-300/50 blur-[2px]" />
+          {/* 柔和舞台阴影 */}
+          <div className="mt-1.5 w-20 h-2 rounded-full bg-sky-200/45 blur-[1px]" />
         </div>
 
         {/* 角色对话气泡 */}

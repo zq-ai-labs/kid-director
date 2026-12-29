@@ -1131,7 +1131,7 @@ export default function ParentArchivePage() {
               <div className="flex items-center gap-2 min-w-0">
                 <Gamepad2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span className="text-sm font-black text-slate-800 truncate">
-                  {activeItem?.creation.title || '孩子创作的互动小作品'} · 全屏试玩
+                  {activeItem?.creation.title || '孩子创作的互动小作品'}
                 </span>
                 <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
                   零联网安全沙箱
