@@ -97,6 +97,21 @@ export function QrCodeCard({
     }
   };
 
+  const displayLinkLabel = (() => {
+    if (!resolvedUrl) return '安全加密链接准备中...';
+    try {
+      const parsed = new URL(resolvedUrl);
+      const isRawIpOrLocal =
+        /^(\d{1,3}\.){3}\d{1,3}$/.test(parsed.hostname) || parsed.hostname === 'localhost';
+      if (isRawIpOrLocal) {
+        return `微信扫码即开 · 路径 ${parsed.pathname}`;
+      }
+      return `${parsed.host}${parsed.pathname}`;
+    } catch {
+      return `微信扫码即开 · ${path}`;
+    }
+  })();
+
   return (
     <div
       className={`rounded-2xl border p-4 flex flex-col items-center text-center gap-3 ${
@@ -139,16 +154,18 @@ export function QrCodeCard({
         )}
       </div>
 
-      <div className="space-y-0.5 max-w-full">
+      <div className="space-y-1 max-w-full">
         {subtitle && (
-          <div className={`text-xs ${dark ? 'text-white/75' : 'text-[var(--muted)]'}`}>{subtitle}</div>
+          <div className={`text-xs font-medium ${dark ? 'text-slate-100' : 'text-[var(--muted)]'}`}>
+            {subtitle}
+          </div>
         )}
         <div
           className={`text-[11px] font-mono break-all px-2 ${
-            dark ? 'text-white/50' : 'text-[var(--muted)]'
+            dark ? 'text-slate-300' : 'text-slate-500'
           }`}
         >
-          {resolvedUrl || path}
+          {displayLinkLabel}
         </div>
       </div>
     </div>

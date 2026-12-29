@@ -21,8 +21,8 @@ export default function NotFoundPage() {
           <h1 className="text-2xl font-black tracking-tight text-slate-800">
             哎呀，闪电猫没找到这扇传送门！
           </h1>
-          <p className="text-xs sm:text-sm font-medium text-slate-500 leading-relaxed">
-            可能是链接少打了一个字母，或者这间临时演练教室已经圆满结课啦。选下面任意一扇大门立刻出发吧！
+          <p className="text-xs sm:text-sm font-medium text-slate-500 leading-relaxed text-balance">
+            可能是链接少打了一个字母，或者这间临时创作教室已经圆满结课啦。选下面任意一扇大门立刻出发吧！
           </p>
         </div>
 
@@ -32,11 +32,11 @@ export default function NotFoundPage() {
             className="btn-game btn-game-orange h-11 px-4 rounded-2xl text-xs font-black inline-flex items-center justify-center gap-1.5"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>回片场报到门</span>
+            <span>回片场大厅</span>
           </Link>
           <Link
             href="/home"
-            className="btn-game btn-game-sky h-11 px-4 rounded-2xl text-xs font-black inline-flex items-center justify-center gap-1.5"
+            className="btn-game btn-game-white h-11 px-4 rounded-2xl text-xs font-extrabold text-sky-700 inline-flex items-center justify-center gap-1.5"
           >
             <Home className="w-3.5 h-3.5" />
             <span>去居家冒险岛</span>

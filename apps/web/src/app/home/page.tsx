@@ -1133,7 +1133,7 @@ export default function HomeCompanionPage() {
                     maxLength={6}
                     value={pinInput}
                     onChange={(e) => setPinInput(e.target.value)}
-                    placeholder="输入家长 PIN（如 1234）"
+                    placeholder="输入 4–6 位家长 PIN"
                     className="flex-1 h-11 px-3.5 rounded-2xl bg-white border-2 border-amber-200 text-sm font-mono tracking-widest focus:outline-none focus:border-orange-400"
                   />
                   <button

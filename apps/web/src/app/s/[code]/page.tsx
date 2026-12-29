@@ -506,9 +506,9 @@ export default function StudentWorkspacePage() {
           </div>
           <div className="space-y-1.5">
             <div className="text-xs font-black text-orange-600">教室码 {code}</div>
-            <div className="text-xl font-black text-slate-800">{loadError || '还没找到这间教室哦'}</div>
-            <p className="text-xs font-medium text-slate-500 leading-relaxed">
-              请核对一下黑板上的 4 位教室码，或者直接进入 8429 示范体验场逛逛吧！
+            <div className="text-xl font-black text-slate-800">还没找到这间教室哦</div>
+            <p className="text-xs sm:text-sm font-medium text-slate-500 leading-relaxed text-balance">
+              请核对黑板上的 4 位教室码再重新输入，也可以直接进入 8429 示范体验场玩一玩。
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -520,7 +520,7 @@ export default function StudentWorkspacePage() {
             </Link>
             <Link
               href="/s/8429"
-              className="btn-game btn-game-sky h-11 px-4 rounded-2xl text-xs font-black inline-flex items-center justify-center"
+              className="btn-game btn-game-white h-11 px-4 rounded-2xl text-xs font-extrabold text-sky-700 inline-flex items-center justify-center"
             >
               进入 8429 体验场
             </Link>
@@ -1056,8 +1056,8 @@ export default function StudentWorkspacePage() {
           >
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-xs font-extrabold text-orange-600">教室 {session.joinCode} · 选择工位</div>
-                <h3 className="text-lg font-black text-slate-800 mt-0.5">选定你的物理工位</h3>
+                <div className="text-xs font-extrabold text-orange-600">教室 {session.joinCode} · 切换席位</div>
+                <h3 className="text-lg font-black text-slate-800 mt-0.5">选定你的创作席位</h3>
               </div>
               <button
                 type="button"
@@ -1068,7 +1068,7 @@ export default function StudentWorkspacePage() {
               </button>
             </div>
 
-            <div className="space-y-2 max-h-64 overflow-y-auto pr-1 pb-2">
+            <div className="space-y-2 max-h-[304px] overflow-y-auto pr-1 pb-2">
               {sortedAllSeats.map((d) => (
                 <button
                   key={d.seat.id}
