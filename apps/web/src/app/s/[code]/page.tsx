@@ -187,6 +187,10 @@ export default function StudentWorkspacePage() {
   const initializedSeatRef = useRef<string | null>(null);
   const hasAutoPromptedSeatRef = useRef(false);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [scene, step]);
+
   const persistSeatBinding = useCallback(
     (seatId: string) => {
       try {
@@ -1195,11 +1199,11 @@ export default function StudentWorkspacePage() {
 
                   {sketchMode === 'photo' ? (
                     <div className="flex-1 flex flex-col space-y-3">
-                      <div className="relative flex-1 min-h-[340px] rounded-3xl overflow-hidden bg-slate-100 border-2 border-white shadow-inner">
+                      <div className="relative aspect-[16/10] min-h-[320px] max-h-[420px] rounded-3xl overflow-hidden bg-slate-100 border-2 border-white shadow-inner">
                         <img
                           src={resolveMediaUrl(sketchSrc)}
                           alt="手绘草图"
-                          className="w-full h-full object-cover"
+                          className="absolute inset-0 w-full h-full object-cover"
                         />
                         <div className="absolute top-3 left-3 px-3 py-1 rounded-full bg-slate-900/75 text-white text-xs font-bold inline-flex items-center gap-1.5">
                           <Camera className="w-3.5 h-3.5 text-amber-300" />

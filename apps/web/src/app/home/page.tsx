@@ -255,7 +255,7 @@ export default function HomeCompanionPage() {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatListRef = useRef<HTMLDivElement | null>(null);
   const modeRef = useRef<HomeCompanionMode>(mode);
   modeRef.current = mode;
 
@@ -331,8 +331,15 @@ export default function HomeCompanionPage() {
   const { status: wsStatus, send: sendWs } = useHomeRealtimeWs(PROFILE_CODE, handleWsEvent);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [createMessages, feynmanMessages, mode]);
+    window.scrollTo({ top: 0 });
+  }, [homeScene]);
+
+  useEffect(() => {
+    const el = chatListRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [createMessages, feynmanMessages, mode, homeScene]);
 
   const switchMode = (nextMode: HomeCompanionMode) => {
     setMode(nextMode);
@@ -1344,7 +1351,7 @@ export default function HomeCompanionPage() {
               )}
 
               {/* 清爽气泡对话流 */}
-              <div className="space-y-2.5 max-h-[240px] overflow-y-auto pr-1">
+              <div ref={chatListRef} className="space-y-2.5 max-h-[240px] overflow-y-auto pr-1">
                 {msgs.map((m) => (
                   <div key={m.id} className={`flex flex-col ${m.who === 'kid' ? 'items-end' : 'items-start'}`}>
                     <div
@@ -1369,7 +1376,6 @@ export default function HomeCompanionPage() {
                     </div>
                   </div>
                 ))}
-                <div ref={chatEndRef} />
               </div>
             </div>
 
