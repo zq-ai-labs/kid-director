@@ -135,8 +135,8 @@ export function StudioLobby({
               {relaying
                 ? '接力切换中...'
                 : partnerSeat
-                  ? `切到 ${partnerSeat.seat.nickname}（${partnerSeat.seat.turnSlot}轮）`
-                  : `换 ${seat.partnerNickname} 接力开拍`}
+                  ? `切到${partnerSeat.seat.nickname}（${partnerSeat.seat.turnSlot}轮）`
+                  : `换${seat.partnerNickname}接力开拍`}
             </span>
           </button>
         </div>
@@ -188,7 +188,7 @@ export function StudioLobby({
                             : 'bg-sky-50/50 border-sky-100 hover:border-sky-300'
                         }`}
                       >
-                        <div className="text-[10px] font-black text-orange-600">{item.badge}</div>
+                        <div className="text-[10px] font-black text-orange-700">{item.badge}</div>
                         <div className="text-xs font-extrabold text-slate-800 mt-0.5 leading-snug">
                           {item.shortTitle}
                         </div>

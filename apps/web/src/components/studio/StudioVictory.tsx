@@ -95,8 +95,8 @@ export function StudioVictory({
             <Repeat className="w-4 h-4" />
             <span>
               {partnerSeat
-                ? `切到 ${partnerSeat.seat.nickname} 画室`
-                : `换 ${seat.partnerNickname} 接力开拍`}
+                ? `切到${partnerSeat.seat.nickname}画室`
+                : `换${seat.partnerNickname}接力开拍`}
             </span>
           </button>
 

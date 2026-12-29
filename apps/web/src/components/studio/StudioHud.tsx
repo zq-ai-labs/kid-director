@@ -156,8 +156,8 @@ export function StudioHud({
                 {scene === 'stage' && (
                   <>
                     <span className="text-slate-300">·</span>
-                    <span className="inline-flex items-center gap-0.5 text-amber-700 font-mono">
-                      <Zap className="w-3 h-3 fill-amber-400 text-amber-500" />
+                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-950 font-mono font-black">
+                      <Zap className="w-3 h-3 fill-amber-500 text-amber-700" />
                       {quotaLeft}/{totalQuota}
                     </span>
                   </>

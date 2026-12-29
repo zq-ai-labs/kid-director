@@ -823,7 +823,6 @@ export default function StudentWorkspacePage() {
       });
       syncSeatInOverview(res.seatDetail);
       setScene('victory');
-      showToast('太棒啦！作品已登上教室星光发布会！');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '提交发布失败');
     } finally {
@@ -1796,7 +1795,7 @@ export default function StudentWorkspacePage() {
                           onClick={() => void handleSubmitCritique(activeTemplate.sampleCritique)}
                           className="px-2.5 py-1 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-extrabold"
                         >
-                          演示：一键升级 V{versions.length + 1}
+                          试演：快速升级 V{versions.length + 1}
                         </button>
                       )}
                     </div>

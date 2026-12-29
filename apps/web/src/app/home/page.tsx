@@ -663,12 +663,15 @@ export default function HomeCompanionPage() {
         ? 'cheering'
         : 'idle';
 
-  const latestAiMsg = [...msgs].reverse().find((m) => m.who === 'ai')?.text;
   const mascotSpeech = rtVoice.micActive
     ? '我在侧耳认真听呢！想到什么酷点子都可以直接告诉我～'
     : activeJob?.status === 'running'
       ? `正在后台为你施展魔法：${activeJob.progressLabel}，你可以随时开口打断改想法！`
-      : latestAiMsg || '嗨，小导演！今天想一起变一个互动小网页，还是来当小老师挑战费曼讲题？';
+      : mode === 'feynman'
+        ? feynmanBoard.solvedByChild
+          ? '太厉害啦小老师！你已经用自己的思路讲透这道题了！'
+          : '先别急着要答案，把你的想法说给闪电猫听，我帮你画在右边白板上～'
+        : '创意魔法台已就绪！点右上角语音或直接发一句话，一起造一个可玩的小网页吧！';
 
   const earnedStars =
     120 +
@@ -1729,7 +1732,7 @@ export default function HomeCompanionPage() {
                         ? '太棒啦！费曼小讲师通关！'
                         : feynmanBoard.blockedCheatCount > 0
                           ? `反偷懒守护生效（已引导 ${feynmanBoard.blockedCheatCount} 次）`
-                          : 'Nice try! 线索提示板'
+                          : '小线索提示板'
                     }
                     message={feynmanBoard.visualHint}
                   />
