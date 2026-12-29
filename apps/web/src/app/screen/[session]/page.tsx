@@ -219,7 +219,7 @@ export default function ScreenShowcasePage() {
       } else if (e.key === '1') {
         api.updateSession(overview.session.id, { screenMode: 'triptych' }).then((r) => setOverview(r.overview)).catch(() => {});
       } else if (e.key === '2') {
-        api.updateSession(overview.session.id, { screenMode: 'spot_bug' }).then((r) => setOverview(r.overview)).catch(() => {});
+        api.updateSession(overview.session.id, { screenMode: 'spot_bug', showBugPins: false }).then((r) => setOverview(r.overview)).catch(() => {});
       } else if (e.key === '3') {
         api.updateSession(overview.session.id, { screenMode: 'live_easter_egg' }).then((r) => setOverview(r.overview)).catch(() => {});
       } else if (e.key === '4') {
@@ -379,7 +379,12 @@ export default function ScreenShowcasePage() {
 
   const setScreenMode = async (mode: ScreenMode) => {
     try {
-      const res = await api.updateSession(session.id, { screenMode: mode });
+      // 切入「破冰找茬」时默认先隐藏答案标注，避免投屏瞬间直接剧透
+      const patch =
+        mode === 'spot_bug'
+          ? { screenMode: mode, showBugPins: false }
+          : { screenMode: mode };
+      const res = await api.updateSession(session.id, patch);
       setOverview(res.overview);
     } catch {
       showToast('切换大屏模式失败');
@@ -391,7 +396,7 @@ export default function ScreenShowcasePage() {
       const res = await api.updateSession(session.id, { showBugPins: !showPins });
       setOverview(res.overview);
     } catch {
-      showToast('更新标点显示失败');
+      showToast('更新标注显示失败');
     }
   };
 
@@ -714,23 +719,25 @@ export default function ScreenShowcasePage() {
           </div>
         )}
 
-        {/* 模式 A：破冰找茬 */}
+        {/* 模式 A：破冰找茬（默认先隐藏答案防剧透，大字面向全班孩子提问） */}
         {screenMode === 'spot_bug' && (
           <div className="max-w-4xl mx-auto space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-xl font-semibold">全班来找茬：找出 AI 犯的 3 个荒唐错误</h2>
-                <p className="text-sm text-white/60 mt-1">
-                  先隐藏标注让孩子举手发现，再一键揭晓答案——立住“AI 会一本正经胡说，人类要敢说不”的第一认知。
+                <h2 className="text-xl sm:text-2xl font-black text-white">
+                  全班来找茬：找出 AI 画错的 3 个穿帮细节
+                </h2>
+                <p className="text-sm sm:text-base font-semibold text-amber-200/95 mt-1">
+                  火眼金睛大挑战：仔细看画面，举手大声说出你发现的破绽，再一起揭晓答案！
                 </p>
               </div>
               <button
                 type="button"
                 onClick={togglePins}
-                className="btn-game btn-game-gold px-5 py-2.5 rounded-2xl text-xs font-extrabold flex items-center gap-1.5"
+                className="btn-game btn-game-gold px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-black flex items-center gap-1.5"
               >
                 <Eye className="w-4 h-4" />
-                <span>{showPins ? '隐藏答案标点（先让孩子找）' : '揭晓 3 处 AI 翻车答案！'}</span>
+                <span>{showPins ? '隐藏找茬标注' : '揭晓 3 处翻车答案！'}</span>
               </button>
             </div>
             <div className="relative aspect-[16/9] rounded-3xl overflow-hidden ring-1 ring-white/15 shadow-2xl">
@@ -741,17 +748,17 @@ export default function ScreenShowcasePage() {
               />
               <BugPinsOverlay pins={template.bugPins} visible={showPins} />
             </div>
-            <p className="text-center text-base font-medium text-white/85 tracking-wide pt-1">
+            <p className="text-center text-base font-medium text-white/90 tracking-wide pt-1">
               “AI 可能会一本正经地犯错，真正厉害的小导演，知道什么时候敢对 AI 说 ‘不’。”
             </p>
           </div>
         )}
 
-        {/* 模式 B：单路 Qwen Omni Live 摄像头识草图压轴彩蛋 */}
+        {/* 模式 B：压轴现场识草图彩蛋舞台（去后台表单感与工程黑话，强化大屏公开课互动仪式感） */}
         {screenMode === 'live_easter_egg' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-6 space-y-4">
-              <div className="relative aspect-[16/9] rounded-3xl overflow-hidden bg-black ring-1 ring-white/15 shadow-2xl">
+            <div className="lg:col-span-6 flex flex-col justify-between gap-4">
+              <div className="relative aspect-[16/10] rounded-3xl overflow-hidden bg-black ring-1 ring-white/20 shadow-2xl">
                 {camActive ? (
                   <video
                     ref={videoRef}
@@ -762,52 +769,100 @@ export default function ScreenShowcasePage() {
                 ) : (
                   <img
                     src="/demo/home-cam.jpg"
-                    alt="单路摄像头识草图演示帧"
+                    alt="手绘草图示例取景"
                     className="w-full h-full object-cover"
                   />
                 )}
-                <div className="absolute top-3.5 left-3.5 px-3 py-1 rounded-full glass-dark text-white text-xs font-medium flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#E06D3B] animate-pulse" />
-                  <span>主讲单路通道 · 零多人串音</span>
+                <div className="absolute top-3.5 left-3.5 px-3 py-1 rounded-full glass-dark text-white text-xs font-bold flex items-center gap-1.5">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      camActive ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                    }`}
+                  />
+                  <span>
+                    {camActive ? '单麦聚焦现场镜头 · 互动中' : '示例草图取景 · 点击右下角开启现场镜头'}
+                  </span>
                 </div>
                 <div className="absolute bottom-3.5 right-3.5 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={toggleCamera}
-                    className="px-3 py-1.5 rounded-full glass-dark text-white text-xs font-medium hover:bg-black/80 flex items-center gap-1.5 transition"
+                    className="px-3.5 py-1.5 rounded-full glass-dark text-white text-xs font-bold hover:bg-black/80 flex items-center gap-1.5 transition border border-white/20"
                   >
                     {camActive ? <VideoOff className="w-3.5 h-3.5" /> : <Video className="w-3.5 h-3.5" />}
-                    <span>{camActive ? '切回演示草图帧' : '开启主讲电脑摄像头'}</span>
+                    <span>{camActive ? '切回示例画面' : '开启现场镜头'}</span>
                   </button>
                 </div>
               </div>
 
-              <div className="px-4 py-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
+              <div className="px-4 py-3 rounded-2xl bg-emerald-500/12 border border-emerald-400/25 text-xs sm:text-sm text-emerald-200 font-medium flex items-center gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0" />
                 <span>
-                  隐私硬红线：摄像头画面仅实时内存推理给多模态模型，绝不保存照片、视频或儿童人脸。
+                  隐私保护承诺：画面仅用于现场即时互动识别，绝不存储或留存任何照片、视频与儿童人脸。
                 </span>
               </div>
             </div>
 
-            <div className="lg:col-span-6 bg-white/[0.04] border border-white/10 rounded-3xl p-6 flex flex-col justify-between gap-5">
+            <div className="lg:col-span-6 bg-white/[0.06] border border-white/15 rounded-3xl p-6 flex flex-col justify-between gap-4 shadow-2xl">
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-500/20 border border-orange-400/35 text-xs font-extrabold text-amber-300">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-500/25 border border-orange-400/40 text-xs font-extrabold text-amber-200">
                     <Sparkles className="w-3.5 h-3.5" />
-                    现场识草图彩蛋 · 闪电猫实时点评
+                    压轴魔法时刻 · 闪电猫现场点评
                   </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 text-[11px] font-medium text-white/80">
-                    <Mic className="w-3 h-3 text-amber-300" />
-                    单麦聚焦安全通道 · 仅在主讲机互动零串音
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-xs font-bold text-sky-200">
+                    <Mic className="w-3.5 h-3.5 text-amber-300" />
+                    单麦聚焦安全互动
                   </span>
                 </div>
-                <div>
-                  <h2 className="text-xl font-semibold mt-1">把纸面草图举到镜头前，和 AI 实时互动</h2>
-                  <p className="text-xs text-white/60 mt-1 leading-relaxed">
-                    家长观摩压轴环节：仅在主讲电脑开启 1 路聚焦互动，点击下方快捷视角或输入孩子现场描述，即可在大屏弹出高亮点评。
-                  </p>
-                </div>
+
+                <h2 className="text-xl sm:text-2xl font-black text-white leading-snug">
+                  举起你的纸面画作，听听闪电猫的夸奖与挑战！
+                </h2>
+
+                {/* 闪电猫大屏点评承接舞台（无论点击前后都饱满有仪式感，绝不留底部大块空白） */}
+                {liveReply ? (
+                  <div className="p-4 rounded-2xl bg-gradient-to-br from-orange-500/20 via-amber-500/12 to-indigo-500/15 border border-amber-300/45 space-y-3 anim-pop">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-amber-200 font-extrabold inline-flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        闪电猫现场点评
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-white/12 text-white/85 text-[11px] font-bold">
+                        {liveReply.provider === 'mock' ? '示例点评' : '实时亮点点评'}
+                      </span>
+                    </div>
+                    <p className="text-sm sm:text-base text-white font-medium leading-relaxed">
+                      {liveReply.replyText}
+                    </p>
+                    <ul className="space-y-1 text-xs sm:text-sm text-white/90">
+                      {liveReply.detectedHighlights.map((hl, i) => (
+                        <li key={i}>• {hl}</li>
+                      ))}
+                    </ul>
+                    <div className="pt-2 border-t border-white/15 text-xs sm:text-sm font-bold text-amber-200">
+                      互动小追问：{liveReply.followUpQuestion}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-white/[0.06] border border-white/15 flex items-center gap-4">
+                    <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-amber-300/60 shadow-lg shrink-0">
+                      <img
+                        src="/mascots/director-listening.jpg"
+                        alt="闪电猫侧耳倾听"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="text-sm font-extrabold text-amber-200">
+                        闪电猫已就位，正期待欣赏小导演的纸面草图！
+                      </div>
+                      <p className="text-xs sm:text-sm text-white/80 leading-relaxed">
+                        选一个下方互动主题，或说说画作里的奇妙想法，大屏立刻亮出专属亮点表扬与趣味追问。
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {/* 多视角一键点评快捷胶囊 */}
                 <div className="flex flex-wrap items-center gap-2">
@@ -835,10 +890,10 @@ export default function ScreenShowcasePage() {
                           setActivePresetLabel(preset.label);
                           void handleAskLiveSketch(preset.prompt);
                         }}
-                        className={`px-3.5 py-1.5 rounded-full border text-xs font-bold transition disabled:opacity-50 ${
+                        className={`px-3.5 py-1.5 rounded-full border text-xs sm:text-sm font-bold transition disabled:opacity-50 ${
                           isSelected
-                            ? 'bg-orange-500/25 border-orange-300 text-amber-200 shadow-[0_0_16px_rgba(249,115,22,0.28)]'
-                            : 'bg-white/8 hover:bg-[#E06D3B]/25 border-white/15 hover:border-[#E06D3B]/50 text-white'
+                            ? 'bg-orange-500/30 border-orange-300 text-amber-100 shadow-[0_0_16px_rgba(249,115,22,0.28)]'
+                            : 'bg-white/10 hover:bg-[#E06D3B]/30 border-white/20 hover:border-[#E06D3B]/60 text-white'
                         }`}
                       >
                         {preset.label}
@@ -847,38 +902,17 @@ export default function ScreenShowcasePage() {
                   })}
                 </div>
 
-                <div className="space-y-2">
-                  <label className="text-xs text-white/60">孩子举起草图对 AI 说：</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs sm:text-sm font-bold text-white/85">
+                    小导演举起草图想对闪电猫说：
+                  </label>
                   <textarea
                     value={liveQuestion}
                     onChange={(e) => setLiveQuestion(e.target.value)}
                     rows={2}
-                    className="w-full rounded-2xl p-3.5 text-sm bg-black/40 border border-white/15 text-white focus:outline-none focus:border-[#E06D3B] resize-none"
+                    className="w-full rounded-2xl p-3 text-sm bg-black/45 border border-white/20 text-white focus:outline-none focus:border-amber-400 resize-none"
                   />
                 </div>
-
-                {liveReply && (
-                  <div className="p-4 rounded-2xl bg-white/[0.07] border border-orange-400/45 space-y-3 anim-pop">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-amber-300 font-extrabold inline-flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        闪电猫现场点评回应
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-white/10 text-white/75 text-[11px] font-semibold">
-                        {liveReply.provider === 'mock' ? '离线演示模式' : '实时亮点分析'}
-                      </span>
-                    </div>
-                    <p className="text-sm text-white leading-relaxed">{liveReply.replyText}</p>
-                    <ul className="space-y-1 text-xs text-white/80">
-                      {liveReply.detectedHighlights.map((hl, i) => (
-                        <li key={i}>• {hl}</li>
-                      ))}
-                    </ul>
-                    <div className="pt-2 border-t border-white/10 text-xs font-semibold text-amber-300">
-                      启发提问：{liveReply.followUpQuestion}
-                    </div>
-                  </div>
-                )}
               </div>
 
               <button
@@ -888,7 +922,7 @@ export default function ScreenShowcasePage() {
                 className="btn-game btn-game-orange w-full h-12 rounded-2xl disabled:opacity-50 text-sm font-black flex items-center justify-center gap-2"
               >
                 <Camera className="w-4 h-4" />
-                <span>{liveLoading ? '正在生成大屏现场点评...' : '生成大屏现场亮点点评与反问'}</span>
+                <span>{liveLoading ? '闪电猫正在欣赏草图...' : '请闪电猫送上现场亮点点评'}</span>
               </button>
             </div>
           </div>
@@ -1104,7 +1138,7 @@ export default function ScreenShowcasePage() {
                   <span className="font-semibold text-white">
                     {resolvedSketchUrl ? '01 · 纸面手绘草图' : '01 · 原始语音构思'}
                   </span>
-                  <span className="text-white/45">100% 人类原始脑洞</span>
+                  <span className="text-sky-200/85 font-medium">100% 人类原始脑洞</span>
                 </figcaption>
               </figure>
 
@@ -1120,13 +1154,13 @@ export default function ScreenShowcasePage() {
                   )}
                 </div>
                 <figcaption className="flex items-center justify-between text-xs px-1">
-                  <span className="font-semibold text-white/80">02 · AI 初稿（抓错对比基准）</span>
+                  <span className="font-semibold text-white/90">02 · AI 初稿（抓错对比基准）</span>
                   {canShowWorkBugPins ? (
-                    <button type="button" onClick={togglePins} className="text-[#E06D3B] hover:underline">
-                      {showPins ? '隐藏标点' : '显示标点'}
+                    <button type="button" onClick={togglePins} className="text-amber-300 font-bold hover:underline">
+                      {showPins ? '隐藏找茬标注' : '显示找茬标注'}
                     </button>
                   ) : (
-                    <span className="text-white/45">AI 首次直出</span>
+                    <span className="text-white/70">AI 首次直出</span>
                   )}
                 </figcaption>
               </figure>
@@ -1141,15 +1175,17 @@ export default function ScreenShowcasePage() {
                 </div>
                   <figcaption className="flex items-center justify-between text-xs px-1">
                     <span className="font-semibold text-white">
-                      03 · 小导演修改稿 V{latest?.versionNo ?? 2}
+                      {(latest?.versionNo ?? 2) >= 2
+                        ? `03 · 小导演修改定稿（第 ${latest?.versionNo ?? 2} 版）`
+                        : '03 · 小导演选定终稿'}
                     </span>
                     <span
-                      className={`font-medium ${
-                        creation?.reviewVerdict === 'keep_v1' ? 'text-amber-300' : 'text-emerald-400'
+                      className={`font-semibold ${
+                        creation?.reviewVerdict === 'keep_v1' ? 'text-amber-300' : 'text-emerald-300'
                       }`}
                     >
                       {creation?.reviewVerdict === 'keep_v1'
-                        ? '独立判断 · 决定保留 V1'
+                        ? '独立判断 · 决定保留初稿'
                         : creation?.reviewVerdict === 'met'
                           ? '质检官验收达标'
                           : '已完成自主迭代'}
