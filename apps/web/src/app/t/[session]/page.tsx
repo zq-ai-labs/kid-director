@@ -463,13 +463,18 @@ export default function TeacherConsolePage() {
     }
   };
 
-  // 词级快捷纠偏映射：命中学生求助原文中的常见少儿同音词时，老师一点即可替换
+  // 词级快捷纠偏映射：与后端少儿口语同音词表保持同步，命中后老师一点即可替换
   const getWordQuickFixes = (draft: string): Array<{ from: string; to: string }> => {
     const pairs: Array<{ from: string; to: string }> = [
-      { from: '白鹿', to: '白鹭' },
+      { from: '星师', to: '醒狮' },
       { from: '醒师', to: '醒狮' },
-      { from: '公夫茶', to: '功夫茶' },
+      { from: '马莲', to: '马年' },
+      { from: '深正弯', to: '深圳湾' },
       { from: '深圳弯', to: '深圳湾' },
+      { from: '白鹿', to: '白鹭' },
+      { from: '橘帽', to: '橘猫' },
+      { from: '恐容', to: '恐龙' },
+      { from: '公夫茶', to: '功夫茶' },
       { from: '红树零', to: '红树林' },
       { from: '机器仁', to: '机器人' },
     ];
