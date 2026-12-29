@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <linearGradient id="warmWall" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF7ED"/>
+      <stop offset="55%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#FEF3C7"/>
+    </linearGradient>
+    <linearGradient id="woodDesk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F5CBA7"/>
+      <stop offset="100%" stop-color="#D99B66"/>
+    </linearGradient>
+    <linearGradient id="creamBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+    <linearGradient id="acrylicTray" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#BAE6FD" stop-opacity="0.58"/>
+    </linearGradient>
+  </defs>
+  <!-- 阳光温暖整洁书桌场景 -->
+  <rect width="1280" height="500" fill="url(#warmWall)"/>
+  <!-- 柔和窗光 -->
+  <circle cx="1060" cy="126" r="140" fill="#FEF08A" opacity="0.45"/>
+  <rect y="492" width="1280" height="228" fill="url(#woodDesk)"/>
+  <line x1="0" y1="492" x2="1280" y2="492" stroke="#C5854E" stroke-width="5"/>
+  <!-- 书桌背景温馨绿植与台灯 -->
+  <rect x="120" y="340" width="74" height="152" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="4"/>
+  <circle cx="157" cy="316" r="46" fill="#34D399"/>
+  <circle cx="128" cy="336" r="32" fill="#10B981"/>
+  <circle cx="186" cy="336" r="32" fill="#6EE7B7"/>
+  <!-- 柔和桌面投影 -->
+  <ellipse cx="480" cy="566" rx="236" ry="26" fill="#92400E" opacity="0.24"/>
+  <!-- 圆润可爱的原木白小螃蟹静音收纳机器人 -->
+  <rect x="304" y="328" width="352" height="202" rx="96" fill="url(#creamBody)" stroke="#F59E0B" stroke-width="6"/>
+  <rect x="358" y="376" width="244" height="106" rx="46" fill="#FFFDF9" stroke="#FDE68A" stroke-width="4"/>
+  <!-- 圆滚滚萌眼与微笑 -->
+  <circle cx="418" cy="312" r="30" fill="#FFFFFF" stroke="#F59E0B" stroke-width="5"/>
+  <circle cx="422" cy="312" r="13" fill="#1E293B"/>
+  <circle cx="427" cy="306" r="4.5" fill="#FFFFFF"/>
+  <circle cx="542" cy="312" r="30" fill="#FFFFFF" stroke="#F59E0B" stroke-width="5"/>
+  <circle cx="538" cy="312" r="13" fill="#1E293B"/>
+  <circle cx="543" cy="306" r="4.5" fill="#FFFFFF"/>
+  <path d="M 446 436 Q 480 464 514 436" fill="none" stroke="#EA580C" stroke-width="6.5" stroke-linecap="round"/>
+  <circle cx="414" cy="434" r="14" fill="#FDA4AF" opacity="0.7"/>
+  <circle cx="546" cy="434" r="14" fill="#FDA4AF" opacity="0.7"/>
+  <!-- 圆角软硅胶静音小钳（左：整理彩色铅笔） -->
+  <path d="M 308 424 C 242 404, 212 356, 232 308 C 254 274, 304 294, 294 334 C 304 358, 316 382, 326 404" fill="#FB923C" stroke="#EA580C" stroke-width="5"/>
+  <rect x="208" y="252" width="128" height="22" rx="11" fill="#FACC15" stroke="#CA8A04" stroke-width="3" transform="rotate(-18 272 263)"/>
+  <!-- 圆角软硅胶静音小钳（右：整齐收纳橡皮） -->
+  <path d="M 652 424 C 718 404, 748 356, 728 308 C 706 274, 656 294, 666 334 C 656 358, 644 382, 634 404" fill="#FB923C" stroke="#EA580C" stroke-width="5"/>
+  <rect x="698" y="264" width="66" height="44" rx="12" fill="#38BDF8" stroke="#0284C7" stroke-width="4"/>
+  <!-- 静音软垫圆脚 -->
+  <rect x="356" y="524" width="44" height="34" rx="17" fill="#FB923C"/>
+  <rect x="424" y="528" width="44" height="32" rx="16" fill="#FDBA74"/>
+  <rect x="492" y="528" width="44" height="32" rx="16" fill="#FDBA74"/>
+  <rect x="560" y="524" width="44" height="34" rx="17" fill="#FB923C"/>
+  <!-- 透明亚克力「待确认草稿纸」安全托盘（绝不误扔！） -->
+  <ellipse cx="980" cy="566" rx="166" ry="20" fill="#92400E" opacity="0.18"/>
+  <rect x="836" y="424" width="288" height="126" rx="22" fill="url(#acrylicTray)" stroke="#38BDF8" stroke-width="5"/>
+  <rect x="866" y="378" width="228" height="106" rx="12" fill="#FFFFFF" stroke="#BAE6FD" stroke-width="4"/>
+  <line x1="896" y1="414" x2="1058" y2="414" stroke="#93C5FD" stroke-width="6" stroke-linecap="round"/>
+  <line x1="896" y1="442" x2="1024" y2="442" stroke="#CBD5E1" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="1070" cy="396" r="18" fill="#10B981"/>
+  <path d="M 1061 396 L 1068 403 L 1080 389" fill="none" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

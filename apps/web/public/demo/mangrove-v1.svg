@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <linearGradient id="dullSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="100%" stop-color="#94A3B8"/>
+    </linearGradient>
+    <linearGradient id="dullWater" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#64748B"/>
+      <stop offset="100%" stop-color="#334155"/>
+    </linearGradient>
+  </defs>
+  <!-- 灰暗阴郁天空（V1 瑕疵：顶部出现 AI 乱码字母块、画面发灰缺乏温暖夕阳感） -->
+  <rect width="1280" height="450" fill="url(#dullSky)"/>
+  <!-- AI 常见的怪异乱码字块（供学生挑刺） -->
+  <g opacity="0.72" fill="#CBD5E1" font-family="monospace" font-weight="900">
+    <text x="210" y="138" font-size="52" letter-spacing="8">SZ8W#N-MANGX@</text>
+    <text x="380" y="196" font-size="34" letter-spacing="6">PR0T3CT_B1RD??9</text>
+  </g>
+  <!-- 暗沉湿地与平淡红树林剪影 -->
+  <rect y="446" width="1280" height="274" fill="url(#dullWater)"/>
+  <path d="M 80 468 C 90 368, 220 330, 320 374 C 390 326, 510 356, 520 468 Z" fill="#3F6212"/>
+  <path d="M 760 468 C 770 362, 880 326, 980 364 C 1060 324, 1180 358, 1210 468 Z" fill="#365314"/>
+  <!-- 僵硬模糊的小白鹭剪影 -->
+  <ellipse cx="640" cy="364" rx="52" ry="26" fill="#CBD5E1"/>
+  <polygon points="620,348 564,292 648,340" fill="#94A3B8"/>
+  <polygon points="660,348 726,306 676,356" fill="#94A3B8"/>
+  <line x1="590" y1="364" x2="556" y2="368" stroke="#64748B" stroke-width="5"/>
+  <!-- 漂浮杂物暗块 -->
+  <rect x="284" y="544" width="66" height="28" rx="6" fill="#94A3B8" opacity="0.65"/>
+  <rect x="868" y="592" width="54" height="24" rx="6" fill="#94A3B8" opacity="0.6"/>
+</svg>

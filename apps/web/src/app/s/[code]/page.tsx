@@ -585,9 +585,18 @@ export default function StudentWorkspacePage() {
       ? currentVer.outputUrl
       : activeTemplate.demoFinalUrl;
   const canShowLionBugPins =
-    activeTemplate.code === 'S' &&
-    ((effectiveCompareLeft === 'v1' && leftImg.includes('/demo/v1.jpg')) ||
-      (currentVer?.versionNo === 1 && rightImg.includes('/demo/v1.jpg')));
+    activeTemplate.bugPins.length > 0 &&
+    ((effectiveCompareLeft === 'v1' && leftImg === activeTemplate.demoDraftUrl) ||
+      (currentVer?.versionNo === 1 && rightImg === activeTemplate.demoDraftUrl));
+
+  useEffect(() => {
+    if (!voiceDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setVoiceDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [voiceDrawerOpen]);
 
   // ========= 交互动作处理 =========
   const handleSelectThemeInLobby = async (tCode: TemplateCode) => {

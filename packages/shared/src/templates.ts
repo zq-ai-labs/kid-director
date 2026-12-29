@@ -169,7 +169,7 @@ export const COURSE_TEMPLATES: readonly CourseTemplate[] = [
       '三格温暖手绘绘本故事：第一格怕黑的机器小橘猫提着灯笼；第二格海边停电电池没光了；第三格一群萤火虫飞进透明肚皮里帮它点亮整条路，三格保持同一只小橘猫外观。',
     sampleCritique:
       '保留第一格小橘猫的圆眼睛和红围巾造型，把第三格变形的猫耳修正统一，增加温暖的萤火虫金色光点。',
-    demoSketchUrl: '/demo/sketch.jpg',
+    demoSketchUrl: '/demo/comic-cat-sketch.svg',
     demoDraftUrl: '/demo/v1.jpg',
     demoFinalUrl: '/demo/v2.jpg',
     bugPins: [
@@ -221,13 +221,13 @@ export const COURSE_TEMPLATES: readonly CourseTemplate[] = [
       '给小学生设计的桌面静音收纳小螃蟹机器人，柔和原木与白色机身，机械钳只归类铅笔橡皮，并配有透明“待确认草稿纸”小托盘绝不乱扔，明亮工业设计插画风。',
     sampleCritique:
       '保留圆润友好的小螃蟹外观，去掉多余的尖锐金属爪子，把背景换成温暖整洁的书桌，并清晰画出透明待确认草稿托盘。',
-    demoSketchUrl: '/demo/sketch.jpg',
-    demoDraftUrl: '/demo/v1.jpg',
-    demoFinalUrl: '/demo/v2.jpg',
+    demoSketchUrl: '/demo/crab-sketch.svg',
+    demoDraftUrl: '/demo/crab-v1.svg',
+    demoFinalUrl: '/demo/crab-v2.svg',
     bugPins: [
-      { id: 1, label: '检查机械结构是否有尖锐危险部件', topPercent: 18, leftPercent: 8 },
-      { id: 2, label: '检查安全红线装置是否清晰画出', topPercent: 52, leftPercent: 38 },
-      { id: 3, label: '检查真实使用场景是否贴合生活', bottomPercent: 22, rightPercent: 6, topPercent: 70 },
+      { id: 1, label: '尖锐金属剪刀爪不安全', topPercent: 28, leftPercent: 10 },
+      { id: 2, label: '多出第 3 只机械臂', topPercent: 24, leftPercent: 52 },
+      { id: 3, label: '缺少透明待确认草稿托盘', bottomPercent: 16, rightPercent: 6, topPercent: 72 },
     ],
     clubWorldTitle: '小小发明家博览会 · 生活解法墙',
     challengeConstraints: [
@@ -274,12 +274,12 @@ export const COURSE_TEMPLATES: readonly CourseTemplate[] = [
     sampleCritique:
       '保留红树林和展翅白鹭的主体，去掉画面上乱码英文字母，让夕阳水面反光更温暖透亮。',
     demoSketchUrl: '/demo/mangrove-sketch.svg',
-    demoDraftUrl: '/demo/v1.jpg',
+    demoDraftUrl: '/demo/mangrove-v1.svg',
     demoFinalUrl: '/demo/mangrove.jpg',
     bugPins: [
-      { id: 1, label: '检查顶部天空是否留白无乱码字', topPercent: 16, leftPercent: 10 },
-      { id: 2, label: '检查主角动物姿态是否自然清晰', topPercent: 50, leftPercent: 40 },
-      { id: 3, label: '检查前后对比是否一眼看懂', bottomPercent: 20, rightPercent: 8, topPercent: 72 },
+      { id: 1, label: '顶部天空出现乱码字母', topPercent: 14, leftPercent: 14 },
+      { id: 2, label: '白鹭剪影僵硬模糊', topPercent: 46, leftPercent: 48 },
+      { id: 3, label: '水面发灰缺少夕阳暖光', bottomPercent: 18, rightPercent: 8, topPercent: 72 },
     ],
     clubWorldTitle: '守护深圳湾公益画廊 · 城市海报展',
     challengeConstraints: [

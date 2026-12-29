@@ -333,6 +333,19 @@ export default function HomeCompanionPage() {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
   const [parentToken, setParentToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!voiceDrawerOpen && !showPinDrawer && !sandboxFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setVoiceDrawerOpen(false);
+        setShowPinDrawer(false);
+        setSandboxFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [voiceDrawerOpen, showPinDrawer, sandboxFullscreen]);
   const [newPinInput, setNewPinInput] = useState('');
   const [busyAction, setBusyAction] = useState(false);
 
