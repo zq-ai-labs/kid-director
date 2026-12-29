@@ -86,7 +86,7 @@ export function useHomeRealtimeWs(
               reconnecting: ev.reconnecting,
               detail:
                 ev.protocol === 'qwen-omni-realtime-proxy'
-                  ? 'Qwen Omni Realtime 安全代理已连接'
+                  ? '闪电猫居家安全伴学通道已连接'
                   : '本地安全伴学全双工回路在线',
             });
           } else if (ev.type === 'home:realtime_status') {

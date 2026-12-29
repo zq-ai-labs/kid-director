@@ -100,6 +100,19 @@ export default function TeacherConsolePage() {
     };
   }, [loadOverview]);
 
+  useEffect(() => {
+    if (!showQrModal && !privateQrSeat && !showResetConfirm) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowQrModal(false);
+        setPrivateQrSeat(null);
+        setShowResetConfirm(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showQrModal, privateQrSeat, showResetConfirm]);
+
   const handleWsEvent = useCallback(
     (ev: WsEvent) => {
       if (ev.type === 'helper:requested') {
@@ -366,7 +379,7 @@ export default function TeacherConsolePage() {
     try {
       const data = await api.getSessionAiInsights(session.id);
       setInsights(data);
-      showToast(`AI 课中教学洞察已更新（${data.llmModel}）`);
+      showToast('AI 课中教学洞察已刷新！');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '生成 AI 教学洞察失败');
     } finally {
@@ -755,44 +768,44 @@ export default function TeacherConsolePage() {
           </div>
         </section>
 
-        {/* AI 课中教学洞察卡片（DeepSeek V4.1 脱敏实时学情分析） */}
+        {/* AI 课中教学洞察卡片（脱敏实时学情分析） */}
         {insights && (
-          <section className="rounded-3xl bg-white border border-[#E06D3B]/35 p-5 shadow-[0_8px_28px_rgb(0,0,0,0.04)] space-y-4">
+          <section className="game-card p-5 border-orange-200/90 space-y-4 anim-pop">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E06D3B]/10 text-[#E06D3B] text-xs font-semibold">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-100 text-orange-800 text-xs font-black">
                   <Sparkles className="w-3.5 h-3.5" />
-                  AI 课中教学洞察 · {insights.llmModel}
+                  AI 课中教学洞察 · 实时学情助教
                 </span>
-                <span className="text-xs font-semibold text-[var(--ink)]">{insights.headline}</span>
+                <span className="text-sm font-black text-slate-800">{insights.headline}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setInsights(null)}
-                className="text-xs text-[var(--muted)] hover:text-[var(--ink)]"
+                className="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-600 transition"
               >
                 收起
               </button>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 text-xs">
-              <div className="lg:col-span-5 rounded-2xl bg-[var(--bg)] border border-[var(--border)] p-3.5 space-y-2">
-                <div className="font-semibold text-[var(--ink)]">优先巡场辅导建议</div>
+              <div className="lg:col-span-5 rounded-2xl bg-sky-50/75 border border-sky-200/80 p-3.5 space-y-2">
+                <div className="font-black text-sky-900">优先巡场辅导建议</div>
                 {insights.priorityGroups.map((pg, idx) => (
-                  <div key={idx} className="p-2.5 rounded-xl bg-white border border-[var(--border)] space-y-0.5">
+                  <div key={idx} className="p-2.5 rounded-xl bg-white border border-sky-100 space-y-0.5 shadow-2xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[#E06D3B]">{pg.groupLabel}</span>
-                      <span className="text-[11px] text-[var(--muted)]">{pg.issue}</span>
+                      <span className="font-black text-orange-600">{pg.groupLabel}</span>
+                      <span className="text-[11px] font-bold text-slate-500">{pg.issue}</span>
                     </div>
-                    <p className="text-[11px] text-[var(--ink)] leading-relaxed">{pg.actionTip}</p>
+                    <p className="text-[11px] font-medium text-slate-700 leading-relaxed">{pg.actionTip}</p>
                   </div>
                 ))}
               </div>
 
-              <div className="lg:col-span-4 rounded-2xl bg-[var(--bg)] border border-[var(--border)] p-3.5 flex flex-col justify-between gap-2">
+              <div className="lg:col-span-4 rounded-2xl bg-amber-50/75 border border-amber-200/80 p-3.5 flex flex-col justify-between gap-2.5">
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-[var(--ink)]">下一环节主讲口播参考话术</div>
-                  <p className="text-xs text-[var(--ink)] leading-relaxed">“{insights.nextTalkTrack}”</p>
+                  <div className="font-black text-amber-900">下一环节主讲口播参考话术</div>
+                  <p className="text-xs font-medium text-slate-700 leading-relaxed">“{insights.nextTalkTrack}”</p>
                 </div>
                 <button
                   type="button"
@@ -804,16 +817,16 @@ export default function TeacherConsolePage() {
                       showToast('复制失败');
                     }
                   }}
-                  className="self-start px-2.5 py-1 rounded-lg bg-white border border-[var(--border)] hover:border-[#E06D3B] text-[11px] font-medium inline-flex items-center gap-1 transition"
+                  className="btn-game btn-game-cream self-start px-3 py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1"
                 >
                   <Copy className="w-3 h-3" />
                   <span>复制话术</span>
                 </button>
               </div>
 
-              <div className="lg:col-span-3 rounded-2xl bg-[var(--bg)] border border-[var(--border)] p-3.5 space-y-1.5">
-                <div className="font-semibold text-[var(--ink)]">推荐大屏对比示范</div>
-                <p className="text-xs text-[var(--muted)] leading-relaxed">{insights.showcaseHighlight}</p>
+              <div className="lg:col-span-3 rounded-2xl bg-emerald-50/75 border border-emerald-200/80 p-3.5 space-y-1.5">
+                <div className="font-black text-emerald-900">推荐大屏对比示范</div>
+                <p className="text-xs font-medium text-slate-700 leading-relaxed">{insights.showcaseHighlight}</p>
               </div>
             </div>
           </section>
@@ -1077,84 +1090,114 @@ export default function TeacherConsolePage() {
 
       {/* 逐家一对一私密家长画册二维码弹窗（严禁在大屏混晒全班档案码） */}
       {privateQrSeat && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white border border-[var(--border)] rounded-3xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-xs font-semibold text-emerald-700">一对一私密领取 · 严守儿童隐私</div>
-                <h3 className="text-base font-bold mt-0.5">
-                  {privateQrSeat.seat.nickname}（{privateQrSeat.seat.anonCode}）专属画册码
-                </h3>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="一对一私密家长画册码"
+          className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPrivateQrSeat(null)}
+        >
+          <div
+            className="game-card w-full max-w-sm overflow-hidden anim-pop"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-2 bg-gradient-to-r from-emerald-400 via-teal-400 to-sky-400" />
+            <div className="p-6 space-y-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                    一对一私密领取 · 严守儿童隐私
+                  </span>
+                  <h3 className="text-base font-black text-slate-800 mt-1">
+                    {privateQrSeat.seat.nickname}（{privateQrSeat.seat.anonCode}）专属画册码
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPrivateQrSeat(null)}
+                  aria-label="关闭私密画册码"
+                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center shrink-0 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setPrivateQrSeat(null)}
-                className="w-8 h-8 rounded-full bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <QrCodeCard
+                path={`/p/${privateQrSeat.seat.anonCode}`}
+                portal="parent"
+                title={`${privateQrSeat.seat.nickname} 的独立成长画册`}
+                subtitle={`仅含已审核作品 · 工位 ${String(privateQrSeat.seat.stationNo || privateQrSeat.seat.groupNo).padStart(2, '0')} (${privateQrSeat.seat.turnSlot} 轮)`}
+              />
             </div>
-            <QrCodeCard
-              path={`/p/${privateQrSeat.seat.anonCode}`}
-              portal="parent"
-              title={`${privateQrSeat.seat.nickname} 的独立成长画册`}
-              subtitle={`仅含已审核作品 · 工位 ${String(privateQrSeat.seat.stationNo || privateQrSeat.seat.groupNo).padStart(2, '0')} (${privateQrSeat.seat.turnSlot} 轮)`}
-            />
           </div>
         </div>
       )}
 
       {/* 局域网扫码入座 & 家长画册二维码弹窗 */}
       {showQrModal && (
-        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl bg-white border border-[var(--border)] rounded-3xl p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-xs font-semibold text-[#E06D3B]">线下教室同 Wi-Fi 一键扫码直连</div>
-                <h3 className="text-lg font-semibold mt-0.5">
-                  教室码 {session.joinCode} · 学生入座码与家长画册码
-                </h3>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="学生入座码与家长画册码"
+          className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowQrModal(false)}
+        >
+          <div
+            className="game-card w-full max-w-2xl overflow-hidden max-h-[90vh] flex flex-col anim-pop"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-2.5 bg-gradient-to-r from-orange-400 via-amber-400 to-sky-400 shrink-0" />
+            <div className="p-6 space-y-5 overflow-y-auto">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 text-[10px] font-black">
+                    线下教室一键扫码直连
+                  </span>
+                  <h3 className="text-lg font-black text-slate-800 mt-1">
+                    教室码 {session.joinCode} · 学生入座码与家长画册码
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowQrModal(false)}
+                  aria-label="关闭扫码弹窗"
+                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center shrink-0 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowQrModal(false)}
-                className="w-8 h-8 rounded-full bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <QrCodeCard
-                path={`/s/${session.joinCode}`}
-                portal="student"
-                title="学生平板扫码入座"
-                subtitle={`iPad 相机扫一扫直达 ${session.joinCode} 号教室`}
-              />
-              <QrCodeCard
-                path={`/p/${seats[1]?.seat.anonCode || seats[0]?.seat.anonCode || 'SZ-028'}`}
-                portal="parent"
-                title="家长微信扫码看成长档案"
-                subtitle="零注册零正脸 · 课后即扫即领艺术画册"
-              />
-            </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <QrCodeCard
+                  path={`/s/${session.joinCode}`}
+                  portal="student"
+                  title="学生平板扫码入座"
+                  subtitle={`iPad 相机扫一扫直达 ${session.joinCode} 号教室`}
+                />
+                <QrCodeCard
+                  path={`/p/${seats[1]?.seat.anonCode || seats[0]?.seat.anonCode || 'SZ-028'}`}
+                  portal="parent"
+                  title="家长微信扫码看成长档案"
+                  subtitle="零注册零正脸 · 课后即扫即领艺术画册"
+                />
+              </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
-              <button
-                type="button"
-                onClick={handleCopyDistributionBundle}
-                className="px-3.5 py-2 rounded-xl bg-[var(--bg)] border border-[var(--border)] hover:border-[#E06D3B] text-xs font-medium inline-flex items-center gap-1.5 transition"
-              >
-                {copiedBundle ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedBundle ? '已复制本场分发链接包' : '一键复制全套分发链接包'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowQrModal(false)}
-                className="px-4 py-2 rounded-xl bg-[#18181B] text-white text-xs font-medium"
-              >
-                关闭
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={handleCopyDistributionBundle}
+                  className="btn-game btn-game-cream px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5"
+                >
+                  {copiedBundle ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedBundle ? '已复制本场分发链接包' : '一键复制全套分发链接包'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowQrModal(false)}
+                  className="btn-game btn-game-white px-5 py-2 rounded-xl text-xs font-extrabold"
+                >
+                  关闭
+                </button>
+              </div>
             </div>
           </div>
         </div>

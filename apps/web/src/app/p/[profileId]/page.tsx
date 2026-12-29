@@ -99,6 +99,15 @@ export default function ParentArchivePage() {
   const [newMemoryText, setNewMemoryText] = useState('');
   const [undoMemories, setUndoMemories] = useState<string[] | null>(null);
 
+  useEffect(() => {
+    if (!showKitModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowKitModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showKitModal]);
+
   const persistMemories = async (nextList: string[], backupForUndo?: string[], toastMsg?: string) => {
     if (!archive || memoryBusy) return;
     setMemoryBusy(true);
@@ -158,7 +167,7 @@ export default function ParentArchivePage() {
     try {
       const res = await api.getParentGrowthSummary(profileId);
       setAiSummary(res);
-      showToast(`已生成 AI 成长观察评语（${res.llmModel}）`);
+      showToast('已生成最新 AI 成长观察评语！');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'AI 成长观察生成失败');
     } finally {
@@ -402,56 +411,88 @@ export default function ParentArchivePage() {
         }
       />
 
-      {/* 家庭免费 AI 启蒙 4 件套弹窗 */}
+      {/* 家庭免费 AI 启蒙 4 件套弹窗（绘本 Game-Craft 风格 + Esc/点遮罩关闭） */}
       {showKitModal && (
-        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white border border-[var(--border)] rounded-3xl p-6 shadow-2xl space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-xs font-semibold text-[#E06D3B]">零门槛在家延续好习惯</div>
-                <h3 className="text-lg font-semibold mt-0.5">家庭免费 AI 启蒙 4 件套</h3>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="家庭免费 AI 启蒙 4 件套"
+          className="fixed inset-0 z-[60] bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowKitModal(false)}
+        >
+          <div
+            className="game-card w-full max-w-md overflow-hidden anim-pop"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-2.5 bg-gradient-to-r from-orange-400 via-amber-400 to-sky-400" />
+            <div className="p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 text-[10px] font-black">
+                    <Sparkles className="w-3 h-3" />
+                    零门槛在家延续好习惯
+                  </span>
+                  <h3 className="text-lg font-black text-slate-800 mt-1">家庭免费 AI 启蒙 4 件套</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowKitModal(false)}
+                  aria-label="关闭启蒙指南"
+                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center shrink-0 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="space-y-2.5 text-xs leading-relaxed">
+                {[
+                  {
+                    num: '01',
+                    title: '先纸笔、后屏幕原则',
+                    desc: '每次让 AI 画画或出主意前，先在 A4 纸上花 5 分钟画草图或列 3 个词，守住孩子的原创大脑。',
+                    badge: 'bg-sky-100 text-sky-700',
+                    box: 'bg-sky-50/75 border-sky-200/80',
+                  },
+                  {
+                    num: '02',
+                    title: '“抓 AI 错”亲子挑战',
+                    desc: '不要只表扬“AI 画得真好看”，而是问孩子：“你觉得 AI 哪 2 处没听懂你的话？打算怎么改它？”',
+                    badge: 'bg-orange-100 text-orange-700',
+                    box: 'bg-orange-50/75 border-orange-200/80',
+                  },
+                  {
+                    num: '03',
+                    title: '费曼反讲防搜题偷懒',
+                    desc: '遇到难题禁用拍照搜答案；约定好让孩子先当小老师给 AI 讲一遍题意，只允许 AI 给一条线索。',
+                    badge: 'bg-violet-100 text-violet-700',
+                    box: 'bg-violet-50/75 border-violet-200/80',
+                  },
+                  {
+                    num: '04',
+                    title: '每周 15 秒童声复盘',
+                    desc: '录下孩子讲解“我改了哪里”的 15 秒原声，一年后就是最珍贵的思维成长档案。',
+                    badge: 'bg-emerald-100 text-emerald-700',
+                    box: 'bg-emerald-50/75 border-emerald-200/80',
+                  },
+                ].map((tip) => (
+                  <div key={tip.num} className={`p-3.5 rounded-2xl border ${tip.box}`}>
+                    <div className="flex items-center gap-2 font-black text-slate-800">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${tip.badge}`}>
+                        {tip.num}
+                      </span>
+                      <span>{tip.title}</span>
+                    </div>
+                    <p className="text-slate-600 font-medium mt-1.5 leading-relaxed">{tip.desc}</p>
+                  </div>
+                ))}
               </div>
               <button
                 type="button"
                 onClick={() => setShowKitModal(false)}
-                className="w-8 h-8 rounded-full bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center"
+                className="btn-game btn-game-orange w-full h-11 rounded-2xl text-xs font-black"
               >
-                <X className="w-4 h-4" />
+                我记下啦，今晚试试看
               </button>
             </div>
-            <div className="space-y-3 text-xs leading-relaxed">
-              <div className="p-3.5 rounded-2xl bg-[var(--bg)] border border-[var(--border)]">
-                <div className="font-semibold text-[var(--ink)]">01 · 先纸笔、后屏幕原则</div>
-                <p className="text-[var(--muted)] mt-1">
-                  每次让 AI 画画或出主意前，先在 A4 纸上花 5 分钟画草图或列 3 个词，守住孩子的原创大脑。
-                </p>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-[var(--bg)] border border-[var(--border)]">
-                <div className="font-semibold text-[var(--ink)]">02 · “抓 AI 错”亲子挑战</div>
-                <p className="text-[var(--muted)] mt-1">
-                  不要表扬“AI 画得真好看”，而是问孩子：“你觉得 AI 哪 2 处没听懂你的话？打算怎么改它？”
-                </p>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-[var(--bg)] border border-[var(--border)]">
-                <div className="font-semibold text-[var(--ink)]">03 · 费曼反讲防搜题偷懒</div>
-                <p className="text-[var(--muted)] mt-1">
-                  遇到难题禁用拍照搜答案；约定好让孩子先当小老师给 AI 讲一遍题意，只允许 AI 给一条线索。
-                </p>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-[var(--bg)] border border-[var(--border)]">
-                <div className="font-semibold text-[var(--ink)]">04 · 每周 15 秒童声复盘</div>
-                <p className="text-[var(--muted)] mt-1">
-                  录下孩子讲解“我改了哪里”的 15 秒原声，一年后就是最珍贵的思维成长档案。
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowKitModal(false)}
-              className="w-full py-2.5 rounded-xl bg-[#18181B] text-white text-xs font-medium"
-            >
-              我记下啦
-            </button>
           </div>
         </div>
       )}
@@ -740,7 +781,9 @@ export default function ParentArchivePage() {
                       <Sparkles className="w-3 h-3" />
                       AI 温柔成长观察
                     </span>
-                    <span className="font-mono text-slate-400">{aiSummary.llmModel}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-white/90 border border-orange-200 font-bold text-orange-700 text-[10px]">
+                      伴学成长洞察
+                    </span>
                   </div>
                   <p className="text-xs text-slate-800 leading-relaxed">{aiSummary.summaryText}</p>
                   <div className="flex flex-wrap gap-1.5">

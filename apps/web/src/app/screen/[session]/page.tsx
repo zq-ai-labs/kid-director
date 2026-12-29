@@ -63,8 +63,6 @@ export default function ScreenShowcasePage() {
   const [autoPlay, setAutoPlay] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showShortcutBar, setShowShortcutBar] = useState(false);
-  const [voiceReserved, setVoiceReserved] = useState(true);
-  const [llmModelLabel, setLlmModelLabel] = useState('deepseek-v4.1-flash-1017');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -82,13 +80,6 @@ export default function ScreenShowcasePage() {
 
   useEffect(() => {
     loadOverview();
-    api
-      .getHealth()
-      .then((h) => {
-        setVoiceReserved(h.capabilities?.realtimeVoice.status !== 'active');
-        if (h.llmModel) setLlmModelLabel(h.llmModel);
-      })
-      .catch(() => {});
   }, [loadOverview]);
 
   useEffect(() => {
@@ -760,15 +751,14 @@ export default function ScreenShowcasePage() {
             <div className="lg:col-span-6 bg-white/[0.04] border border-white/10 rounded-3xl p-6 flex flex-col justify-between gap-5">
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#E06D3B] uppercase tracking-wider">
-                    {voiceReserved ? `AI Spotlight · ${llmModelLabel}` : 'Qwen Omni Realtime · Single-Stream'}
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-500/20 border border-orange-400/35 text-xs font-extrabold text-amber-300">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    现场识草图彩蛋 · 闪电猫实时点评
                   </span>
-                  {voiceReserved && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-[11px] text-white/75">
-                      <Mic className="w-3 h-3 text-amber-300" />
-                      单路语音通道已预留 · 当前由大模型即时文字点评
-                    </span>
-                  )}
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 text-[11px] font-medium text-white/80">
+                    <Mic className="w-3 h-3 text-amber-300" />
+                    单麦聚焦安全通道 · 仅在主讲机互动零串音
+                  </span>
                 </div>
                 <div>
                   <h2 className="text-xl font-semibold mt-1">把纸面草图举到镜头前，和 AI 实时互动</h2>
@@ -816,24 +806,23 @@ export default function ScreenShowcasePage() {
                 </div>
 
                 {liveReply && (
-                  <div className="p-4 rounded-2xl bg-white/[0.06] border border-[#E06D3B]/40 space-y-3">
+                  <div className="p-4 rounded-2xl bg-white/[0.07] border border-orange-400/45 space-y-3 anim-pop">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-[#E06D3B] font-semibold">AI 现场点评回应</span>
-                      <span className="text-white/55 font-mono">
-                        {liveReply.provider === 'sub2api'
-                          ? `${llmModelLabel}`
-                          : liveReply.provider === 'dashscope'
-                            ? '百炼多模态实时点评'
-                            : '离线演示模式'}
+                      <span className="text-amber-300 font-extrabold inline-flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        闪电猫现场点评回应
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-white/10 text-white/75 text-[11px] font-semibold">
+                        {liveReply.provider === 'mock' ? '离线演示模式' : '实时亮点分析'}
                       </span>
                     </div>
                     <p className="text-sm text-white leading-relaxed">{liveReply.replyText}</p>
-                    <ul className="space-y-1 text-xs text-white/75">
+                    <ul className="space-y-1 text-xs text-white/80">
                       {liveReply.detectedHighlights.map((hl, i) => (
                         <li key={i}>• {hl}</li>
                       ))}
                     </ul>
-                    <div className="pt-2 border-t border-white/10 text-xs text-amber-300">
+                    <div className="pt-2 border-t border-white/10 text-xs font-semibold text-amber-300">
                       启发提问：{liveReply.followUpQuestion}
                     </div>
                   </div>
@@ -844,7 +833,7 @@ export default function ScreenShowcasePage() {
                 type="button"
                 disabled={liveLoading}
                 onClick={() => handleAskLiveSketch()}
-                className="w-full py-3.5 rounded-2xl bg-[#E06D3B] hover:bg-[#cf5e2e] disabled:opacity-50 text-white text-sm font-medium flex items-center justify-center gap-2 transition"
+                className="btn-game btn-game-orange w-full h-12 rounded-2xl disabled:opacity-50 text-sm font-black flex items-center justify-center gap-2"
               >
                 <Camera className="w-4 h-4" />
                 <span>{liveLoading ? '正在生成大屏现场点评...' : '生成大屏现场亮点点评与反问'}</span>
@@ -1189,19 +1178,29 @@ export default function ScreenShowcasePage() {
 
       {/* 大屏现场家长扫码领画册浮层 */}
       {showParentQr && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#16181F] border border-white/15 rounded-3xl p-6 shadow-2xl space-y-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="扫码领取数字成长画册"
+          className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setShowParentQr(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-[#16181F] border border-white/15 rounded-3xl p-6 shadow-2xl space-y-4 anim-pop"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-xs font-semibold text-[#E06D3B]">微信免登录 · 零真名零人脸</div>
-                <h3 className="text-base font-semibold text-white mt-0.5">
+                <div className="text-xs font-extrabold text-amber-300">微信免登录 · 零真名零人脸</div>
+                <h3 className="text-base font-black text-white mt-0.5">
                   扫码领取 {seat.nickname} 的数字成长画册
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowParentQr(false)}
-                className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white"
+                aria-label="关闭家长画册码"
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition"
               >
                 <X className="w-4 h-4" />
               </button>
