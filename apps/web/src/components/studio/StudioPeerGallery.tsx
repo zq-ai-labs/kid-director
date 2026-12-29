@@ -184,7 +184,7 @@ export function StudioPeerGallery({
                       className="px-3 py-2 rounded-2xl bg-amber-50/85 border border-amber-200 text-xs text-slate-700 leading-snug"
                     >
                       <strong className="text-orange-600">{fb.fromNickname}</strong>
-                      <span className="mx-1.5 px-1.5 py-0.5 rounded-md bg-white text-amber-800 text-[10px] font-black">
+                      <span className="mx-1.5 px-2 py-0.5 rounded-full bg-orange-100 border border-orange-200 text-orange-800 text-[10px] font-black">
                         {fb.reactionLabel}
                       </span>
                       {fb.questionText && <span>“{fb.questionText}”</span>}

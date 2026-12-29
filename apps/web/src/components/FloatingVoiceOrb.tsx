@@ -85,6 +85,11 @@ export function FloatingVoiceOrb({
     onBargeIn();
   };
 
+  // 语音抽屉已展开时自带完整麦克风与顶部内嵌关闭钮，隐藏底部悬浮胶囊消除重叠与双关闭冲突
+  if (voiceDrawerOpen) {
+    return null;
+  }
+
   return (
     <div
       data-rt-voice-control="true"
@@ -217,7 +222,7 @@ export function FloatingVoiceOrb({
                 ) : (
                   <Mic className="w-4 h-4 text-orange-600" />
                 )}
-                <span className="xl:hidden">{micActive ? '松开发送' : '按住说话'}</span>
+                <span className="xl:hidden">{micActive ? '松开发送' : '按住问闪电猫'}</span>
                 <span className="hidden xl:inline">{micActive ? '正在听 · 松开发送' : '按住和闪电猫说'}</span>
               </button>
             ) : (

@@ -111,7 +111,7 @@ export function StudioLobby({
               能量 {quotaLeft}/{totalQuota}
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-800">
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-800 text-balance">
             嗨，{seat.nickname}！准备好指挥 AI 了吗？
           </h1>
           <p className="text-xs sm:text-sm font-medium text-slate-500 leading-relaxed">

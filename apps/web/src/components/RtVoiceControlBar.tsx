@@ -52,6 +52,8 @@ interface RtVoiceControlBarProps {
   jobs: RtAsyncJobState[];
   lastNotice: string | null;
   quickChips?: Array<{ label: string; text: string }>;
+  showCaptureC1?: boolean;
+  onClose?: () => void;
   onClearNotice: () => void;
   onPatchProfile: (patch: Partial<RtVoiceProfileConfig>, explicitResume?: boolean) => Promise<unknown>;
   onResumeControl: (mode: Exclude<RtControlMode, 'hand_off'>) => void;
@@ -108,6 +110,8 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
     timeline,
     lastNotice,
     quickChips = [],
+    showCaptureC1 = true,
+    onClose,
     onClearNotice,
     onPatchProfile,
     onResumeControl,
@@ -249,86 +253,102 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
   return (
     <div
       data-rt-voice-control="true"
-      className="game-card-soft overflow-hidden"
+      className="bg-white border-2 border-sky-200/95 rounded-3xl shadow-[0_22px_54px_rgba(15,23,42,0.24)] overflow-hidden"
     >
-      {/* 主儿童极简游戏胶囊栏（52px 轻巧高对比，零工程术语） */}
-      <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 bg-gradient-to-r from-white via-[#f8fbff] to-[#fff8f1]">
-        {/* 左区：大触控立体麦克风 + 倾听声浪/物理取消 */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {captureMode === 'ptt' ? (
-            <button
-              type="button"
-              onPointerDown={() => void onStartMic()}
-              onPointerUp={() => onStopMic(true)}
-              onPointerCancel={() => onStopMic(false)}
-              onPointerLeave={() => {
-                if (micActive) onStopMic(true);
-              }}
-              className={`btn-game px-4 py-2 rounded-2xl text-xs font-extrabold inline-flex items-center gap-2 ${
-                micActive ? 'btn-game-orange' : 'btn-game-ink'
+      {/* 内嵌顶栏（抽屉模式提供干净单一关闭钮与连接态，彻底告别贴边悬空叉号） */}
+      {onClose && (
+        <div className="px-4 py-2.5 bg-gradient-to-r from-sky-50 via-white to-orange-50/70 border-b border-sky-100 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                connected ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.55)]' : 'bg-slate-300'
               }`}
-              title={
-                micMode === 'http_insecure_fallback'
-                  ? '纯 HTTP 下浏览器限制了麦克风，可点右侧快捷指令或展开控制台输入'
-                  : '按住说话，松开发送（教室防串音）'
-              }
-            >
-              {micActive ? <Ear className="w-4 h-4 animate-bounce" /> : <Mic className="w-4 h-4" />}
-              <span>{micActive ? '正在听，松开发送...' : '按住说话'}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void handleToggleMic()}
-              className={`btn-game px-4 py-2 rounded-2xl text-xs font-extrabold inline-flex items-center gap-2 ${
-                micActive ? 'btn-game-orange' : 'btn-game-ink'
-              }`}
-            >
-              {micActive ? <Ear className="w-4 h-4 animate-bounce" /> : <Mic className="w-4 h-4" />}
-              <span>{micActive ? (vadSpeaking ? '侧耳倾听中...' : '语音通话中') : '开始语音对话'}</span>
-            </button>
-          )}
+            />
+            <span className="text-xs font-black text-slate-800 truncate">
+              闪电猫实时语音助手
+            </span>
+            <span className="text-[11px] font-bold text-slate-400 hidden sm:inline whitespace-nowrap">
+              · {engineRuntime?.activeEngine === 'dashscope-realtime' ? '实时通道在线' : '安全伴学就绪'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="收起闪电猫语音面板"
+            className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
-          {/* 收音中：实时音浪 + 显眼「取消这句」防止串音误发 */}
-          {micActive ? (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-orange-50 border border-orange-200">
-              <div className="flex items-center gap-0.5 h-4">
-                {[0, 0.1, 0.22, 0.08, 0.18].map((d, idx) => (
-                  <span
-                    key={idx}
-                    className="w-1 h-4 rounded-full bg-orange-500 anim-eq"
-                    style={{ animationDelay: `${d}s` }}
-                  />
-                ))}
-              </div>
+      {/* 主儿童极简游戏胶囊栏（纯白不透明底座，窄屏整齐双行绝不出现孤立第 3 行） */}
+      <div className="px-3.5 py-2.5 space-y-2.5 bg-white">
+        {/* 第一行：大触控立体麦克风 + 倾听声浪/物理取消 + 墨黑停播 */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {captureMode === 'ptt' ? (
               <button
                 type="button"
-                onClick={handleCancelMic}
-                className="px-2 py-0.5 rounded-full bg-white border border-orange-300 text-[11px] font-bold text-orange-700 hover:bg-orange-100"
-              >
-                × 取消这句
-              </button>
-            </div>
-          ) : (
-            <div className="hidden sm:flex items-center gap-1.5 text-xs font-bold text-slate-600">
-              <span
-                className={`w-2.5 h-2.5 rounded-full ${
-                  connected ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]' : 'bg-slate-300'
+                onPointerDown={() => void onStartMic()}
+                onPointerUp={() => onStopMic(true)}
+                onPointerCancel={() => onStopMic(false)}
+                onPointerLeave={() => {
+                  if (micActive) onStopMic(true);
+                }}
+                className={`btn-game px-4 py-2 rounded-2xl text-xs font-extrabold inline-flex items-center gap-2 ${
+                  micActive ? 'btn-game-orange' : 'btn-game-ink'
                 }`}
-              />
-              <span>
-                {engineRuntime?.activeEngine === 'dashscope-realtime'
-                  ? '闪电猫语音已连线'
-                  : '双脑语音就绪'}
-              </span>
-            </div>
-          )}
+                title={
+                  micMode === 'http_insecure_fallback'
+                    ? '纯 HTTP 下浏览器限制了麦克风，可点下方快捷指令或展开控制台输入'
+                    : '按住说话，松开发送（教室防串音）'
+                }
+              >
+                {micActive ? <Ear className="w-4 h-4 animate-bounce" /> : <Mic className="w-4 h-4" />}
+                <span>{micActive ? '正在听，松开发送...' : '按住和闪电猫说'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleToggleMic()}
+                className={`btn-game px-4 py-2 rounded-2xl text-xs font-extrabold inline-flex items-center gap-2 ${
+                  micActive ? 'btn-game-orange' : 'btn-game-ink'
+                }`}
+              >
+                {micActive ? <Ear className="w-4 h-4 animate-bounce" /> : <Mic className="w-4 h-4" />}
+                <span>{micActive ? (vadSpeaking ? '侧耳倾听中...' : '语音通话中') : '开始语音对话'}</span>
+              </button>
+            )}
+
+            {/* 收音中：实时音浪 + 显眼「取消这句」防止串音误发 */}
+            {micActive && (
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-orange-50 border border-orange-200">
+                <div className="flex items-center gap-0.5 h-4">
+                  {[0, 0.1, 0.22, 0.08, 0.18].map((d, idx) => (
+                    <span
+                      key={idx}
+                      className="w-1 h-4 rounded-full bg-orange-500 anim-eq"
+                      style={{ animationDelay: `${d}s` }}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelMic}
+                  className="px-2 py-0.5 rounded-full bg-white border border-orange-300 text-[11px] font-bold text-orange-700 hover:bg-orange-100"
+                >
+                  × 取消这句
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* 墨黑停播/打断按钮（绝不用绿底防误导） */}
           <button
             type="button"
             onClick={onBargeIn}
-            className="btn-game px-3 py-1.5 rounded-xl bg-slate-800 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-[0_3px_0_#0f172a]"
+            className="btn-game px-3 py-1.5 rounded-xl bg-slate-800 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-[0_3px_0_#0f172a] shrink-0"
             title="立即打断当前播报"
           >
             <Square className="w-2.5 h-2.5 fill-current" />
@@ -336,9 +356,9 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
           </button>
         </div>
 
-        {/* 右区：三态白话切换 + 拍草图 + 家长/助教控制台折叠钮 */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex p-1 rounded-2xl bg-slate-100/90 border border-slate-200/80 text-[11px]">
+        {/* 第二行：三态白话切换 + 拍草图（按场景）+ 设置齿轮单行齐平不孤立折行 */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex p-1 rounded-2xl bg-slate-100 border border-slate-200/80 text-[11px] min-w-0">
             {(['auto', 'guide_only', 'hand_off'] as RtControlMode[]).map((mode) => (
               <button
                 key={mode}
@@ -352,7 +372,7 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
                     void onPatchProfile({ control: mode }, true);
                   }
                 }}
-                className={`px-2.5 py-1 rounded-xl font-bold transition ${
+                className={`px-2 sm:px-2.5 py-1 rounded-xl font-bold transition whitespace-nowrap ${
                   controlMode === mode
                     ? mode === 'hand_off'
                       ? 'bg-slate-800 text-white shadow-xs'
@@ -365,35 +385,39 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
             ))}
           </div>
 
-          <button
-            type="button"
-            disabled={!c1Allowed}
-            onClick={() => void openC1Modal()}
-            className="btn-game btn-game-white px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45"
-          >
-            <Camera className="w-3.5 h-3.5 text-sky-500" />
-            <span>拍纸面草图</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {showCaptureC1 && (
+              <button
+                type="button"
+                disabled={!c1Allowed}
+                onClick={() => void openC1Modal()}
+                className="btn-game btn-game-white px-2.5 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-45 whitespace-nowrap"
+              >
+                <Camera className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                <span>拍草图</span>
+              </button>
+            )}
 
-          <button
-            type="button"
-            onClick={() => setShowConsole((v) => !v)}
-            aria-label="展开或收起家长与助教控制台"
-            title="家长/助教调试设置"
-            className={`btn-game p-1.5 rounded-xl text-[11px] font-bold inline-flex items-center justify-center border ${
-              showConsole
-                ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
-                : 'bg-white border-slate-200 text-slate-400 hover:text-slate-700'
-            }`}
-          >
-            <Settings2 className="w-3.5 h-3.5" />
-          </button>
+            <button
+              type="button"
+              onClick={() => setShowConsole((v) => !v)}
+              aria-label="展开或收起家长与助教控制台"
+              title="家长/助教调试设置"
+              className={`btn-game p-1.5 rounded-xl text-[11px] font-bold inline-flex items-center justify-center border shrink-0 ${
+                showConsole
+                  ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                  : 'bg-white border-slate-200 text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Settings2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* 快捷指令破冰胶囊条（语音 + 胶囊双通道，防内向儿童冷场） */}
+      {/* 快捷指令破冰胶囊条（语音 + 胶囊双通道，纯色不透底） */}
       {quickChips.length > 0 && (
-        <div className="px-3.5 py-2 bg-sky-50/55 border-t border-sky-100 flex flex-wrap items-center gap-1.5">
+        <div className="px-3.5 py-2.5 bg-sky-50 border-t border-sky-100 flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] font-bold text-sky-700 inline-flex items-center gap-1 mr-1">
             <Sparkles className="w-3 h-3 text-amber-500" />
             <span>试试直接点：</span>

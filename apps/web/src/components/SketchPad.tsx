@@ -183,9 +183,9 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
   };
 
   return (
-    <div className="flex flex-col h-full gap-3">
+    <div className="flex flex-col h-full gap-2.5">
       {/* 童趣蜡笔与笔触工具栏 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-sky-50/75 border-2 border-sky-100">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-2xl bg-sky-50/85 border-2 border-sky-100">
         <div className="flex items-center gap-1.5 flex-wrap">
           {PEN_COLORS.map((c) => (
             <button
@@ -249,7 +249,7 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
             type="button"
             disabled={!canUndo}
             onClick={handleUndo}
-            className="w-8 h-8 rounded-xl bg-white border-2 border-sky-100 text-slate-700 disabled:opacity-35 hover:border-sky-300 flex items-center justify-center transition"
+            className="w-8 h-8 rounded-xl bg-white border-2 border-sky-200 text-slate-700 disabled:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 hover:border-sky-400 flex items-center justify-center transition"
             title="撤销一笔"
             aria-label="撤销一笔"
           >
@@ -259,7 +259,7 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
             type="button"
             disabled={!canRedo}
             onClick={handleRedo}
-            className="w-8 h-8 rounded-xl bg-white border-2 border-sky-100 text-slate-700 disabled:opacity-35 hover:border-sky-300 flex items-center justify-center transition"
+            className="w-8 h-8 rounded-xl bg-white border-2 border-sky-200 text-slate-700 disabled:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 hover:border-sky-400 flex items-center justify-center transition"
             title="重做一笔"
             aria-label="重做一笔"
           >
@@ -269,10 +269,10 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
             type="button"
             disabled={!hasStrokes}
             onClick={handleClear}
-            className={`h-8 px-2.5 rounded-xl border-2 text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-35 transition ${
+            className={`h-8 px-2.5 rounded-xl border-2 text-xs font-extrabold inline-flex items-center gap-1 disabled:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 transition ${
               confirmClear
                 ? 'bg-rose-500 border-rose-600 text-white'
-                : 'bg-white border-sky-100 text-slate-600 hover:border-rose-300 hover:text-rose-600'
+                : 'bg-white border-sky-200 text-slate-600 hover:border-rose-300 hover:text-rose-600'
             }`}
             title={confirmClear ? '再点一次确认清空画纸' : '清空画纸'}
           >
@@ -316,12 +316,28 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
           type="button"
           disabled={saving || !hasStrokes}
           onClick={handleSave}
-          className={`btn-game px-5 py-2.5 rounded-2xl disabled:opacity-45 text-xs font-black inline-flex items-center gap-1.5 shrink-0 ${
-            savedOnce ? 'btn-game-mint' : 'btn-game-orange'
+          className={`px-5 py-2.5 rounded-2xl text-xs font-black inline-flex items-center gap-1.5 shrink-0 transition ${
+            !hasStrokes
+              ? 'bg-slate-200 border-2 border-slate-300 text-slate-600 cursor-not-allowed'
+              : savedOnce
+                ? 'btn-game btn-game-mint'
+                : 'btn-game btn-game-orange'
           }`}
         >
-          <Check className="w-4 h-4 stroke-[2.5]" />
-          <span>{saving ? '保存草图中...' : savedOnce ? '已保存草图 · 再更新' : '保存为我的手绘草图'}</span>
+          {hasStrokes ? (
+            <Check className="w-4 h-4 stroke-[2.5]" />
+          ) : (
+            <PenTool className="w-3.5 h-3.5" />
+          )}
+          <span>
+            {saving
+              ? '保存草图中...'
+              : !hasStrokes
+                ? '先在上面画几笔再保存'
+                : savedOnce
+                  ? '已保存草图 · 再更新'
+                  : '保存为我的手绘草图'}
+          </span>
         </button>
       </div>
     </div>

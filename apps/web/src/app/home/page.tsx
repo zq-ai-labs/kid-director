@@ -899,17 +899,23 @@ export default function HomeCompanionPage() {
   const currentQuests = questSets[questBatch % questSets.length]!;
 
   const homeQuickChips =
-    mode === 'create'
+    homeScene === 'lobby'
       ? [
-          { label: '帮我造猜灯谜小网页', text: '帮我做一个新春醒狮猜灯谜互动小网页' },
-          { label: '切到费曼讲题白板', text: '切到费曼讲题模式' },
-          { label: '给我加金色烟花特效', text: '把背景换成深圳湾金色烟花，答对就放礼花' },
+          { label: '帮我挑今天玩什么？', text: '帮我推荐一个今天适合玩的居家创意或讲题挑战' },
+          { label: '进创意魔法台', text: '带我去创意魔法台做一个新春猜灯谜小网页' },
+          { label: '去费曼小老师白板', text: '切到费曼讲题模式' },
         ]
-      : [
-          { label: '切到鸡兔同笼', text: '切到鸡兔同笼题目' },
-          { label: '切到串联与并联', text: '切到串联并联电路题' },
-          { label: '给我一条小线索', text: '我还没完全想明白，给我一条线索不要报答案' },
-        ];
+      : mode === 'create'
+        ? [
+            { label: '帮我造猜灯谜小网页', text: '帮我做一个新春醒狮猜灯谜互动小网页' },
+            { label: '切到费曼讲题白板', text: '切到费曼讲题模式' },
+            { label: '给我加金色烟花特效', text: '把背景换成深圳湾金色烟花，答对就放礼花' },
+          ]
+        : [
+            { label: '切到鸡兔同笼', text: '切到鸡兔同笼题目' },
+            { label: '切到串联与并联', text: '切到串联并联电路题' },
+            { label: '给我一条小线索', text: '我还没完全想明白，给我一条线索不要报答案' },
+          ];
 
   return (
     <div className="min-h-screen game-world-home flex flex-col">
@@ -1249,39 +1255,32 @@ export default function HomeCompanionPage() {
         </div>
       )}
 
-      {/* 按需从右下角展开的完整实时语音控制台（窄化浮窗 + 点外部自动收起） */}
+      {/* 按需从右下角展开的完整实时语音控制台（深色遮罩隔绝底层干扰 + 内嵌单一关闭钮） */}
       {voiceDrawerOpen && (
         <>
           <div
-            className="fixed inset-0 z-30"
+            className="fixed inset-0 z-30 bg-slate-900/35 backdrop-blur-[2px]"
             onClick={() => setVoiceDrawerOpen(false)}
           />
-          <div className="fixed bottom-20 right-4 left-4 sm:left-auto sm:w-[460px] z-40">
-            <div className="relative shadow-2xl rounded-3xl">
-              <button
-                type="button"
-                onClick={() => setVoiceDrawerOpen(false)}
-                className="absolute -top-2.5 -right-2.5 z-10 w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center shadow-lg hover:bg-slate-700"
-                title="收起语音控制台"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              <RtVoiceControlBar
-                product="home"
-                connected={rtVoice.connected}
-                connecting={rtVoice.connecting}
-                epochs={rtVoice.epochs}
-                negotiation={rtVoice.negotiation}
-                budget={rtVoice.budget}
-                engineRuntime={rtVoice.engineRuntime}
-                micMode={rtVoice.micMode}
-                micActive={rtVoice.micActive}
-                vadSpeaking={rtVoice.vadSpeaking}
-                timeline={rtVoice.timeline}
-                jobs={rtVoice.jobs}
-                lastNotice={rtVoice.lastNotice}
-                quickChips={homeQuickChips}
-                onClearNotice={rtVoice.clearNotice}
+          <div className="fixed bottom-4 right-3 left-3 sm:left-auto sm:bottom-5 sm:right-5 sm:w-[460px] z-40">
+            <RtVoiceControlBar
+              product="home"
+              connected={rtVoice.connected}
+              connecting={rtVoice.connecting}
+              epochs={rtVoice.epochs}
+              negotiation={rtVoice.negotiation}
+              budget={rtVoice.budget}
+              engineRuntime={rtVoice.engineRuntime}
+              micMode={rtVoice.micMode}
+              micActive={rtVoice.micActive}
+              vadSpeaking={rtVoice.vadSpeaking}
+              timeline={rtVoice.timeline}
+              jobs={rtVoice.jobs}
+              lastNotice={rtVoice.lastNotice}
+              quickChips={homeQuickChips}
+              showCaptureC1={homeScene === 'play'}
+              onClose={() => setVoiceDrawerOpen(false)}
+              onClearNotice={rtVoice.clearNotice}
                 onPatchProfile={rtVoice.patchProfile}
                 onResumeControl={rtVoice.resumeControl}
                 onStartMic={rtVoice.startMic}
@@ -1313,7 +1312,6 @@ export default function HomeCompanionPage() {
                   showToast('纸面草图已安全采录！');
                 }}
               />
-            </div>
           </div>
         </>
       )}

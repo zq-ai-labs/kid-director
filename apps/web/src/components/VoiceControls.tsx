@@ -299,7 +299,7 @@ export function VoiceDictationDisc({
         >
           {recording ? <Square className="w-6 h-6 fill-current" /> : <Mic className="w-7 h-7" />}
           <span className="text-xs font-extrabold tracking-wide">
-            {recording ? '点此说完' : voiceReserved ? '点我试说' : '点我说话'}
+            {recording ? '点此说完' : voiceReserved ? '点我试说' : '点我录创意'}
           </span>
         </button>
       </div>
