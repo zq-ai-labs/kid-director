@@ -506,7 +506,7 @@ export default function ParentArchivePage() {
                       }`}
                     >
                       <span className="font-mono text-[11px] opacity-85">NO.0{idx + 1}</span>
-                      <span className="max-w-[140px] truncate">{item.creation.title}</span>
+                      <span className="max-w-[260px] truncate">{item.creation.title}</span>
                       <span
                         className={`px-1.5 py-0.5 rounded-md text-[10px] ${
                           isSelected

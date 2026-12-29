@@ -453,7 +453,7 @@ export default function TeacherConsolePage() {
             value={session.templateCode}
             onChange={(e) => handleChangeTemplate(e.target.value as TemplateCode)}
             aria-label="切换本场课程主题"
-            className="max-w-[230px] px-2.5 py-1.5 rounded-xl bg-sky-50/90 border border-sky-200 text-xs font-bold text-slate-700 focus:outline-none focus:border-orange-400"
+            className="max-w-[280px] px-2.5 py-1.5 rounded-xl bg-sky-50/90 border border-sky-200 text-xs font-bold text-slate-700 focus:outline-none focus:border-orange-400"
           >
             {COURSE_TEMPLATES.map((t) => (
               <option key={t.code} value={t.code}>
@@ -844,7 +844,7 @@ export default function TeacherConsolePage() {
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent" />
                   <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2">
                     <span className="px-2.5 py-1 rounded-full glass-dark text-white text-xs font-bold">
-                      {String(seat.stationNo || seat.groupNo).padStart(2, '0')}号工位 · {seat.nickname} & {seat.partnerNickname}
+                      {String(seat.stationNo || seat.groupNo).padStart(2, '0')}号工位·{seat.turnSlot}轮 · {seat.nickname} & {seat.partnerNickname}
                     </span>
                     <span
                       className={`px-2.5 py-1 rounded-full text-xs font-extrabold shadow-sm ${

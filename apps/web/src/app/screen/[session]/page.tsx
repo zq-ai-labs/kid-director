@@ -58,9 +58,10 @@ export default function ScreenShowcasePage() {
   const [liveLoading, setLiveLoading] = useState(false);
   const [liveReply, setLiveReply] = useState<LiveEasterEggResponse | null>(null);
   const [showParentQr, setShowParentQr] = useState(false);
+  const [showBadgeMenu, setShowBadgeMenu] = useState(false);
   const [autoPlay, setAutoPlay] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [showShortcutBar, setShowShortcutBar] = useState(true);
+  const [showShortcutBar, setShowShortcutBar] = useState(false);
   const [voiceReserved, setVoiceReserved] = useState(true);
   const [llmModelLabel, setLlmModelLabel] = useState('deepseek-v4.1-flash-1017');
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -119,14 +120,36 @@ export default function ScreenShowcasePage() {
 
   const { connected } = useClassroomWs(overview?.session.id, handleWsEvent, 'screen');
 
+  // 严格按物理工位号 → A/B 轮次 → 组号升序排布，彻底杜绝大屏展席顺序跳号
+  const sortedSeats = useMemo<SeatDetail[]>(() => {
+    if (!overview) return [];
+    return [...overview.seats].sort((a, b) => {
+      const stationDiff = (a.seat.stationNo || a.seat.groupNo) - (b.seat.stationNo || b.seat.groupNo);
+      if (stationDiff !== 0) return stationDiff;
+      const turnA = a.seat.turnSlot === 'B' ? 1 : 0;
+      const turnB = b.seat.turnSlot === 'B' ? 1 : 0;
+      if (turnA !== turnB) return turnA - turnB;
+      return a.seat.groupNo - b.seat.groupNo;
+    });
+  }, [overview]);
+
+  const hasMultiTurnPerStation = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const s of sortedSeats) {
+      const st = s.seat.stationNo || s.seat.groupNo;
+      counts.set(st, (counts.get(st) ?? 0) + 1);
+    }
+    return Array.from(counts.values()).some((c) => c > 1);
+  }, [sortedSeats]);
+
   const activeSeatDetail: SeatDetail | null = useMemo(() => {
-    if (!overview) return null;
-    if (overview.session.activeShowcaseSeatId) {
-      const found = overview.seats.find((s) => s.seat.id === overview.session.activeShowcaseSeatId);
+    if (!sortedSeats.length) return null;
+    if (overview?.session.activeShowcaseSeatId) {
+      const found = sortedSeats.find((s) => s.seat.id === overview.session.activeShowcaseSeatId);
       if (found) return found;
     }
-    return overview.seats.find((s) => s.seat.id === 'seat_demo_02') ?? overview.seats[0] ?? null;
-  }, [overview]);
+    return sortedSeats.find((s) => s.seat.id === 'seat_demo_02') ?? sortedSeats[0] ?? null;
+  }, [overview, sortedSeats]);
 
   const toggleFullscreen = useCallback(() => {
     if (typeof document === 'undefined') return;
@@ -141,8 +164,8 @@ export default function ScreenShowcasePage() {
 
   const stepSeat = useCallback(
     async (delta: 1 | -1) => {
-      if (!overview || overview.seats.length <= 1) return;
-      const list = overview.seats;
+      if (!overview || sortedSeats.length <= 1) return;
+      const list = sortedSeats;
       const curIdx = Math.max(
         0,
         list.findIndex((s) => s.seat.id === activeSeatDetail?.seat.id)
@@ -158,7 +181,7 @@ export default function ScreenShowcasePage() {
         // 忽略偶发切换抖动
       }
     },
-    [overview, activeSeatDetail]
+    [overview, sortedSeats, activeSeatDetail]
   );
 
   // 自动美术馆轮播（仅在三联展且未打开扫码浮层时每 8 秒轮播下一组）
@@ -217,8 +240,11 @@ export default function ScreenShowcasePage() {
         setShowParentQr((v) => !v);
       } else if (e.key.toLowerCase() === 'f') {
         toggleFullscreen();
+      } else if (e.key === '?' || e.key === '/') {
+        setShowShortcutBar((v) => !v);
       } else if (e.key === 'Escape') {
         setShowParentQr(false);
+        setShowBadgeMenu(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -318,7 +344,7 @@ export default function ScreenShowcasePage() {
     );
   }
 
-  const { session, template, seats } = overview;
+  const { session, template } = overview;
   const { seat, creation, reflection } = activeSeatDetail;
   const versions = creation?.versions ?? [];
   const v1 = versions[0];
@@ -531,7 +557,7 @@ export default function ScreenShowcasePage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-              {overview.seats
+              {sortedSeats
                 .filter((d) => (d.creation?.versions ?? []).some((v) => v.auditStatus === 'approved'))
                 .map((d) => {
                   const approvedVers = (d.creation?.versions ?? []).filter((v) => v.auditStatus === 'approved');
@@ -756,10 +782,10 @@ export default function ScreenShowcasePage() {
                       <span className="text-[#E06D3B] font-semibold">AI 现场点评回应</span>
                       <span className="text-white/55 font-mono">
                         {liveReply.provider === 'sub2api'
-                          ? `${llmModelLabel} (sub2api)`
+                          ? `${llmModelLabel}`
                           : liveReply.provider === 'dashscope'
-                            ? 'DashScope Live'
-                            : 'Mock 演示模式'}
+                            ? '百炼多模态实时点评'
+                            : '离线演示模式'}
                       </span>
                     </div>
                     <p className="text-sm text-white leading-relaxed">{liveReply.replyText}</p>
@@ -791,23 +817,27 @@ export default function ScreenShowcasePage() {
         {/* 模式 C：暗夜美术馆作品进化三联展 */}
         {screenMode === 'triptych' && (
           <>
-            {/* 展品小组选择器（带演播左右快速切换） */}
+            {/* 展品小组选择器（按工位与轮次严格升序 + 左右快切） */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                {seats.map((s) => (
-                  <button
-                    key={s.seat.id}
-                    type="button"
-                    onClick={() => selectShowcaseSeat(s.seat.id)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-medium transition border ${
-                      s.seat.id === seat.id
-                        ? 'bg-[#E06D3B] border-[#E06D3B] text-white'
-                        : 'bg-white/5 border-white/10 text-white/70 hover:text-white'
-                    }`}
-                  >
-                    {String(s.seat.groupNo).padStart(2, '0')} 组 · {s.seat.nickname}
-                  </button>
-                ))}
+                {sortedSeats.map((s) => {
+                  const stLabel = String(s.seat.stationNo || s.seat.groupNo).padStart(2, '0');
+                  return (
+                    <button
+                      key={s.seat.id}
+                      type="button"
+                      onClick={() => selectShowcaseSeat(s.seat.id)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition border ${
+                        s.seat.id === seat.id
+                          ? 'bg-gradient-to-b from-orange-400 to-orange-500 border-orange-300 text-white shadow-[0_3px_12px_rgba(249,115,22,0.4)]'
+                          : 'bg-white/6 border-white/15 text-white/75 hover:text-white hover:border-white/30'
+                      }`}
+                    >
+                      {hasMultiTurnPerStation ? `${stLabel}工位·${s.seat.turnSlot}轮` : `${stLabel} 组`} ·{' '}
+                      {s.seat.nickname}
+                    </button>
+                  );
+                })}
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -880,18 +910,47 @@ export default function ScreenShowcasePage() {
                   <span>家长扫码领画册</span>
                 </button>
 
-                <select
-                  value={reflection?.teacherBadge || HONOR_BADGES[0]}
-                  onChange={(e) => handleChangeBadge(e.target.value)}
-                  aria-label="颁发荣誉徽章"
-                  className="px-3 py-2 rounded-xl bg-white/5 border border-white/15 text-white text-xs focus:outline-none"
-                >
-                  {HONOR_BADGES.map((badge) => (
-                    <option key={badge} value={badge} className="text-zinc-900">
-                      {badge}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowBadgeMenu((v) => !v)}
+                    className="px-3.5 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-amber-200 text-xs font-bold flex items-center gap-1.5 transition"
+                  >
+                    <Award className="w-3.5 h-3.5 text-amber-300" />
+                    <span>颁发荣誉徽章</span>
+                  </button>
+                  {showBadgeMenu && (
+                    <>
+                      <div className="fixed inset-0 z-30" onClick={() => setShowBadgeMenu(false)} />
+                      <div className="absolute right-0 mt-2 w-52 z-40 rounded-2xl bg-[#181B24] border border-white/15 shadow-2xl p-1.5 space-y-1 text-xs">
+                        <div className="px-2.5 py-1 text-[10px] font-bold text-white/45 uppercase tracking-wider">
+                          选择并颁发荣誉徽章
+                        </div>
+                        {HONOR_BADGES.map((badge) => {
+                          const current = (reflection?.teacherBadge || HONOR_BADGES[0]) === badge;
+                          return (
+                            <button
+                              key={badge}
+                              type="button"
+                              onClick={() => {
+                                setShowBadgeMenu(false);
+                                void handleChangeBadge(badge);
+                              }}
+                              className={`w-full px-3 py-2 rounded-xl text-left font-bold flex items-center justify-between gap-2 transition ${
+                                current
+                                  ? 'bg-amber-400/20 text-amber-200'
+                                  : 'text-white/80 hover:bg-white/10 hover:text-white'
+                              }`}
+                            >
+                              <span>{badge}</span>
+                              {current && <span className="text-[10px] text-amber-300">当前</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -980,15 +1039,15 @@ export default function ScreenShowcasePage() {
 
             {/* Club v1：同伴真实赞赏与好奇提问上墙 */}
             {(activeSeatDetail.peerFeedbacks?.length ?? 0) > 0 && (
-              <div className="flex flex-wrap items-center gap-2.5 pt-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <span className="inline-flex items-center gap-1.5 text-sm font-extrabold text-amber-300">
                   <MessageCircleHeart className="w-4 h-4" />
                   小伙伴的好奇提问：
                 </span>
                 {(activeSeatDetail.peerFeedbacks ?? []).slice(0, 3).map((fb) => (
                   <div
                     key={fb.id}
-                    className="px-3.5 py-1.5 rounded-full bg-amber-400/12 border border-amber-300/30 text-xs text-amber-100"
+                    className="px-4 py-2 rounded-2xl bg-amber-400/15 border border-amber-300/35 text-sm text-amber-50 shadow-sm"
                   >
                     <strong className="text-amber-300">{fb.fromNickname}</strong>（{fb.reactionLabel}）
                     {fb.questionText ? `：${fb.questionText}` : ''}
@@ -997,29 +1056,29 @@ export default function ScreenShowcasePage() {
               </div>
             )}
 
-            {/* 底部杂志级三栏复盘手记 */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-5 border-t border-white/10">
-              <div className="space-y-1.5">
-                <div className="text-xs uppercase tracking-wider text-white/45">
-                  01 · Original Idea / 原始想法
+            {/* 底部教室后排高可读三栏复盘展签 */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-5 border-t border-white/10">
+              <div className="rounded-2xl bg-white/[0.06] border border-white/12 p-4 space-y-2">
+                <div className="text-xs font-extrabold tracking-wide text-sky-300">
+                  01 · 孩子的原始脑洞
                 </div>
-                <p className="text-sm text-white/80 leading-relaxed">
+                <p className="text-sm sm:text-base text-white/92 leading-relaxed">
                   {reflection?.ideaText || '先在纸上画出原始脑洞，把最重要的细节讲给 AI 听。'}
                 </p>
               </div>
-              <div className="space-y-1.5">
-                <div className="text-xs uppercase tracking-wider text-white/45">
-                  02 · AI Assistance / AI 的协助
+              <div className="rounded-2xl bg-white/[0.06] border border-white/12 p-4 space-y-2">
+                <div className="text-xs font-extrabold tracking-wide text-violet-300">
+                  02 · AI 的协同辅助
                 </div>
-                <p className="text-sm text-white/80 leading-relaxed">
+                <p className="text-sm sm:text-base text-white/92 leading-relaxed">
                   {reflection?.aiHelpText || 'AI 把草图和想法快速变成了电影级 3D 视觉初稿。'}
                 </p>
               </div>
-              <div className="space-y-1.5">
-                <div className="text-xs uppercase tracking-wider text-[#E06D3B]">
-                  03 · Human Judgement / 我的抓错与把关
+              <div className="rounded-2xl bg-gradient-to-br from-orange-500/18 to-amber-500/12 border border-orange-400/40 p-4 space-y-2 shadow-[0_8px_24px_rgba(249,115,22,0.12)]">
+                <div className="text-xs font-extrabold tracking-wide text-amber-300">
+                  03 · 我的抓错与把关（人类主导铁证）
                 </div>
-                <p className="text-sm text-white font-medium leading-relaxed">
+                <p className="text-sm sm:text-base text-white font-semibold leading-relaxed">
                   {reflection?.myChangeText ||
                     latest?.critiqueReason ||
                     '拒绝照单全收，主动指出画面破绽并指挥 AI 定向修改。'}
