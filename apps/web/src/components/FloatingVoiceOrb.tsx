@@ -166,15 +166,15 @@ export function FloatingVoiceOrb({
         </div>
       )}
 
-      {/* 4. 主悬浮闪电猫实时语音胶囊（抽屉展开时自动收拢为极简头像+状态，消除双按住说话按钮冗余） */}
-      <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 p-1 sm:p-1.5 pr-1.5 sm:pr-2 rounded-full bg-gradient-to-r from-white/95 via-[#fffdf8]/95 to-[#fff6ea]/95 backdrop-blur-xl border-2 border-amber-200/80 shadow-[0_14px_34px_rgba(234,88,12,0.16),0_4px_0_rgba(253,186,116,0.45)]">
+      {/* 4. 主悬浮闪电猫实时语音胶囊（精致紧凑宽度，1440px 宽屏严丝合缝落于右侧留白走廊零压盖） */}
+      <div className="pointer-events-auto flex items-center gap-1.5 p-1 pr-1.5 rounded-full bg-gradient-to-r from-white/95 via-[#fffdf8]/95 to-[#fff6ea]/95 backdrop-blur-xl border-2 border-amber-200/80 shadow-[0_14px_34px_rgba(234,88,12,0.16),0_4px_0_rgba(253,186,116,0.45)]">
         {/* 3D 闪电猫头像 + 实时连线绿点 */}
         <button
           type="button"
           onClick={onToggleDrawer}
           aria-label="展开或收起闪电猫语音面板"
           title="点击展开或收起闪电猫语音面板"
-          className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden border-2 border-white shadow-sm bg-sky-50 shrink-0 hover:scale-105 transition"
+          className="relative w-9 h-9 rounded-full overflow-hidden border-2 border-white shadow-sm bg-sky-50 shrink-0 hover:scale-105 transition"
         >
           <img
             src={micActive ? '/mascots/director-listening.jpg' : '/mascots/director-hero.jpg'}
@@ -212,43 +212,38 @@ export function FloatingVoiceOrb({
                 onPointerLeave={() => {
                   if (micActive) onStopMic(true);
                 }}
-                className={`btn-game h-9 sm:h-10 px-3 sm:px-3.5 rounded-full text-xs font-black inline-flex items-center gap-1.5 whitespace-nowrap select-none touch-none ${
+                className={`btn-game h-9 px-2.5 sm:px-3 rounded-full text-xs font-black inline-flex items-center gap-1.5 whitespace-nowrap select-none touch-none ${
                   micActive ? 'btn-game-orange' : 'btn-game-cream'
                 }`}
                 title="按住说话，松开发送给闪电猫"
               >
                 {micActive ? (
-                  <Ear className="w-4 h-4 animate-bounce" />
+                  <Ear className="w-3.5 h-3.5 animate-bounce" />
                 ) : (
-                  <Mic className="w-4 h-4 text-orange-600" />
+                  <Mic className="w-3.5 h-3.5 text-orange-600" />
                 )}
-                <span>{micActive ? '松开发送' : '按住问闪电猫'}</span>
+                <span>{micActive ? '松开发送' : '问闪电猫'}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => void handleToggleMic()}
-                className={`btn-game h-9 sm:h-10 px-3 sm:px-3.5 rounded-full text-xs font-black inline-flex items-center gap-1.5 whitespace-nowrap ${
+                className={`btn-game h-9 px-2.5 sm:px-3 rounded-full text-xs font-black inline-flex items-center gap-1.5 whitespace-nowrap ${
                   micActive ? 'btn-game-orange' : 'btn-game-cream'
                 }`}
                 title={micActive ? '点击结束收音并发送' : '点击开始和闪电猫实时语音对话'}
               >
                 {micActive ? (
-                  <Ear className="w-4 h-4 animate-bounce" />
+                  <Ear className="w-3.5 h-3.5 animate-bounce" />
                 ) : (
-                  <Mic className="w-4 h-4 text-orange-600" />
+                  <Mic className="w-3.5 h-3.5 text-orange-600" />
                 )}
-                <span className="sm:hidden">
-                  {micActive ? (vadSpeaking ? '倾听中...' : '点我发送') : '语音聊'}
-                </span>
-                <span className="hidden sm:inline">
+                <span>
                   {micActive
                     ? vadSpeaking
                       ? '倾听中...'
                       : '点我发送'
-                    : product === 'home'
-                      ? '语音问闪电猫'
-                      : '开始语音对话'}
+                    : '问闪电猫'}
                 </span>
               </button>
             )}
@@ -285,7 +280,7 @@ export function FloatingVoiceOrb({
           onClick={onToggleDrawer}
           aria-label={voiceDrawerOpen ? '收起语音控制台' : '展开语音控制台'}
           title={voiceDrawerOpen ? '收起语音控制台' : '展开快捷指令、拍照与控制台'}
-          className={`w-9 h-9 rounded-full border flex items-center justify-center transition shrink-0 ${
+          className={`w-8 h-8 rounded-full border flex items-center justify-center transition shrink-0 ${
             voiceDrawerOpen
               ? 'bg-sky-500 border-sky-600 text-white'
               : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-300'

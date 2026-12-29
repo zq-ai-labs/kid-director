@@ -810,7 +810,7 @@ export default function HomeCompanionPage() {
         ? feynmanBoard.solvedByChild
           ? '太厉害啦小老师！你已经用自己的思路讲透这道题了！'
           : '先别急着要答案，把你的想法说给闪电猫听，我帮你画在互动白板上～'
-        : '创意魔法台已就绪！点右下角「语音问闪电猫」或直接发一句话，一起造一个可玩的小网页吧！';
+        : '创意魔法台已就绪！点右下角「问闪电猫」或直接发一句话，一起造一个可玩的小网页吧！';
 
   const earnedStars =
     120 +
