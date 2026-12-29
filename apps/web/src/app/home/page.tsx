@@ -7,6 +7,7 @@ import {
   ArrowRight,
   BookOpen,
   Camera,
+  Check,
   Cpu,
   KeyRound,
   Lock,
@@ -809,7 +810,7 @@ export default function HomeCompanionPage() {
         ? feynmanBoard.solvedByChild
           ? '太厉害啦小老师！你已经用自己的思路讲透这道题了！'
           : '先别急着要答案，把你的想法说给闪电猫听，我帮你画在互动白板上～'
-        : '创意魔法台已就绪！点右上角语音或直接发一句话，一起造一个可玩的小网页吧！';
+        : '创意魔法台已就绪！点右下角「语音问闪电猫」或直接发一句话，一起造一个可玩的小网页吧！';
 
   const earnedStars =
     120 +
@@ -1700,7 +1701,7 @@ export default function HomeCompanionPage() {
                       </span>
                       <div>
                         <div className="text-sm font-extrabold text-slate-800">小导演魔法作品舞台</div>
-                        <div className="text-[11px] text-slate-500 font-medium">快脑陪你聊，慢脑在后台安全造作品</div>
+                        <div className="text-[11px] text-slate-500 font-medium">闪电猫陪你聊，魔法工坊在后台安全变作品</div>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
@@ -1782,21 +1783,26 @@ export default function HomeCompanionPage() {
                             <span>{activeJob.result.title} · 安全沙箱可点玩！</span>
                           </span>
                           <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={handleSyncToArchive}
-                              className={`btn-game px-3.5 py-1.5 rounded-xl font-bold ${
-                                hasSyncedArchive ? 'btn-game-mint' : 'btn-game-orange'
-                              }`}
-                            >
-                              {hasSyncedArchive ? '已收录进成长画册' : '收录进我的成长画册'}
-                            </button>
+                            {hasSyncedArchive ? (
+                              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-extrabold">
+                                <Check className="w-3.5 h-3.5" />
+                                <span>已收录进成长画册</span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={handleSyncToArchive}
+                                className="btn-game btn-game-orange px-3.5 py-1.5 rounded-xl font-bold"
+                              >
+                                收录进我的成长画册
+                              </button>
+                            )}
                             {hasSyncedArchive && (
                               <a
                                 href={buildPortalUrl('parent', `/p/${PROFILE_CODE}`)}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="btn-game btn-game-white px-3 py-1.5 rounded-xl font-bold text-sky-700"
+                                className="btn-game btn-game-mint px-3.5 py-1.5 rounded-xl font-extrabold"
                               >
                                 去家长画册看 →
                               </a>
@@ -1830,20 +1836,29 @@ export default function HomeCompanionPage() {
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100">
-                            <button
-                              type="button"
-                              onClick={handleSyncToArchive}
-                              className={`btn-game px-3.5 py-2 rounded-xl font-bold ${
-                                hasSyncedArchive ? 'btn-game-mint' : 'btn-game-orange'
-                              }`}
-                            >
-                              {hasSyncedArchive ? '已收录进成长画册' : '收录进我的成长画册'}
-                            </button>
+                            {hasSyncedArchive ? (
+                              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-extrabold">
+                                <Check className="w-3.5 h-3.5" />
+                                <span>已收录进成长画册</span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={handleSyncToArchive}
+                                className="btn-game btn-game-orange px-3.5 py-2 rounded-xl font-bold"
+                              >
+                                收录进我的成长画册
+                              </button>
+                            )}
                             <a
                               href={buildPortalUrl('parent', `/p/${PROFILE_CODE}`)}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-sky-600 font-bold hover:underline"
+                              className={
+                                hasSyncedArchive
+                                  ? 'btn-game btn-game-mint px-3.5 py-2 rounded-xl font-extrabold'
+                                  : 'text-sky-600 font-bold hover:underline'
+                              }
                             >
                               预览画册 →
                             </a>

@@ -500,8 +500,8 @@ export default function ScreenShowcasePage() {
         {/* 美术馆抬头与模式切换 */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 xl:pb-4 border-b border-white/10">
           <div>
-            <div className="text-[11px] uppercase tracking-[0.2em] text-[#E06D3B] font-semibold">
-              SHENZHEN KIDS AI EXHIBITION · LIVE
+            <div className="text-[11px] tracking-[0.14em] text-[#E06D3B] font-extrabold">
+              少儿 AI 创造力俱乐部 · 现场成果发布会
             </div>
             <h1 className="text-xl sm:text-2xl xl:text-3xl font-semibold tracking-tight mt-0.5">
               {screenMode === 'triptych'
@@ -656,7 +656,7 @@ export default function ScreenShowcasePage() {
                               : 'bg-amber-500/90 text-slate-950'
                           }`}
                         >
-                          {hasApproved ? `V${approvedVers.length}` : '审核中'}
+                          {hasApproved ? `第 ${approvedVers.length} 版` : '审核中'}
                         </span>
                       </div>
 
@@ -667,19 +667,19 @@ export default function ScreenShowcasePage() {
                             质检 {d.seat.partnerNickname}
                           </span>
                         </div>
-                        <div className="text-base sm:text-[17px] font-extrabold text-white/95 line-clamp-1">
+                        <div className="text-base sm:text-[17px] font-extrabold text-white/95 line-clamp-2 min-h-[2.7em] leading-snug">
                           {d.seat.workTitle}
                         </div>
                         {d.creation?.reviewVerdict === 'keep_v1' && (
                           <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-200 text-xs font-bold">
-                            独立判断：决定保留 V1
+                            独立判断：决定保留初稿
                           </span>
                         )}
                       </div>
                     </div>
 
                     {firstFeedback ? (
-                      <div className="min-h-[68px] p-3 rounded-2xl bg-amber-400/18 border border-amber-300/45 text-sm text-amber-50 flex flex-col justify-center space-y-1">
+                      <div className="h-[78px] p-3 rounded-2xl bg-amber-400/18 border border-amber-300/45 text-sm text-amber-50 flex flex-col justify-center space-y-1">
                         <div className="flex items-center justify-between gap-1 font-extrabold text-amber-300 text-xs">
                           <span className="inline-flex items-center gap-1 truncate">
                             <MessageCircleHeart className="w-3.5 h-3.5 shrink-0" />
@@ -700,7 +700,7 @@ export default function ScreenShowcasePage() {
                         )}
                       </div>
                     ) : (
-                      <div className="min-h-[68px] p-3 rounded-2xl bg-white/[0.05] border border-white/15 text-xs font-bold text-sky-200/90 flex items-center justify-between gap-2">
+                      <div className="h-[78px] p-3 rounded-2xl bg-white/[0.05] border border-white/15 text-xs font-bold text-sky-200/90 flex items-center justify-between gap-2">
                         <span className="leading-snug">
                           {isPendingReview ? '老师审核放行后，即刻点亮三联首映大屏' : '好奇提问征集中 · 点击放大展演'}
                         </span>

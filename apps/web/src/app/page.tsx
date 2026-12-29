@@ -218,15 +218,15 @@ export default function StudentQuickJoinPage() {
             {/* 三大核心玩法亮点胶囊 */}
             <div className="grid grid-cols-3 gap-2 w-full pt-0.5 sm:pt-1">
               {[
-                { step: '01', short: '接力导演', label: '双人接力导演', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
-                { step: '02', short: '抓出破绽', label: '质检官抓破绽', cls: 'bg-orange-50 text-orange-800 border-orange-200' },
-                { step: '03', short: '画廊提问', label: '同伴画廊提问', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+                { step: '第 1 步', short: '接力导演', label: '双人接力导演', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
+                { step: '第 2 步', short: '抓出破绽', label: '质检官抓破绽', cls: 'bg-orange-50 text-orange-800 border-orange-200' },
+                { step: '第 3 步', short: '画廊提问', label: '同伴画廊提问', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
               ].map((tag) => (
                 <div
                   key={tag.step}
                   className={`py-2 sm:py-2.5 px-2 rounded-2xl border-2 text-center ${tag.cls}`}
                 >
-                  <div className="text-[10px] font-mono font-black opacity-70">STEP {tag.step}</div>
+                  <div className="text-[10px] font-black opacity-75">{tag.step}</div>
                   <div className="text-xs font-black mt-0.5 whitespace-nowrap">
                     <span className="sm:hidden">{tag.short}</span>
                     <span className="hidden sm:inline">{tag.label}</span>

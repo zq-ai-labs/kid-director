@@ -222,8 +222,7 @@ export function FloatingVoiceOrb({
                 ) : (
                   <Mic className="w-4 h-4 text-orange-600" />
                 )}
-                <span className="xl:hidden">{micActive ? '松开发送' : '按住问闪电猫'}</span>
-                <span className="hidden xl:inline">{micActive ? '正在听 · 松开发送' : '按住和闪电猫说'}</span>
+                <span>{micActive ? '松开发送' : '按住问闪电猫'}</span>
               </button>
             ) : (
               <button
@@ -239,16 +238,16 @@ export function FloatingVoiceOrb({
                 ) : (
                   <Mic className="w-4 h-4 text-orange-600" />
                 )}
-                <span className="xl:hidden">
+                <span className="sm:hidden">
                   {micActive ? (vadSpeaking ? '倾听中...' : '点我发送') : '语音聊'}
                 </span>
-                <span className="hidden xl:inline">
+                <span className="hidden sm:inline">
                   {micActive
                     ? vadSpeaking
-                      ? '侧耳倾听中...'
-                      : '通话中 · 点我发送'
+                      ? '倾听中...'
+                      : '点我发送'
                     : product === 'home'
-                      ? '和闪电猫语音聊'
+                      ? '语音问闪电猫'
                       : '开始语音对话'}
                 </span>
               </button>

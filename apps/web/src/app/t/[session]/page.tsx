@@ -551,11 +551,14 @@ export default function TeacherConsolePage() {
             <button
               type="button"
               onClick={() => void handleTogglePeerGallery()}
-              className={`btn-game h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 ${
-                session.peerGalleryOpen ? 'btn-game-gold' : 'btn-game-white'
-              }`}
+              className="btn-game btn-game-white h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5"
             >
-              <Users className="w-3.5 h-3.5" />
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  session.peerGalleryOpen ? 'bg-amber-500' : 'bg-slate-300'
+                }`}
+              />
+              <Users className="w-3.5 h-3.5 text-amber-600" />
               <span>{session.peerGalleryOpen ? '画廊已开' : '开同伴画廊'}</span>
             </button>
 
@@ -563,20 +566,20 @@ export default function TeacherConsolePage() {
               href={buildPortalUrl('screen', `/screen/${session.id}`)}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-game btn-game-sky h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5"
+              className="btn-game btn-game-white h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5"
             >
-              <Monitor className="w-3.5 h-3.5" />
+              <Monitor className="w-3.5 h-3.5 text-sky-600" />
               <span>开大屏</span>
-              <ExternalLink className="w-3 h-3 opacity-80" />
+              <ExternalLink className="w-3 h-3 text-slate-400" />
             </a>
 
             <button
               type="button"
               disabled={insightsLoading}
               onClick={handleFetchAiInsights}
-              className="btn-game btn-game-cream h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60"
+              className="btn-game btn-game-white h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60"
             >
-              <Sparkles className="w-3.5 h-3.5 text-orange-600" />
+              <Sparkles className="w-3.5 h-3.5 text-orange-500" />
               <span>{insightsLoading ? '分析中...' : 'AI 洞察'}</span>
             </button>
 
@@ -861,7 +864,7 @@ export default function TeacherConsolePage() {
                   ? '呼叫助教纠偏'
                   : seat.status === 'done'
                     ? '已登台定稿'
-                    : `第 ${seat.step} 关 · V${creation?.versions.length ?? 0}`;
+                    : `第 ${seat.step} 关 · 第 ${creation?.versions.length ?? 0} 版`;
 
             return (
               <div
@@ -904,7 +907,9 @@ export default function TeacherConsolePage() {
                   <div className="absolute bottom-3 left-3.5 right-3.5 flex items-end justify-between text-white">
                     <div className="min-w-0">
                       <div className="text-sm font-black truncate">{seat.workTitle}</div>
-                      <div className="text-xs text-white/80 truncate">{seat.statusNote}</div>
+                      <div className="text-xs text-white/80 truncate">
+                        {seat.status === 'review' ? '已拦截未公开，等待老师复核放行' : seat.statusNote}
+                      </div>
                     </div>
                     <button
                       type="button"

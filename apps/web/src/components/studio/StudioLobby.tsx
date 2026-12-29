@@ -53,8 +53,8 @@ const LOBBY_THEMES: Array<{
   accent: string;
 }> = [
   { code: 'S', shortTitle: '新春超级礼物', badge: '视觉改图', cover: '/demo/v2.jpg', accent: 'from-orange-400 to-rose-400' },
-  { code: 'B', shortTitle: '三格奇幻故事', badge: '连环画', cover: '/demo/mangrove.jpg', accent: 'from-sky-400 to-indigo-400' },
-  { code: 'C', shortTitle: '小小发明家', badge: '生活解法', cover: '/demo/bus.jpg', accent: 'from-emerald-400 to-teal-400' },
+  { code: 'B', shortTitle: '三格奇幻故事', badge: '连环画', cover: '/demo/comic-cat-sketch.svg', accent: 'from-sky-400 to-indigo-400' },
+  { code: 'C', shortTitle: '小小发明家', badge: '生活解法', cover: '/demo/crab-v2.svg', accent: 'from-emerald-400 to-teal-400' },
   { code: 'E', shortTitle: '造互动小网页', badge: '可玩网页', cover: '/demo/home-cam.jpg', accent: 'from-violet-400 to-fuchsia-400' },
 ];
 

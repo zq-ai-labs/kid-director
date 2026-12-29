@@ -372,6 +372,20 @@ export class KidDirectorDatabase {
            WHERE id = 'cr_demo_04' AND (sketch_url IS NULL OR sketch_url = '/demo/sketch.jpg')`
         )
         .run();
+      this.db
+        .prepare(
+          `UPDATE student_seats
+           SET work_title = '超级机械臂醒狮茶机器人'
+           WHERE id = 'seat_demo_03' AND work_title LIKE '%严审拦截例%'`
+        )
+        .run();
+      this.db
+        .prepare(
+          `UPDATE creations
+           SET title = '超级机械臂醒狮茶机器人'
+           WHERE id = 'cr_demo_03' AND title LIKE '%严审拦截例%'`
+        )
+        .run();
       this.ensureDemoPeerFeedbacks();
       return;
     }
@@ -485,7 +499,7 @@ export class KidDirectorDatabase {
         step: 3,
         quotaUsed: 1,
         status: 'review',
-        workTitle: '醒狮茶机器人（严审拦截例）',
+        workTitle: '超级机械臂醒狮茶机器人',
         statusNote: '自动质检提示：画面出现多肢体异常（3只手），等待教师人工复核',
         helperReq: null,
       },
@@ -600,7 +614,7 @@ export class KidDirectorDatabase {
     );
 
     // 03 组：严审待人工决策例
-    insCreation.run('cr_demo_03', 'seat_demo_03', 'prof_sz029', 'S', '醒狮茶机器人（严审拦截例）', '/demo/sketch.jpg', 0, nowIso, nowIso);
+    insCreation.run('cr_demo_03', 'seat_demo_03', 'prof_sz029', 'S', '超级机械臂醒狮茶机器人', '/demo/sketch.jpg', 0, nowIso, nowIso);
     insVer.run(
       'ver_d3_1',
       'cr_demo_03',

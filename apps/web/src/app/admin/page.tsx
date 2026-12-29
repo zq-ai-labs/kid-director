@@ -53,12 +53,12 @@ const PORTAL_ICONS: Record<ModulePortalKey, typeof Tablet> = {
 function formatProviderLabel(health: HealthInfo | null): string {
   if (!health?.ok) return '正在探测核心服务...';
   if (health.provider === 'sub2api') {
-    return `云端智能模型在线 · ${health.llmModel || 'deepseek-v4.1-flash-1017'}`;
+    return '星智创作推理引擎 · 在线';
   }
   if (health.provider === 'dashscope') {
-    return `阿里云百炼在线 · ${health.llmModel || 'qwen-plus'}`;
+    return '星智百炼推理引擎 · 在线';
   }
-  return '离线演示模式（零费用）';
+  return '离线体验引擎（零费用）';
 }
 
 export default function AdminHubPage() {
@@ -230,7 +230,7 @@ export default function AdminHubPage() {
               <span className="font-mono font-black text-orange-600">模块 {tpl.code}</span>
               <span className="text-[11px] font-bold text-slate-500">{tpl.targetAge}</span>
             </div>
-            <div className="text-xs font-black text-slate-800 mt-1 leading-snug line-clamp-2">{tpl.title}</div>
+            <div className="text-[12px] font-black text-slate-800 mt-1 leading-snug line-clamp-2 text-balance">{tpl.title}</div>
             <div className="text-[11px] text-slate-500 mt-0.5 leading-snug line-clamp-2">{tpl.subtitle}</div>
           </button>
         ))}
@@ -348,9 +348,12 @@ export default function AdminHubPage() {
                 6 端隔离架构 · 教务总控中心
               </span>
               {health?.ok && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-white border border-sky-200 text-slate-600">
+                <span
+                  title={health.llmModel ? `底层模型标识：${health.llmModel}` : undefined}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-white border border-sky-200 text-slate-600"
+                >
                   <Sparkles className="w-3.5 h-3.5 text-orange-500" />
-                  当前引擎：<code className="font-mono text-slate-800">{health.llmModel || health.provider}</code>
+                  <span>{formatProviderLabel(health)}</span>
                 </span>
               )}
             </div>
@@ -386,7 +389,7 @@ export default function AdminHubPage() {
               className="btn-game btn-game-cream h-10 px-3.5 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60"
             >
               <RotateCcw className="w-3.5 h-3.5 text-orange-600" />
-              <span>还原 8429 演示场</span>
+              <span>重置 8429 体验场</span>
             </button>
           </div>
         </section>
@@ -447,8 +450,11 @@ export default function AdminHubPage() {
                 {health?.capabilities?.llm.status === 'active' ? '在线运行中' : '演示模式'}
               </span>
             </div>
-            <div className="text-xs font-bold text-slate-700">
-              {health?.llmModel ? `当前主引擎 · ${health.llmModel}` : formatProviderLabel(health)}
+            <div
+              className="text-xs font-bold text-slate-700"
+              title={health?.llmModel ? `底层模型标识：${health.llmModel}` : undefined}
+            >
+              {formatProviderLabel(health)}
             </div>
             <p className="text-[11px] text-slate-500 leading-relaxed">
               驱动儿童口语同音纠偏、灵感小灯塔、改稿向导、互动沙箱与费曼启发伴学。
@@ -483,7 +489,7 @@ export default function AdminHubPage() {
             </div>
             <p className="text-[11px] text-slate-500 leading-relaxed">
               {health?.capabilities?.rtVoiceV2
-                ? `当前在线语音 ${health.capabilities.rtVoiceV2.activeSessions} 路 · 支持随时打断与防重复扣费保护，全站 HTTPS 加密直连。`
+                ? `当前在线语音 ${health.capabilities.rtVoiceV2.activeSessions} 路 · 支持随时打断与防重复扣费保护，全站加密直连。`
                 : '支持教室按键说话防串音与居家免提实时对话。'}
             </p>
           </div>
@@ -507,9 +513,10 @@ export default function AdminHubPage() {
           </div>
         </section>
 
-        {/* 核心管理操作置顶：活跃课堂分发 + 10 秒快速建新课 */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          <div className="lg:col-span-5 game-card p-5 flex flex-col justify-between gap-4">
+        {/* 核心管理操作置顶：活跃课堂分发 + 10 秒快速建新课（items-start 避免单课堂拉伸留白） */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-5 space-y-4">
+            <div className="game-card p-5 flex flex-col justify-between gap-4">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <div>
@@ -611,8 +618,34 @@ export default function AdminHubPage() {
             </div>
 
             <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-              <span>演示默认教室码</span>
-              <span className="font-mono font-black text-slate-700">8429 (标准排练场)</span>
+              <span>体验默认教室码</span>
+              <span className="font-mono font-black text-slate-700">8429（标准体验场）</span>
+            </div>
+            </div>
+
+            {/* 课前 3 步快速准备清单（补齐左栏实用信息，消除单场活跃课堂时的留白失衡） */}
+            <div className="game-card-soft p-4 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-black text-slate-800 inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  主讲老师课前 3 步快速检查
+                </span>
+                <span className="text-[11px] font-bold text-sky-600">开课前 2 分钟</span>
+              </div>
+              <ol className="space-y-1.5 text-xs text-slate-600 font-medium">
+                <li className="flex items-start gap-2">
+                  <span className="w-4 h-4 rounded-full bg-orange-100 text-orange-700 text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5">1</span>
+                  <span>在上方打开目标课堂的「星光大屏」，将 4 位教室码投屏展示在教室前方。</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="w-4 h-4 rounded-full bg-sky-100 text-sky-700 text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5">2</span>
+                  <span>为各组学生平板连接耳麦，提醒孩子使用「按住问闪电猫」防教室串音。</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5">3</span>
+                  <span>讲师手机或笔记本常驻「教师中控台」，随时把关严审作品并一键控场冻结。</span>
+                </li>
+              </ol>
             </div>
           </div>
 
@@ -635,7 +668,7 @@ export default function AdminHubPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-black text-slate-800">6 大独立模块直达入口</h2>
             <span className="text-xs font-medium text-slate-500">
-              主站 HTTPS 隔离路径开箱即用，亦支持独立物理端口部署（:3100–:3105）
+              主站安全隔离路径开箱即用，亦支持独立物理端口部署（:3100–:3105）
             </span>
           </div>
 
