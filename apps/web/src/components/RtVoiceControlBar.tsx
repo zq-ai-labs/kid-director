@@ -70,9 +70,9 @@ interface RtVoiceControlBarProps {
 }
 
 const CHILD_CONTROL_LABELS: Record<RtControlMode, string> = {
-  auto: '一起做',
-  guide_only: '仅高亮引导',
-  hand_off: '我自己来',
+  auto: '全程陪聊',
+  guide_only: '指路模式',
+  hand_off: '安静画画',
 };
 
 const TIER_OPTIONS: Array<{ value: RtIntelligenceTier; label: string }> = [
@@ -379,14 +379,14 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
             type="button"
             onClick={() => setShowConsole((v) => !v)}
             aria-label="展开或收起家长与助教控制台"
-            className={`btn-game px-3 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 border ${
+            title="家长/助教调试设置"
+            className={`btn-game p-1.5 rounded-xl text-[11px] font-bold inline-flex items-center justify-center border ${
               showConsole
                 ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
-                : 'bg-white border-slate-200 text-slate-500 hover:text-slate-800'
+                : 'bg-white border-slate-200 text-slate-400 hover:text-slate-700'
             }`}
           >
             <Settings2 className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">助教/家长台</span>
           </button>
         </div>
       </div>

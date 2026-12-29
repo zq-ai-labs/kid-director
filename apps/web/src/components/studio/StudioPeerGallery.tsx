@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { Check, Heart, MessageCircleHeart, Sparkles } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowRight, Check, Heart, MessageCircleHeart, Sparkles } from 'lucide-react';
 import {
   COURSE_TEMPLATES,
   PEER_QUESTION_META,
@@ -17,6 +17,7 @@ interface StudioPeerGalleryProps {
   clubWorldTitle: string;
   peerWorks: SeatDetail[];
   sendingFeedback: boolean;
+  onEnterStage?: () => void;
   onSendFeedback: (
     targetSeatId: string,
     reactionCode: PeerReactionCode,
@@ -25,14 +26,15 @@ interface StudioPeerGalleryProps {
 }
 
 /**
- * 场景 3：全屏同伴画廊（独立场景，彻底告别挤压弹窗）
- * 左侧按工位顺序展示已审作品，右侧舒展呈现大图 + 白名单赞赏贴纸 + 6 句好奇提问。
+ * 场景 3：全屏同伴画廊（独立场景，一屏舒展呈现零滚动挤压）
+ * 左侧按工位顺序展示已审作品，右侧舒展呈现大图 + 白名单赞赏贴纸 + 双列 6 句好奇提问。
  */
 export function StudioPeerGallery({
   mySeatId,
   clubWorldTitle,
   peerWorks,
   sendingFeedback,
+  onEnterStage,
   onSendFeedback,
 }: StudioPeerGalleryProps) {
   const [selectedSeatId, setSelectedSeatId] = useState<string>(peerWorks[0]?.seat.id ?? '');
@@ -41,6 +43,18 @@ export function StudioPeerGallery({
 
   const activeWork =
     peerWorks.find((w) => w.seat.id === selectedSeatId) ?? peerWorks[0] ?? null;
+
+  useEffect(() => {
+    if (!activeWork) return;
+    const existing = (activeWork.peerFeedbacks ?? []).find((f) => f.fromSeatId === mySeatId);
+    if (existing) {
+      setReaction(existing.reactionCode);
+      if (existing.questionCode) setQuestion(existing.questionCode);
+    } else {
+      setReaction('creative_wow');
+      setQuestion('q_how_idea');
+    }
+  }, [activeWork?.seat.id, mySeatId]);
 
   if (!activeWork) {
     return (
@@ -77,6 +91,16 @@ export function StudioPeerGallery({
             按工位顺序平等展出（不做人气排行）· 点选作品后送出 1 枚赞赏贴纸与 1 个好奇问题！
           </p>
         </div>
+        {onEnterStage && (
+          <button
+            type="button"
+            onClick={onEnterStage}
+            className="btn-game btn-game-sky px-3.5 py-2 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+          >
+            <span>回我的创作舞台</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -208,15 +232,15 @@ export function StudioPeerGallery({
                   <MessageCircleHeart className="w-3.5 h-3.5 text-sky-600" />
                   <span>2. 选 1 个好奇问题送给作者</span>
                 </div>
-                <div className="space-y-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {(Object.keys(PEER_QUESTION_META) as PeerQuestionCode[]).map((qk) => (
                     <button
                       key={qk}
                       type="button"
                       onClick={() => setQuestion(qk)}
-                      className={`w-full text-left px-3 py-2 rounded-2xl text-xs font-bold border-2 transition leading-snug ${
+                      className={`text-left px-2.5 py-2 rounded-2xl text-[11px] font-bold border-2 transition leading-snug ${
                         question === qk
-                          ? 'bg-sky-600 text-white border-sky-700 shadow-[0_3px_0_#0369a1]'
+                          ? 'bg-sky-600 text-white border-sky-700 shadow-[0_2px_0_#0369a1]'
                           : 'bg-sky-50/50 text-slate-700 border-sky-100 hover:border-sky-300'
                       }`}
                     >

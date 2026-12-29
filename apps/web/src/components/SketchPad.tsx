@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Check, Eraser, PenTool, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, Eraser, PenTool, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 
 interface SketchPadProps {
   saving?: boolean;
@@ -9,44 +9,49 @@ interface SketchPadProps {
 }
 
 const PEN_COLORS = [
-  { id: 'ink', label: '炭黑', hex: '#18181B' },
-  { id: 'terracotta', label: '暖陶橙', hex: '#E06D3B' },
-  { id: 'crimson', label: '醒狮红', hex: '#DC2626' },
-  { id: 'emerald', label: '竹青绿', hex: '#059669' },
+  { id: 'ink', label: '炭黑', hex: '#1E293B' },
+  { id: 'terracotta', label: '暖陶橙', hex: '#F97316' },
+  { id: 'crimson', label: '醒狮红', hex: '#EF4444' },
+  { id: 'sunflower', label: '太阳黄', hex: '#F59E0B' },
+  { id: 'emerald', label: '竹青绿', hex: '#10B981' },
   { id: 'cobalt', label: '深圳蓝', hex: '#2563EB' },
+  { id: 'violet', label: '魔法紫', hex: '#8B5CF6' },
 ] as const;
 
 const PEN_SIZES = [
-  { label: '细', value: 3 },
-  { label: '中', value: 6 },
-  { label: '粗', value: 11 },
+  { label: '细笔', value: 3, dotClass: 'w-2 h-2' },
+  { label: '中笔', value: 6, dotClass: 'w-3 h-3' },
+  { label: '粗笔', value: 12, dotClass: 'w-4 h-4' },
 ] as const;
 
 /**
- * 内置轻量手绘草图涂鸦板：
- * 支持鼠标与平板手指/手写笔直接绘草图，让没有纸笔或摄像头受限时也能完成 Step 1 原创构思
+ * 绘本轻游戏化儿童手绘涂鸦板（Game-Craft）：
+ * - 7 色蜡笔调色盘 + 渐进圆点笔触 + 撤销/重做 + 两步防误触清空 + 绘本边角构图框
  */
 export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
   const historyRef = useRef<ImageData[]>([]);
+  const redoRef = useRef<ImageData[]>([]);
 
-  const [color, setColor] = useState<string>('#18181B');
+  const [color, setColor] = useState<string>('#1E293B');
   const [brushSize, setBrushSize] = useState<number>(6);
   const [isEraser, setIsEraser] = useState(false);
   const [hasStrokes, setHasStrokes] = useState(false);
+  const [savedOnce, setSavedOnce] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   const fillWarmPaper = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
-    ctx.fillStyle = '#FCFBF8';
+    ctx.fillStyle = '#FFFDF9';
     ctx.fillRect(0, 0, w, h);
-    // 淡淡的点阵引导底纸，方便小朋友构图
-    ctx.fillStyle = '#E5E3DC';
-    for (let x = 28; x < w; x += 32) {
-      for (let y = 28; y < h; y += 32) {
+    ctx.fillStyle = '#E2E8F0';
+    for (let x = 32; x < w; x += 36) {
+      for (let y = 32; y < h; y += 36) {
         ctx.beginPath();
-        ctx.arc(x, y, 1.1, 0, Math.PI * 2);
+        ctx.arc(x, y, 1.2, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -59,6 +64,12 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
     if (!ctx) return;
     fillWarmPaper(ctx, canvas.width, canvas.height);
   }, []);
+
+  useEffect(() => {
+    if (!confirmClear) return;
+    const t = setTimeout(() => setConfirmClear(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirmClear]);
 
   const getPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current!;
@@ -74,8 +85,10 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
     const snap = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    historyRef.current = [...historyRef.current.slice(-14), snap];
+    historyRef.current = [...historyRef.current.slice(-19), snap];
+    redoRef.current = [];
     setCanUndo(true);
+    setCanRedo(false);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -83,16 +96,18 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
     canvas.setPointerCapture(e.pointerId);
+    setConfirmClear(false);
     pushSnapshot();
     const pt = getPoint(e);
     drawingRef.current = true;
     lastPointRef.current = pt;
 
     ctx.beginPath();
-    ctx.fillStyle = isEraser ? '#FCFBF8' : color;
-    ctx.arc(pt.x, pt.y, (isEraser ? brushSize * 2 : brushSize) / 2, 0, Math.PI * 2);
+    ctx.fillStyle = isEraser ? '#FFFDF9' : color;
+    ctx.arc(pt.x, pt.y, (isEraser ? brushSize * 2.2 : brushSize) / 2, 0, Math.PI * 2);
     ctx.fill();
     setHasStrokes(true);
+    setSavedOnce(false);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -104,8 +119,8 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
 
     const next = getPoint(e);
     ctx.beginPath();
-    ctx.strokeStyle = isEraser ? '#FCFBF8' : color;
-    ctx.lineWidth = isEraser ? brushSize * 2.2 : brushSize;
+    ctx.strokeStyle = isEraser ? '#FFFDF9' : color;
+    ctx.lineWidth = isEraser ? brushSize * 2.4 : brushSize;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.moveTo(prev.x, prev.y);
@@ -123,18 +138,40 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx || historyRef.current.length === 0) return;
+    const currentSnap = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    redoRef.current = [...redoRef.current.slice(-19), currentSnap];
     const last = historyRef.current.pop()!;
     ctx.putImageData(last, 0, 0);
     setCanUndo(historyRef.current.length > 0);
+    setCanRedo(true);
+  };
+
+  const handleRedo = () => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx || redoRef.current.length === 0) return;
+    const currentSnap = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    historyRef.current = [...historyRef.current.slice(-19), currentSnap];
+    const next = redoRef.current.pop()!;
+    ctx.putImageData(next, 0, 0);
+    setCanUndo(true);
+    setCanRedo(redoRef.current.length > 0);
   };
 
   const handleClear = () => {
+    if (!hasStrokes) return;
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
     pushSnapshot();
     fillWarmPaper(ctx, canvas.width, canvas.height);
     setHasStrokes(false);
+    setSavedOnce(false);
+    setConfirmClear(false);
   };
 
   const handleSave = async () => {
@@ -142,13 +179,14 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
     if (!canvas) return;
     const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
     await onSaveSketch(dataUrl);
+    setSavedOnce(true);
   };
 
   return (
     <div className="flex flex-col h-full gap-3">
-      {/* 工具栏 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[var(--bg)] border border-[var(--border)]">
-        <div className="flex items-center gap-1.5">
+      {/* 童趣蜡笔与笔触工具栏 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-sky-50/75 border-2 border-sky-100">
+        <div className="flex items-center gap-1.5 flex-wrap">
           {PEN_COLORS.map((c) => (
             <button
               key={c.id}
@@ -157,70 +195,99 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
                 setColor(c.hex);
                 setIsEraser(false);
               }}
+              aria-label={c.label}
               title={c.label}
-              className={`w-6 h-6 rounded-full border-2 transition flex items-center justify-center ${
+              className={`w-7 h-7 rounded-full border-2 transition flex items-center justify-center ${
                 !isEraser && color === c.hex
-                  ? 'border-[#E06D3B] scale-110 shadow-sm'
-                  : 'border-white hover:scale-105'
+                  ? 'border-orange-500 scale-110 ring-2 ring-orange-200 shadow-sm'
+                  : 'border-white hover:scale-105 shadow-xs'
               }`}
               style={{ backgroundColor: c.hex }}
             />
           ))}
-          <span className="h-4 w-px bg-[var(--border)] mx-1" />
-          {PEN_SIZES.map((s) => (
-            <button
-              key={s.value}
-              type="button"
-              onClick={() => {
-                setBrushSize(s.value);
-                setIsEraser(false);
-              }}
-              className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition ${
-                !isEraser && brushSize === s.value
-                  ? 'bg-[#18181B] text-white'
-                  : 'bg-white border border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {s.label}
-            </button>
-          ))}
+
+          <span className="h-5 w-px bg-sky-200 mx-1" />
+
+          <div className="flex items-center gap-1">
+            {PEN_SIZES.map((s) => (
+              <button
+                key={s.value}
+                type="button"
+                onClick={() => {
+                  setBrushSize(s.value);
+                  setIsEraser(false);
+                }}
+                aria-label={s.label}
+                title={s.label}
+                className={`w-8 h-8 rounded-xl border-2 flex items-center justify-center transition ${
+                  !isEraser && brushSize === s.value
+                    ? 'bg-orange-500 border-orange-600 text-white shadow-[0_2px_0_#c2410c]'
+                    : 'bg-white border-sky-200 text-slate-600 hover:border-sky-400'
+                }`}
+              >
+                <span
+                  className={`${s.dotClass} rounded-full`}
+                  style={{ backgroundColor: !isEraser && brushSize === s.value ? '#FFFFFF' : color }}
+                />
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setIsEraser((v) => !v)}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium inline-flex items-center gap-1 transition ${
-              isEraser
-                ? 'bg-[#E06D3B] text-white'
-                : 'bg-white border border-[var(--border)] text-[var(--ink)] hover:border-zinc-400'
+            className={`btn-game px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1 ${
+              isEraser ? 'btn-game-orange' : 'btn-game-white'
             }`}
           >
-            {isEraser ? <PenTool className="w-3.5 h-3.5" /> : <Eraser className="w-3.5 h-3.5" />}
+            {isEraser ? <PenTool className="w-3.5 h-3.5" /> : <Eraser className="w-3.5 h-3.5 text-sky-600" />}
             <span>{isEraser ? '切回画笔' : '橡皮擦'}</span>
           </button>
           <button
             type="button"
             disabled={!canUndo}
             onClick={handleUndo}
-            className="p-1.5 rounded-lg bg-white border border-[var(--border)] text-[var(--ink)] disabled:opacity-40 hover:border-zinc-400 transition"
+            className="w-8 h-8 rounded-xl bg-white border-2 border-sky-100 text-slate-700 disabled:opacity-35 hover:border-sky-300 flex items-center justify-center transition"
             title="撤销一笔"
+            aria-label="撤销一笔"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
+            disabled={!canRedo}
+            onClick={handleRedo}
+            className="w-8 h-8 rounded-xl bg-white border-2 border-sky-100 text-slate-700 disabled:opacity-35 hover:border-sky-300 flex items-center justify-center transition"
+            title="重做一笔"
+            aria-label="重做一笔"
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={!hasStrokes}
             onClick={handleClear}
-            className="p-1.5 rounded-lg bg-white border border-[var(--border)] text-[var(--ink)] hover:border-rose-300 hover:text-rose-600 transition"
-            title="清空画纸"
+            className={`h-8 px-2.5 rounded-xl border-2 text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-35 transition ${
+              confirmClear
+                ? 'bg-rose-500 border-rose-600 text-white'
+                : 'bg-white border-sky-100 text-slate-600 hover:border-rose-300 hover:text-rose-600'
+            }`}
+            title={confirmClear ? '再点一次确认清空画纸' : '清空画纸'}
           >
             <Trash2 className="w-3.5 h-3.5" />
+            {confirmClear && <span>点此确认清空</span>}
           </button>
         </div>
       </div>
 
-      {/* 手绘画纸区 */}
-      <div className="relative flex-1 min-h-[290px] rounded-2xl overflow-hidden border border-[var(--border)] bg-[#FCFBF8]">
+      {/* 手绘画纸区（带温柔绘本四角取景线） */}
+      <div className="relative flex-1 min-h-[290px] rounded-3xl overflow-hidden border-2 border-sky-200 bg-[#FFFDF9] shadow-inner">
+        <span className="pointer-events-none absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-amber-300/80 rounded-tl-md" />
+        <span className="pointer-events-none absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-amber-300/80 rounded-tr-md" />
+        <span className="pointer-events-none absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-amber-300/80 rounded-bl-md" />
+        <span className="pointer-events-none absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-amber-300/80 rounded-br-md" />
         <canvas
           ref={canvasRef}
           width={960}
@@ -232,25 +299,29 @@ export function SketchPad({ saving = false, onSaveSketch }: SketchPadProps) {
           className="w-full h-full object-contain touch-none cursor-crosshair block"
         />
         {!hasStrokes && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <span className="px-3.5 py-1.5 rounded-full bg-white/85 border border-[var(--border)] text-xs text-[var(--muted)]">
-              直接用手指、手写笔或鼠标在这里画出你的原始草图
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+            <span className="px-4 py-2 rounded-full bg-white/90 border-2 border-sky-100 text-xs font-bold text-slate-500 shadow-xs">
+              用手指、手写笔或鼠标，在这里画出你的原始脑洞草图吧！
             </span>
           </div>
         )}
       </div>
 
       {/* 底部保存栏 */}
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="text-[var(--muted)]">保存后将同步作为你的草图基准，用于对比抓出 AI 破绽</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-medium text-slate-500">
+          {savedOnce ? '草图已保存！快点左侧去第 2 关喊创意吧' : '画完记得点右侧保存，AI 会对照你的草图来变魔术'}
+        </span>
         <button
           type="button"
           disabled={saving || !hasStrokes}
           onClick={handleSave}
-          className="px-4 py-2 rounded-xl bg-[#E06D3B] hover:bg-[#cf5e2e] disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1.5 shadow-sm transition shrink-0"
+          className={`btn-game px-5 py-2.5 rounded-2xl disabled:opacity-45 text-xs font-black inline-flex items-center gap-1.5 shrink-0 ${
+            savedOnce ? 'btn-game-mint' : 'btn-game-orange'
+          }`}
         >
-          <Check className="w-3.5 h-3.5" />
-          <span>{saving ? '保存草图中...' : '保存为我的手绘草图'}</span>
+          <Check className="w-4 h-4 stroke-[2.5]" />
+          <span>{saving ? '保存草图中...' : savedOnce ? '已保存草图 · 再更新' : '保存为我的手绘草图'}</span>
         </button>
       </div>
     </div>

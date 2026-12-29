@@ -492,11 +492,25 @@ export default function StudentWorkspacePage() {
   const quotaLeft = Math.max(0, totalQuota - seat.quotaUsed);
   const stationNo = seat.stationNo || seat.groupNo;
 
-  const peerWorks = overview.seats.filter((d) => {
-    if (d.seat.id === seat.id) return false;
-    if (d.seat.stationNo > 0 && d.seat.stationNo === seat.stationNo) return false;
-    const approved = (d.creation?.versions ?? []).filter((v) => v.auditStatus === 'approved');
-    return approved.length > 0;
+  const peerWorks = [...overview.seats]
+    .sort((a, b) => {
+      const stDiff = (a.seat.stationNo || a.seat.groupNo) - (b.seat.stationNo || b.seat.groupNo);
+      if (stDiff !== 0) return stDiff;
+      return (a.seat.turnSlot === 'B' ? 1 : 0) - (b.seat.turnSlot === 'B' ? 1 : 0);
+    })
+    .filter((d) => {
+      if (d.seat.id === seat.id) return false;
+      if (d.seat.stationNo > 0 && d.seat.stationNo === seat.stationNo) return false;
+      const approved = (d.creation?.versions ?? []).filter((v) => v.auditStatus === 'approved');
+      return approved.length > 0;
+    });
+
+  const sortedAllSeats = [...overview.seats].sort((a, b) => {
+    const stDiff = (a.seat.stationNo || a.seat.groupNo) - (b.seat.stationNo || b.seat.groupNo);
+    if (stDiff !== 0) return stDiff;
+    const turnDiff = (a.seat.turnSlot === 'B' ? 1 : 0) - (b.seat.turnSlot === 'B' ? 1 : 0);
+    if (turnDiff !== 0) return turnDiff;
+    return a.seat.groupNo - b.seat.groupNo;
   });
 
   const partnerSeatInStation = overview.seats.find(
@@ -869,14 +883,18 @@ export default function StudentWorkspacePage() {
 
   const studioQuickChips =
     step === 2
-      ? [
-          { label: '点亮灵感小灯塔', text: '给我 3 个创意灵感提问' },
-          { label: '去第 3 关看作品', text: '帮我切到第 3 步对比打磨' },
-        ]
-      : [
-          { label: '切左右并排对照', text: '切换成左右并排对照视图' },
-          { label: '去第 4 关登舞台', text: '切到第 4 步复盘发布' },
-        ];
+      ? [{ label: '点亮 AI 灵感小灯塔', text: '给我 3 个创意灵感提问' }]
+      : step === 3
+        ? [
+            { label: '切左右并排对照', text: '切换成左右并排对照视图' },
+            { label: '切滑动幕布对照', text: '切换成滑动幕布对照视图' },
+          ]
+        : [];
+
+  const allCoreConstraintsChecked = activeTemplate.challengeConstraints
+    .filter((c) => c.level === 'core')
+    .every((c) => constraintsState[c.id] === 'passed');
+  const isReadyForStage4 = allCoreConstraintsChecked || reviewVerdict !== null;
 
   return (
     <div className="min-h-screen game-world-studio flex flex-col">
@@ -917,60 +935,72 @@ export default function StudentWorkspacePage() {
         </div>
       )}
 
-      {/* 按需从右下角展开的完整实时语音控制台（全场景可用，绝不霸占顶部画布） */}
+      {/* 按需从右下角展开的完整实时语音控制台（窄化浮窗 + 点画布外部自动收起，绝不遮挡核心改稿按钮） */}
       {voiceDrawerOpen && (
-        <div className="fixed bottom-20 right-4 left-4 sm:left-auto sm:w-[680px] z-40">
-          <div className="relative shadow-2xl rounded-3xl">
-            <button
-              type="button"
-              onClick={() => setVoiceDrawerOpen(false)}
-              className="absolute -top-2.5 -right-2.5 z-10 w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center shadow-lg hover:bg-slate-700"
-              title="收起语音助手"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <RtVoiceControlBar
-              product="class"
-              connected={studioRtVoice.connected}
-              connecting={studioRtVoice.connecting}
-              epochs={studioRtVoice.epochs}
-              negotiation={studioRtVoice.negotiation}
-              budget={studioRtVoice.budget}
-              engineRuntime={studioRtVoice.engineRuntime}
-              micMode={studioRtVoice.micMode}
-              micActive={studioRtVoice.micActive}
-              vadSpeaking={studioRtVoice.vadSpeaking}
-              timeline={studioRtVoice.timeline}
-              jobs={studioRtVoice.jobs}
-              lastNotice={studioRtVoice.lastNotice}
-              quickChips={studioQuickChips}
-              onClearNotice={studioRtVoice.clearNotice}
-              onPatchProfile={studioRtVoice.patchProfile}
-              onResumeControl={studioRtVoice.resumeControl}
-              onStartMic={studioRtVoice.startMic}
-              onStopMic={studioRtVoice.stopMic}
-              onSendUtterance={(text) => studioRtVoice.sendUtterance(text)}
-              onBargeIn={() => studioRtVoice.triggerBargeIn()}
-              onRecallTimeline={() => studioRtVoice.recallTimeline()}
-              onPurgePrivacy={studioRtVoice.purgePrivacy}
-              onUploadCaptureC1={(payload) =>
-                studioRtVoice.uploadCaptureC1({ ...payload, targetSeatId: seat.id })
-              }
-              onCapturedImageAccepted={() => {
-                void fetchOverview();
-                setVoiceDrawerOpen(false);
-                showToast('C1 纸面草图已安全保存！');
-              }}
-            />
+        <>
+          <div
+            className="fixed inset-0 z-30"
+            onClick={() => setVoiceDrawerOpen(false)}
+          />
+          <div className="fixed bottom-20 right-4 left-4 sm:left-auto sm:w-[460px] z-40">
+            <div className="relative shadow-2xl rounded-3xl">
+              <button
+                type="button"
+                onClick={() => setVoiceDrawerOpen(false)}
+                className="absolute -top-2.5 -right-2.5 z-10 w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center shadow-lg hover:bg-slate-700"
+                title="收起语音助手"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <RtVoiceControlBar
+                product="class"
+                connected={studioRtVoice.connected}
+                connecting={studioRtVoice.connecting}
+                epochs={studioRtVoice.epochs}
+                negotiation={studioRtVoice.negotiation}
+                budget={studioRtVoice.budget}
+                engineRuntime={studioRtVoice.engineRuntime}
+                micMode={studioRtVoice.micMode}
+                micActive={studioRtVoice.micActive}
+                vadSpeaking={studioRtVoice.vadSpeaking}
+                timeline={studioRtVoice.timeline}
+                jobs={studioRtVoice.jobs}
+                lastNotice={studioRtVoice.lastNotice}
+                quickChips={studioQuickChips}
+                onClearNotice={studioRtVoice.clearNotice}
+                onPatchProfile={studioRtVoice.patchProfile}
+                onResumeControl={studioRtVoice.resumeControl}
+                onStartMic={studioRtVoice.startMic}
+                onStopMic={studioRtVoice.stopMic}
+                onSendUtterance={(text) => studioRtVoice.sendUtterance(text)}
+                onBargeIn={() => studioRtVoice.triggerBargeIn()}
+                onRecallTimeline={() => studioRtVoice.recallTimeline()}
+                onPurgePrivacy={studioRtVoice.purgePrivacy}
+                onUploadCaptureC1={(payload) =>
+                  studioRtVoice.uploadCaptureC1({ ...payload, targetSeatId: seat.id })
+                }
+                onCapturedImageAccepted={() => {
+                  void fetchOverview();
+                  setVoiceDrawerOpen(false);
+                  showToast('纸面草图已安全保存！');
+                }}
+              />
+            </div>
           </div>
-        </div>
+        </>
       )}
       <GuideOverlay highlight={studioRtVoice.activeGuide} onDismiss={studioRtVoice.clearGuide} />
 
-      {/* 选工位 / 新建匿名小组弹窗（仅从大厅切换时打开） */}
+      {/* 选工位 / 新建匿名小组弹窗（仅从大厅切换时打开，严格按工位升序） */}
       {showSeatPicker && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md game-card p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowSeatPicker(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md game-card p-6 space-y-4"
+          >
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-xs font-extrabold text-orange-600">教室 {session.joinCode} · 选择工位</div>
@@ -986,7 +1016,7 @@ export default function StudentWorkspacePage() {
             </div>
 
             <div className="space-y-2 max-h-56 overflow-y-auto">
-              {overview.seats.map((d) => (
+              {sortedAllSeats.map((d) => (
                 <button
                   key={d.seat.id}
                   type="button"
@@ -1083,6 +1113,7 @@ export default function StudentWorkspacePage() {
             clubWorldTitle={activeTemplate.clubWorldTitle}
             peerWorks={peerWorks}
             sendingFeedback={sendingFeedback}
+            onEnterStage={() => setScene('stage')}
             onSendFeedback={handleSendPeerFeedback}
           />
         )}
@@ -1153,14 +1184,18 @@ export default function StudentWorkspacePage() {
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500">
                     <span>
                       本关目标：<strong className="text-slate-700">留下你的原始手绘草图</strong>
                     </span>
                     <button
                       type="button"
                       onClick={() => void handleChangeStep(2)}
-                      className="btn-game btn-game-orange px-5 py-2.5 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5"
+                      className={`btn-game px-5 py-2.5 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5 ${
+                        sketchMode === 'draw' && !creation?.sketchUrl
+                          ? 'btn-game-white text-slate-600'
+                          : 'btn-game-orange'
+                      }`}
                     >
                       <span>去第 2 关喊创意</span>
                       <ArrowRight className="w-4 h-4 stroke-[2.5]" />
@@ -1173,12 +1208,14 @@ export default function StudentWorkspacePage() {
                     <span className="text-sm font-black text-slate-800">
                       录入纸面草图（{String(stationNo).padStart(2, '0')}号工位 · {seat.nickname}）
                     </span>
-                    <div className="flex items-center gap-1 p-1 rounded-2xl bg-sky-50 border border-sky-200 text-xs font-bold">
+                    <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-sky-50 border-2 border-sky-100 text-xs font-extrabold">
                       <button
                         type="button"
                         onClick={() => setSketchMode('photo')}
                         className={`px-3 py-1.5 rounded-xl inline-flex items-center gap-1 transition ${
-                          sketchMode === 'photo' ? 'bg-white text-orange-600 shadow-xs' : 'text-slate-500'
+                          sketchMode === 'photo'
+                            ? 'bg-gradient-to-b from-orange-400 to-orange-500 text-white shadow-[0_2px_0_#c2410c]'
+                            : 'text-slate-600 hover:text-slate-800'
                         }`}
                       >
                         <Camera className="w-3.5 h-3.5" />
@@ -1188,7 +1225,9 @@ export default function StudentWorkspacePage() {
                         type="button"
                         onClick={() => setSketchMode('draw')}
                         className={`px-3 py-1.5 rounded-xl inline-flex items-center gap-1 transition ${
-                          sketchMode === 'draw' ? 'bg-white text-sky-700 shadow-xs' : 'text-slate-500'
+                          sketchMode === 'draw'
+                            ? 'bg-gradient-to-b from-sky-400 to-sky-500 text-white shadow-[0_2px_0_#0284c7]'
+                            : 'text-slate-600 hover:text-slate-800'
                         }`}
                       >
                         <PenTool className="w-3.5 h-3.5" />
@@ -1231,7 +1270,13 @@ export default function StudentWorkspacePage() {
                           className="btn-game btn-game-sky px-4 py-2 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5"
                         >
                           <Camera className="w-3.5 h-3.5" />
-                          <span>{savingSketch ? '保存中...' : '拍照或选择草图'}</span>
+                          <span>
+                            {savingSketch
+                              ? '保存中...'
+                              : creation?.sketchUrl
+                                ? '重新拍照 / 换一张'
+                                : '拍照或选择草图'}
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -1258,7 +1303,7 @@ export default function StudentWorkspacePage() {
                           把草图大声讲给 AI 听，再和质检官「{seat.partnerNickname}」核对文字
                         </h2>
                         <p className="text-[11px] font-medium text-slate-500">
-                          说清送给谁、外形特点和场景；点右侧小词块可以帮你激发灵感
+                          说清送给谁、外形特点和场景；点右侧灵感词块或右上角小灯塔，都能激发好点子
                         </p>
                       </div>
                     </div>
@@ -1321,22 +1366,6 @@ export default function StudentWorkspacePage() {
                       placeholder="例如：给爱喝茶的爷爷设计一台圆滚滚的红色醒狮控温泡茶机器人，两只小手端茶杯，背景是温暖的深圳湾烟花夜景..."
                       className="w-full rounded-2xl p-3.5 text-sm font-medium bg-sky-50/60 border-2 border-sky-200 focus:outline-none focus:bg-white focus:border-orange-400 resize-none"
                     />
-                    {/* 灵感词块（仅追加，不直发） */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-slate-400">加点小细节：</span>
-                      {activeTemplate.guideChips.map((chip) => (
-                        <button
-                          key={chip}
-                          type="button"
-                          onClick={() =>
-                            setPromptText((prev) => (prev ? `${prev}，${chip}` : chip))
-                          }
-                          className="px-2.5 py-1 rounded-full bg-white border border-sky-200 hover:border-orange-400 text-[11px] font-bold text-slate-700 transition"
-                        >
-                          + {chip}
-                        </button>
-                      ))}
-                    </div>
                   </div>
 
                   {/* 模块 B 三格故事分镜框 */}
@@ -1417,19 +1446,43 @@ export default function StudentWorkspacePage() {
                   </div>
                 </div>
 
-                {/* 右侧：轻量草图参照卡 */}
-                <div className="lg:col-span-4 game-card p-4 space-y-3">
-                  <div className="text-xs font-extrabold text-slate-700">我的手绘草图对照</div>
-                  <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
-                    <img
-                      src={resolveMediaUrl(sketchSrc)}
-                      alt="手绘草图"
-                      className="w-full h-full object-cover"
-                    />
+                {/* 右侧：手绘草图对照 + 灵感细节词块（消除右下留白，与标题「点右侧灵感词块」严丝合缝） */}
+                <div className="lg:col-span-4 space-y-4">
+                  <div className="game-card p-4 space-y-3">
+                    <div className="text-xs font-extrabold text-slate-700">我的手绘草图对照</div>
+                    <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
+                      <img
+                        src={resolveMediaUrl(sketchSrc)}
+                        alt="手绘草图"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <p className="text-[11px] font-medium text-slate-500 leading-relaxed">
+                      讲完创意后，记得把文字读给质检官 <strong className="text-sky-700">{seat.partnerNickname}</strong> 听一遍再点生成哦！
+                    </p>
                   </div>
-                  <p className="text-[11px] font-medium text-slate-500 leading-relaxed">
-                    讲完创意后，记得把文字读给质检官 <strong className="text-sky-700">{seat.partnerNickname}</strong> 听一遍再点生成哦！
-                  </p>
+
+                  <div className="game-card-soft p-4 space-y-2.5">
+                    <div className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-orange-500" />
+                      <span>点词块加点小细节（追加不直发）</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeTemplate.guideChips.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => {
+                            setPromptText((prev) => (prev ? `${prev}，${chip}` : chip));
+                            showToast(`已加入灵感细节「${chip}」`);
+                          }}
+                          className="px-3 py-1.5 rounded-2xl bg-sky-50/80 border-2 border-sky-100 hover:border-orange-400 hover:bg-orange-50/60 text-xs font-bold text-slate-700 transition"
+                        >
+                          + {chip}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -1502,7 +1555,7 @@ export default function StudentWorkspacePage() {
                     </div>
 
                     <div className="flex items-center gap-2 flex-wrap">
-                      {canShowLionBugPins && (
+                      {canShowLionBugPins && compareLayout === 'side' && (
                         <button
                           type="button"
                           onClick={() => setShowPins((v) => !v)}
@@ -1513,7 +1566,7 @@ export default function StudentWorkspacePage() {
                         </button>
                       )}
 
-                      {versions.length > 0 && (
+                      {versions.length >= 2 && (
                         <div className="flex items-center p-0.5 rounded-xl bg-slate-100 text-xs font-bold">
                           {versions.map((v) => (
                             <button
@@ -1536,9 +1589,11 @@ export default function StudentWorkspacePage() {
                       <button
                         type="button"
                         onClick={() => void handleChangeStep(4)}
-                        className="btn-game btn-game-mint px-3.5 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1"
+                        className={`btn-game px-3.5 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1 ${
+                          isReadyForStage4 ? 'btn-game-mint' : 'btn-game-white text-slate-600'
+                        }`}
                       >
-                        <span>满意了，去登台</span>
+                        <span>{isReadyForStage4 ? '质检通过 · 去登台' : '满意了，去登台'}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -1817,12 +1872,13 @@ export default function StudentWorkspacePage() {
                             ? activeTemplate.sampleCritique
                             : '保留【主体】，去掉【哪里的问题】，换成【什么具体细节】'
                         );
-                        showToast('已填入改稿公式，按你的想法微调后发给 AI 吧！');
+                        showToast('已填入改稿公式，把【】换成你的想法再发给 AI 吧！');
                       }}
-                      className="btn-game btn-game-sky w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
-                      title="填入改稿公式"
+                      className="btn-game btn-game-cream h-11 px-3 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1 shrink-0"
+                      title="一键填入「保留+去掉+换成」改稿公式"
                     >
-                      <Mic className="w-4 h-4" />
+                      <Wand2 className="w-3.5 h-3.5 text-orange-600" />
+                      <span className="hidden sm:inline">填公式</span>
                     </button>
                     <input
                       type="text"
@@ -1887,54 +1943,71 @@ export default function StudentWorkspacePage() {
 
                   <div className="space-y-3">
                     <div>
-                      <label className="text-xs font-extrabold text-slate-700">
-                        1. 我的原始想法（这份作品想送给谁 / 解决什么问题？）
-                      </label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-extrabold text-slate-700 inline-flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded-md bg-sky-100 text-sky-700 font-mono text-[10px]">01</span>
+                          我的原始想法（送给谁 / 解决什么问题？）
+                        </label>
+                        <span className="text-[11px] font-bold text-slate-400">可点框微调</span>
+                      </div>
                       <textarea
                         value={refIdea}
                         onChange={(e) => setRefIdea(e.target.value)}
                         rows={2}
                         placeholder="写一两句你最开始画在纸上的想法..."
-                        className="mt-1 w-full rounded-2xl p-3 text-sm font-medium bg-sky-50/60 border-2 border-sky-200 focus:outline-none focus:bg-white focus:border-orange-400 resize-none"
+                        className="mt-1.5 w-full rounded-2xl p-3 text-sm font-medium bg-white border-2 border-sky-200 focus:outline-none focus:border-orange-400 shadow-2xs resize-none"
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-extrabold text-slate-700">
-                        2. AI 帮了我什么？
-                      </label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-extrabold text-slate-700 inline-flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-700 font-mono text-[10px]">02</span>
+                          AI 帮了我什么？
+                        </label>
+                        <span className="text-[11px] font-bold text-slate-400">可点框微调</span>
+                      </div>
                       <textarea
                         value={refAiHelp}
                         onChange={(e) => setRefAiHelp(e.target.value)}
                         rows={2}
                         placeholder="例如：AI 很快帮我把草图变成了立体画面..."
-                        className="mt-1 w-full rounded-2xl p-3 text-sm font-medium bg-sky-50/60 border-2 border-sky-200 focus:outline-none focus:bg-white focus:border-orange-400 resize-none"
+                        className="mt-1.5 w-full rounded-2xl p-3 text-sm font-medium bg-white border-2 border-sky-200 focus:outline-none focus:border-orange-400 shadow-2xs resize-none"
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-extrabold text-orange-700">
-                        3. 我抓到了什么破绽？我是怎么指挥它修改（或决定保留原版）的？
-                      </label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-extrabold text-slate-800 inline-flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded-md bg-orange-100 text-orange-700 font-mono text-[10px]">03</span>
+                          我抓到了什么破绽？我是怎么指挥它修改（或决定保留原版）的？
+                        </label>
+                        <span className="text-[11px] font-bold text-orange-500">核心把关记录</span>
+                      </div>
                       <textarea
                         value={refMyChange}
                         onChange={(e) => setRefMyChange(e.target.value)}
                         rows={2}
                         placeholder="写下你最得意的一次判断和修改决定..."
-                        className="mt-1 w-full rounded-2xl p-3 text-sm font-medium bg-orange-50/60 border-2 border-orange-300 focus:outline-none focus:bg-white focus:border-orange-500 resize-none"
+                        className="mt-1.5 w-full rounded-2xl p-3 text-sm font-medium bg-white border-2 border-sky-200 focus:outline-none focus:border-orange-400 shadow-2xs resize-none"
                       />
                     </div>
                   </div>
 
-                  <VoiceDeclarationBar
-                    audioUrl={voiceDataUrl || reflection?.voiceAudioUrl}
-                    durationSec={voiceDuration}
-                    fallbackSpeakText={`${refIdea} ${refMyChange}`}
-                    canRecord
-                    onRecorded={(dataUrl, secs) => {
-                      setVoiceDataUrl(dataUrl);
-                      setVoiceDuration(secs);
-                      showToast(`已录制 ${secs} 秒童声宣言！`);
-                    }}
-                  />
+                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <div className="text-xs font-extrabold text-slate-600">
+                      登台童声宣言（选录 · 上大屏时自动播放）
+                    </div>
+                    <VoiceDeclarationBar
+                      audioUrl={voiceDataUrl || reflection?.voiceAudioUrl}
+                      durationSec={voiceDuration}
+                      fallbackSpeakText={`${refIdea} ${refMyChange}`}
+                      canRecord
+                      onRecorded={(dataUrl, secs) => {
+                        setVoiceDataUrl(dataUrl);
+                        setVoiceDuration(secs);
+                        showToast(`已录制 ${secs} 秒童声宣言！`);
+                      }}
+                    />
+                  </div>
 
                   <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
                     <button
