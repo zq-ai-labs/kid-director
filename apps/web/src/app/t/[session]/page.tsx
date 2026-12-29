@@ -494,7 +494,7 @@ export default function TeacherConsolePage() {
             value={session.templateCode}
             onChange={(e) => handleChangeTemplate(e.target.value as TemplateCode)}
             aria-label="切换本场课程主题"
-            className="max-w-[280px] px-2.5 py-1.5 rounded-xl bg-sky-50/90 border border-sky-200 text-xs font-bold text-slate-700 focus:outline-none focus:border-orange-400"
+            className="max-w-[162px] sm:max-w-[280px] truncate px-2.5 py-1.5 rounded-xl bg-sky-50/90 border border-sky-200 text-xs font-bold text-slate-700 focus:outline-none focus:border-orange-400"
           >
             {COURSE_TEMPLATES.map((t) => (
               <option key={t.code} value={t.code}>
@@ -509,8 +509,8 @@ export default function TeacherConsolePage() {
         {/* 精简 1 行课堂导播指挥栏（释放 75%+ 首屏空间给学生监视网格） */}
         <section className="game-card-soft px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-1 rounded-xl bg-orange-100 text-orange-800 font-mono text-xs font-black">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="px-2.5 py-1 rounded-xl bg-orange-100 text-orange-800 font-mono text-xs font-black whitespace-nowrap shrink-0">
                 教室 {session.joinCode}
               </span>
               <h1 className="text-base sm:text-lg font-black tracking-tight text-slate-800 truncate">

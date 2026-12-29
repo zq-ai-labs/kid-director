@@ -61,12 +61,12 @@ export function AppHeader({
       }`}
     >
       <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
           <div className="w-8 h-8 rounded-2xl bg-gradient-to-br from-[#ff944d] to-[#ea580c] text-white flex items-center justify-center shrink-0 shadow-[0_3px_0_#c2410c,0_6px_14px_rgba(234,88,12,0.28)]">
             <Sparkles className="w-4 h-4" />
           </div>
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-extrabold text-sm sm:text-base tracking-tight shrink-0">
+            <span className="hidden sm:inline font-extrabold text-sm sm:text-base tracking-tight shrink-0">
               KidDirector
             </span>
             <span

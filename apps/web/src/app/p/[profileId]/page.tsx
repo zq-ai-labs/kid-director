@@ -701,8 +701,11 @@ export default function ParentArchivePage() {
                     <button
                       key={item.creation.id}
                       type="button"
-                      onClick={() => setSelectedIndex(idx)}
-                      className={`px-3 py-1.5 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition ${
+                      onClick={(e) => {
+                        setSelectedIndex(idx);
+                        e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+                      }}
+                      className={`px-2.5 sm:px-3 py-1.5 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1 sm:gap-1.5 shrink-0 transition ${
                         isSelected
                           ? 'bg-gradient-to-b from-orange-400 to-orange-500 text-white shadow-[0_3px_0_#c2410c]'
                           : 'bg-sky-50/80 border border-sky-200 text-slate-600 hover:border-orange-300'
@@ -711,7 +714,7 @@ export default function ParentArchivePage() {
                       <span className="font-mono text-[11px] opacity-85 shrink-0">NO.0{idx + 1}</span>
                       <span
                         title={item.creation.title}
-                        className="max-w-[130px] sm:max-w-[168px] truncate"
+                        className="max-w-[78px] sm:max-w-[168px] truncate"
                       >
                         {item.creation.title}
                       </span>
@@ -732,7 +735,7 @@ export default function ParentArchivePage() {
               </div>
 
               {items.length > 1 && (
-                <div className="no-print flex items-center gap-1 shrink-0">
+                <div className="no-print hidden sm:flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     disabled={selectedIndex <= 0}
