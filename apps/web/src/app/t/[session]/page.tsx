@@ -362,7 +362,7 @@ export default function TeacherConsolePage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen game-world-teacher flex flex-col">
       <AppHeader
         active="teacher"
         joinCode={session.joinCode}
@@ -404,7 +404,7 @@ export default function TeacherConsolePage() {
               type="button"
               disabled={insightsLoading}
               onClick={handleFetchAiInsights}
-              className="px-3.5 py-2 rounded-xl bg-[#E06D3B]/10 border border-[#E06D3B]/35 text-[#E06D3B] text-xs font-medium flex items-center gap-1.5 hover:bg-[#E06D3B]/15 disabled:opacity-60 transition"
+              className="btn-game btn-game-gold px-3.5 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-1.5 disabled:opacity-60"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>{insightsLoading ? 'AI 分析全班学情中...' : 'AI 课中教学洞察'}</span>
@@ -414,19 +414,19 @@ export default function TeacherConsolePage() {
               href={buildPortalUrl('screen', `/screen/${session.id}`)}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3.5 py-2 rounded-xl bg-white border border-[var(--border)] text-xs font-medium flex items-center gap-1.5 hover:border-[#E06D3B] transition"
+              className="btn-game btn-game-sky px-3.5 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-1.5"
             >
               <Monitor className="w-3.5 h-3.5" />
               <span>独立窗口开大屏</span>
-              <ExternalLink className="w-3 h-3 text-[var(--muted)]" />
+              <ExternalLink className="w-3 h-3 opacity-80" />
             </a>
 
             <button
               type="button"
               onClick={() => setShowQrModal(true)}
-              className="px-3.5 py-2 rounded-xl bg-white border border-[var(--border)] text-xs font-medium flex items-center gap-1.5 hover:border-[#E06D3B] transition"
+              className="btn-game btn-game-white px-3.5 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5"
             >
-              <QrCode className="w-3.5 h-3.5 text-[#E06D3B]" />
+              <QrCode className="w-3.5 h-3.5 text-orange-500" />
               <span>扫码入座 / 家长码</span>
             </button>
 
@@ -476,10 +476,8 @@ export default function TeacherConsolePage() {
             <button
               type="button"
               onClick={handleToggleLock}
-              className={`px-4 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition shadow-sm ${
-                isPausedAll
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                  : 'bg-[#E06D3B] text-white hover:bg-[#cf5e2e]'
+              className={`btn-game px-4 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-1.5 ${
+                isPausedAll ? 'btn-game-mint' : 'btn-game-orange'
               }`}
             >
               {isPausedAll ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}

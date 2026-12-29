@@ -386,7 +386,7 @@ export default function ScreenShowcasePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0E1015] text-[#F4F4F6] flex flex-col">
+    <div className="min-h-screen game-world-cinema text-[#F4F6FB] flex flex-col">
       <AppHeader
         active="screen"
         joinCode={session.joinCode}
@@ -452,12 +452,12 @@ export default function ScreenShowcasePage() {
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center p-1 rounded-xl bg-white/5 border border-white/10 text-xs">
+          <div className="flex flex-wrap items-center p-1.5 rounded-2xl bg-white/8 border border-white/15 text-xs gap-1">
             <button
               type="button"
               onClick={() => setScreenMode('triptych')}
-              className={`px-3.5 py-1.5 rounded-lg font-medium transition ${
-                screenMode === 'triptych' ? 'bg-white text-zinc-950' : 'text-white/65 hover:text-white'
+              className={`btn-game px-4 py-2 rounded-xl font-extrabold ${
+                screenMode === 'triptych' ? 'btn-game-gold' : 'text-white/70 hover:text-white'
               }`}
             >
               作品进化三联展
@@ -465,8 +465,8 @@ export default function ScreenShowcasePage() {
             <button
               type="button"
               onClick={() => setScreenMode('spot_bug')}
-              className={`px-3.5 py-1.5 rounded-lg font-medium transition ${
-                screenMode === 'spot_bug' ? 'bg-[#E06D3B] text-white' : 'text-white/65 hover:text-white'
+              className={`btn-game px-4 py-2 rounded-xl font-extrabold ${
+                screenMode === 'spot_bug' ? 'btn-game-orange' : 'text-white/70 hover:text-white'
               }`}
             >
               破冰：AI 翻车找茬
@@ -474,10 +474,10 @@ export default function ScreenShowcasePage() {
             <button
               type="button"
               onClick={() => setScreenMode('live_easter_egg')}
-              className={`px-3.5 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5 ${
+              className={`btn-game px-4 py-2 rounded-xl font-extrabold flex items-center gap-1.5 ${
                 screenMode === 'live_easter_egg'
-                  ? 'bg-[#E06D3B] text-white'
-                  : 'text-white/65 hover:text-white'
+                  ? 'btn-game-violet'
+                  : 'text-white/70 hover:text-white'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -499,10 +499,10 @@ export default function ScreenShowcasePage() {
               <button
                 type="button"
                 onClick={togglePins}
-                className="px-4 py-2 rounded-xl bg-[#E06D3B] hover:bg-[#cf5e2e] text-white text-xs font-medium flex items-center gap-1.5 transition"
+                className="btn-game btn-game-gold px-5 py-2.5 rounded-2xl text-xs font-extrabold flex items-center gap-1.5"
               >
-                <Eye className="w-3.5 h-3.5" />
-                <span>{showPins ? '隐藏答案标点（先让孩子找）' : '揭晓 3 处 AI 翻车答案'}</span>
+                <Eye className="w-4 h-4" />
+                <span>{showPins ? '隐藏答案标点（先让孩子找）' : '揭晓 3 处 AI 翻车答案！'}</span>
               </button>
             </div>
             <div className="relative aspect-[16/9] rounded-3xl overflow-hidden ring-1 ring-white/15 shadow-2xl">
@@ -725,11 +725,11 @@ export default function ScreenShowcasePage() {
                 <button
                   type="button"
                   onClick={handleAddSticker}
-                  className="px-4 py-2 rounded-xl bg-[#E06D3B] hover:bg-[#cf5e2e] text-white text-xs font-medium flex items-center gap-1.5 shadow-lg transition"
+                  className="btn-game btn-game-orange px-4 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-1.5"
                 >
-                  <Star className="w-3.5 h-3.5" />
+                  <Star className="w-4 h-4 fill-amber-200" />
                   <span>金点子贴纸</span>
-                  <span className="font-mono font-semibold ml-0.5">{reflection?.stickersCount ?? 0}</span>
+                  <span className="font-mono font-black ml-0.5">{reflection?.stickersCount ?? 0}</span>
                 </button>
 
                 <button

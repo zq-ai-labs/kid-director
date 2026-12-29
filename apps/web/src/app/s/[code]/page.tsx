@@ -39,6 +39,7 @@ import { useRtVoice } from '@/lib/rt-voice/useRtVoice';
 import { useClassroomWs } from '@/lib/useClassroomWs';
 import { AppHeader } from '@/components/AppHeader';
 import { CompareCurtain } from '@/components/CompareCurtain';
+import { AdventureStepTrail, MascotStage, PraiseSticker, type MascotMood } from '@/components/GameUi';
 import { GuideOverlay } from '@/components/GuideOverlay';
 import { RtVoiceControlBar } from '@/components/RtVoiceControlBar';
 import { SketchPad } from '@/components/SketchPad';
@@ -690,15 +691,56 @@ export default function StudentWorkspacePage() {
   const rightImg = currentVer?.outputUrl || activeTemplate.demoFinalUrl;
   const isPendingAudit = currentVer?.auditStatus === 'pending';
 
-  const stepList: Array<{ n: 1 | 2 | 3 | 4; label: string }> = [
-    { n: 1, label: '手绘草图' },
-    { n: 2, label: '语音确认' },
-    { n: 3, label: '对比打磨' },
-    { n: 4, label: '复盘发布' },
+  const stepList: Array<{ n: 1 | 2 | 3 | 4; label: string; subtitle: string }> = [
+    { n: 1, label: '01 拍草图', subtitle: '先画原始脑洞' },
+    { n: 2, label: '02 喊创意', subtitle: '口述并双人核对' },
+    { n: 3, label: '03 抓破绽', subtitle: '指挥 AI 定向改稿' },
+    { n: 4, label: '04 登舞台', subtitle: '录童声开画展' },
   ];
 
+  const studioMascotMood: MascotMood = studioRtVoice.micActive
+    ? 'listening'
+    : isGenerating
+      ? 'thinking'
+      : step === 4 || versions.length >= 2
+        ? 'cheering'
+        : 'idle';
+
+  const studioMascotSpeech = studioRtVoice.micActive
+    ? '闪电猫正竖起耳朵听呢！松开手就会发给我～'
+    : isGenerating
+      ? '魔法画笔正在飞快创作，马上给你看最新成果！'
+      : step === 1
+        ? `欢迎来到「${activeTemplate.title}」冒险！先拍下你的纸面手绘草图，我们把它当成抓错宝典！`
+        : step === 2
+          ? `大声把画讲给 AI 听吧，记得和质检官「${seat.partnerNickname}」一起读一遍再变魔法！`
+          : step === 3
+            ? versions.length >= 2
+              ? `太棒啦！你已经成功指挥 AI 升级到 V${versions.length}，可以继续精修或定稿登舞台！`
+              : `火眼金睛模式开启！快对比草图找出 AI 初稿 V1 哪里没画对，指挥它定向修改！`
+            : `最后一关！写好三问小手记、录下 15 秒童声宣言，准备登上星光大屏发布会！`;
+
+  const studioQuickChips =
+    step === 1
+      ? [
+          { label: '进入第 2 关喊创意', text: '切到第2步' },
+          { label: '给我创作灵感', text: '给我灵感小灯塔' },
+        ]
+      : step === 2
+        ? [
+            { label: '点亮灵感小灯塔', text: '给我灵感小灯塔' },
+            { label: '去第 3 关看作品', text: '切到第3步' },
+          ]
+        : step === 3
+          ? [
+              { label: '切左右并排对照', text: '左右并排' },
+              { label: '切滑动幕布对比', text: '滑动幕布' },
+              { label: '去第 4 关登舞台', text: '切到第4步' },
+            ]
+          : [{ label: '回到第 3 关继续打磨', text: '切到第3步' }];
+
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen game-world-studio flex flex-col">
       <AppHeader
         active="student"
         joinCode={session.joinCode}
@@ -707,16 +749,16 @@ export default function StudentWorkspacePage() {
         alertCount={overview.metrics.pendingAlertsCount}
         wsConnected={connected}
         rightSlot={
-          <div className="flex items-center gap-1 text-xs bg-[var(--bg)] border border-[var(--border)] rounded-lg p-0.5">
+          <div className="flex items-center gap-1 text-xs bg-sky-50 border border-sky-200 rounded-2xl p-1">
             {(['S', 'B', 'C', 'E'] as TemplateCode[]).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => handleSelectThemePreview(m)}
-                className={`px-2 py-0.5 rounded-md transition ${
+                className={`px-2.5 py-1 rounded-xl font-bold transition ${
                   activeTemplate.code === m
-                    ? 'bg-white text-[var(--ink)] font-medium shadow-sm'
-                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                    ? 'bg-gradient-to-b from-orange-400 to-orange-500 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {m === 'S' ? '春节礼物' : m === 'B' ? '三格故事' : m === 'C' ? '小小发明' : '造小网页'}
@@ -819,67 +861,54 @@ export default function StudentWorkspacePage() {
         </div>
       )}
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
-        {/* 学生端极简顶栏：4 步圆点 + 搭档切换 + 能量配额 */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 space-y-4">
+        {/* 游戏化闯关进度路线 + 搭档胶囊 + 能量配额 */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div data-rt-anchor="studio.stepBar" className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            {stepList.map((s, idx) => (
-              <div key={s.n} className="flex items-center gap-1.5 sm:gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void handleChangeStep(s.n);
-                    studioRtVoice.notifyGuideStepVerified('studio.switch_step', `你已亲手切到 0${s.n} ${s.label}！`);
-                  }}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs transition ${
-                    step === s.n
-                      ? 'bg-[#18181B] text-white font-medium'
-                      : step > s.n
-                        ? 'text-[var(--ink)] font-medium hover:bg-white'
-                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  <span className="font-mono text-[11px] opacity-75">0{s.n}</span>
-                  <span>{s.label}</span>
-                </button>
-                {idx < 3 && <span className="w-3 h-px bg-[var(--border)] hidden sm:block" />}
-              </div>
-            ))}
-          </div>
+          <AdventureStepTrail
+            currentStep={step}
+            steps={stepList}
+            onSelectStep={(n) => {
+              void handleChangeStep(n);
+              studioRtVoice.notifyGuideStepVerified('studio.switch_step', `你已亲手切到第 ${n} 关！`);
+            }}
+          />
 
           <div className="flex items-center gap-2 text-xs flex-wrap">
             <button
               type="button"
               onClick={() => setShowSeatPicker(true)}
-              className="px-3 py-1.5 rounded-full bg-white border border-[var(--border)] hover:border-[#E06D3B]/50 font-medium transition"
+              className="btn-game btn-game-sky px-3.5 py-1.5 rounded-full font-extrabold"
             >
               {String(seat.groupNo).padStart(2, '0')} 组
             </button>
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-[var(--border)]">
-              <span className="text-[var(--muted)]">导演</span>
-              <span className="font-semibold">{seat.nickname}</span>
-              <span className="text-[var(--border)]">/</span>
-              <span className="text-[var(--muted)]">质检</span>
-              <span className="font-semibold">{seat.partnerNickname}</span>
+            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 border-2 border-white shadow-[0_3px_0_#d9e5f7]">
+              <span className="text-slate-400 font-bold">导演</span>
+              <span className="font-extrabold text-orange-600">{seat.nickname}</span>
+              <span className="text-slate-300">/</span>
+              <span className="text-slate-400 font-bold">质检</span>
+              <span className="font-extrabold text-sky-600">{seat.partnerNickname}</span>
               <button
                 type="button"
                 onClick={handleSwapRoles}
-                className="ml-0.5 p-1 rounded-full hover:bg-[var(--bg)] text-[#E06D3B] transition"
+                className="btn-game ml-0.5 p-1 rounded-full bg-orange-50 hover:bg-orange-100 text-orange-600"
                 title="互换导演与质检官角色"
               >
                 <ArrowLeftRight className="w-3.5 h-3.5" />
               </button>
             </div>
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[var(--border)] text-[var(--muted)]">
-              <span>剩余配额</span>
-              <span className="font-mono font-semibold text-[var(--ink)]">
+            <div className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-50 border-2 border-amber-200 shadow-[0_3px_0_#fde68a] text-amber-900 font-extrabold">
+              <span>能量配额</span>
+              <span className="font-mono font-black">
                 {quotaLeft}/{totalQuota}
               </span>
             </div>
           </div>
         </div>
 
-        {/* 教室版 V2 流式多模态条（硬锁 PTT 防串音 + Guide-Only 默认引导 + 教师锁屏 423 自动收权） */}
+        {/* 3D 闪电猫随堂陪伴条 */}
+        <MascotStage compact mood={studioMascotMood} speech={studioMascotSpeech} />
+
+        {/* 教室版去工程化游戏语音胶囊（硬锁 PTT + Guide-Only 默认引导） */}
         <RtVoiceControlBar
           product="class"
           connected={studioRtVoice.connected}
@@ -894,6 +923,7 @@ export default function StudentWorkspacePage() {
           timeline={studioRtVoice.timeline}
           jobs={studioRtVoice.jobs}
           lastNotice={studioRtVoice.lastNotice}
+          quickChips={studioQuickChips}
           onClearNotice={studioRtVoice.clearNotice}
           onPatchProfile={studioRtVoice.patchProfile}
           onResumeControl={studioRtVoice.resumeControl}
@@ -916,35 +946,33 @@ export default function StudentWorkspacePage() {
         {/* STEP 1: 纸面手绘草图 */}
         {step === 1 && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-5 bg-white border border-[var(--border)] rounded-3xl p-7 flex flex-col justify-between shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
-              <div className="space-y-6">
+            <div className="lg:col-span-5 game-card p-6 sm:p-7 flex flex-col justify-between">
+              <div className="space-y-5">
                 <div>
-                  <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-[#E06D3B]/10 text-[#E06D3B]">
+                  <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-extrabold bg-orange-100 text-orange-700 border border-orange-200">
                     {activeTemplate.tag}
                   </span>
-                  <h1 className="text-2xl font-semibold tracking-tight mt-3 leading-snug">
+                  <h1 className="text-2xl font-black tracking-tight text-slate-800 mt-3 leading-snug">
                     {activeTemplate.title}
                   </h1>
-                  <p className="text-sm text-[var(--muted)] mt-2 leading-relaxed">
-                    先不动屏幕，在纸质任务卡上用 5 分钟画出你的原始脑洞，再拍下来作为后续“抓 AI 错漏”的对照基准。
+                  <p className="text-sm font-medium text-slate-500 mt-2 leading-relaxed">
+                    先不动屏幕，在纸质任务卡上用 5 分钟画出你的原始脑洞，再拍下来作为后续“抓 AI 错漏”的对照宝典！
                   </p>
                 </div>
 
-                <div className="space-y-3.5 pt-1">
-                  {activeTemplate.taskCardSteps.map((item, idx) => (
-                    <div key={item.num}>
-                      <div className="flex gap-3.5">
-                        <span className="text-xs font-mono font-semibold text-[#E06D3B] pt-0.5">
-                          {item.num}
-                        </span>
-                        <div>
-                          <div className="text-sm font-medium">{item.title}</div>
-                          <div className="text-xs text-[var(--muted)] mt-0.5">{item.desc}</div>
-                        </div>
+                <div className="space-y-2.5 pt-1">
+                  {activeTemplate.taskCardSteps.map((item) => (
+                    <div
+                      key={item.num}
+                      className="flex gap-3 p-3 rounded-2xl bg-sky-50/75 border border-sky-100"
+                    >
+                      <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-orange-400 to-amber-500 text-white text-xs font-black flex items-center justify-center shrink-0 shadow-xs">
+                        {item.num}
+                      </span>
+                      <div>
+                        <div className="text-sm font-extrabold text-slate-800">{item.title}</div>
+                        <div className="text-xs font-medium text-slate-500 mt-0.5">{item.desc}</div>
                       </div>
-                      {idx < activeTemplate.taskCardSteps.length - 1 && (
-                        <div className="h-px bg-[var(--border)] mt-3.5" />
-                      )}
                     </div>
                   ))}
                 </div>
@@ -953,41 +981,41 @@ export default function StudentWorkspacePage() {
               <button
                 type="button"
                 onClick={() => handleChangeStep(2)}
-                className="mt-8 w-full py-3.5 px-5 rounded-2xl bg-[#E06D3B] hover:bg-[#cf5e2e] text-white text-sm font-medium shadow-sm transition flex items-center justify-center gap-2"
+                className="btn-game btn-game-orange mt-6 w-full py-3.5 px-5 rounded-2xl text-sm font-extrabold flex items-center justify-center gap-2"
               >
-                <span>草图已拍好，进入语音表达</span>
-                <ArrowRight className="w-4 h-4" />
+                <span>草图已拍好，进入第 2 关喊创意</span>
+                <ArrowRight className="w-4 h-4 stroke-[2.5]" />
               </button>
             </div>
 
-            <div className="lg:col-span-7 bg-white border border-[var(--border)] rounded-3xl p-4 flex flex-col gap-3 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+            <div className="lg:col-span-7 game-card p-4 sm:p-5 flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                <span className="text-xs font-medium text-[var(--muted)]">
-                  {sketchMode === 'draw' ? '在线手绘草图画板（支持平板触屏与鼠标）' : '已录入的纸面草图基准'}
+                <span className="text-xs font-bold text-slate-600">
+                  {sketchMode === 'draw' ? '魔法触屏草图画板（支持平板与鼠标）' : '已录入的纸面草图对照宝典'}
                 </span>
-                <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs">
+                <div className="inline-flex items-center p-1 rounded-2xl bg-sky-50 border border-sky-200 text-xs font-bold">
                   <button
                     type="button"
                     onClick={() => setSketchMode('photo')}
-                    className={`px-3 py-1 rounded-[10px] font-medium inline-flex items-center gap-1.5 transition ${
+                    className={`px-3 py-1 rounded-xl inline-flex items-center gap-1.5 transition ${
                       sketchMode === 'photo'
-                        ? 'bg-white text-[var(--ink)] shadow-sm'
-                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                        ? 'bg-white text-sky-800 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    <Camera className="w-3.5 h-3.5" />
+                    <Camera className="w-3.5 h-3.5 text-sky-500" />
                     <span>拍照 / 传草图</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setSketchMode('draw')}
-                    className={`px-3 py-1 rounded-[10px] font-medium inline-flex items-center gap-1.5 transition ${
+                    className={`px-3 py-1 rounded-xl inline-flex items-center gap-1.5 transition ${
                       sketchMode === 'draw'
-                        ? 'bg-white text-[var(--ink)] shadow-sm'
-                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                        ? 'bg-white text-orange-700 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    <PenTool className="w-3.5 h-3.5 text-[#E06D3B]" />
+                    <PenTool className="w-3.5 h-3.5 text-orange-500" />
                     <span>在线画草图</span>
                   </button>
                 </div>
@@ -996,14 +1024,14 @@ export default function StudentWorkspacePage() {
               {sketchMode === 'draw' ? (
                 <SketchPad saving={savingSketch} onSaveSketch={handleSaveCanvasSketch} />
               ) : (
-                <div className="relative flex-1 min-h-[320px] rounded-2xl overflow-hidden bg-[var(--bg)]">
+                <div className="relative flex-1 min-h-[320px] rounded-[22px] overflow-hidden bg-sky-50 border-2 border-sky-100">
                   <img
                     src={resolveMediaUrl(sketchSrc)}
                     alt="手绘草图"
                     className="w-full h-full object-cover"
                   />
-                  <div className="absolute top-3.5 left-3.5 px-3 py-1.5 rounded-full glass-dark text-white text-xs font-medium flex items-center gap-1.5">
-                    <Camera className="w-3.5 h-3.5" />
+                  <div className="absolute top-3.5 left-3.5 px-3.5 py-1.5 rounded-full glass-dark text-white text-xs font-bold flex items-center gap-1.5">
+                    <Camera className="w-3.5 h-3.5 text-amber-300" />
                     <span>
                       已录入 · {String(seat.groupNo).padStart(2, '0')}组 {seat.nickname} 的手绘草图
                     </span>
@@ -1019,7 +1047,7 @@ export default function StudentWorkspacePage() {
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="absolute bottom-3.5 right-3.5 px-3.5 py-2 rounded-full glass-light text-zinc-900 text-xs font-medium shadow-md hover:opacity-90 transition flex items-center gap-1.5"
+                    className="btn-game btn-game-gold absolute bottom-3.5 right-3.5 px-4 py-2 rounded-full text-xs font-extrabold flex items-center gap-1.5"
                   >
                     <Camera className="w-3.5 h-3.5" />
                     <span>拍照 / 更换纸面草图</span>
@@ -1033,28 +1061,28 @@ export default function StudentWorkspacePage() {
         {/* STEP 2: 语音表达 + 双人确认门控 */}
         {step === 2 && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-5 bg-white border border-[var(--border)] rounded-3xl p-7 flex flex-col justify-between shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+            <div className="lg:col-span-5 game-card p-6 sm:p-7 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-[var(--muted)]">第一步 · 表达想法</span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[11px] font-extrabold">
+                    第 1 步 · 表达想法
+                  </span>
                   <span
-                    className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                    className={`inline-flex items-center gap-1.5 text-xs font-bold ${
                       voiceReserved ? 'text-amber-700' : 'text-emerald-600'
                     }`}
                   >
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${voiceReserved ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                      className={`w-2 h-2 rounded-full ${voiceReserved ? 'bg-amber-500' : 'bg-emerald-500'}`}
                     />
-                    {voiceReserved ? '语音接口已预留' : '耳麦防串音已就绪'}
+                    {voiceReserved ? '示例纠偏就绪' : '耳麦防串音就绪'}
                   </span>
                 </div>
-                <h2 className="text-xl font-semibold tracking-tight mt-2">
-                  {voiceReserved ? '把画讲给 AI 听，或用灵感小灯塔补充' : '对着耳麦，把画讲给 AI 听'}
+                <h2 className="text-xl font-black tracking-tight text-slate-800 mt-2">
+                  把画讲给闪电猫听，或点灵感词块补充
                 </h2>
-                <p className="text-xs text-[var(--muted)] mt-1.5 leading-relaxed">
-                  {voiceReserved
-                    ? '云端语音识别已预留交互位，当前可点击圆盘体验示例纠偏，或直接在右侧输入文字与点选 AI 灵感胶囊。'
-                    : '不用一口气说完，可多次点击补充。识别后会先让你和搭档核对文字，绝不会误发。'}
+                <p className="text-xs font-medium text-slate-500 mt-1.5 leading-relaxed">
+                  不用一口气说完，说完会先让你和质检官一起核对文字，绝不会误发！
                 </p>
               </div>
 
@@ -1066,9 +1094,9 @@ export default function StudentWorkspacePage() {
                 onTranscript={handleVoiceTranscript}
               />
 
-              <div className="pt-4 border-t border-[var(--border)] space-y-3">
+              <div className="pt-4 border-t-2 border-slate-100 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="text-xs text-[var(--muted)]">灵感词块 · 点一下补充细节</div>
+                  <div className="text-xs font-bold text-slate-600">灵感词块 · 点一下飞进草稿</div>
                   <button
                     type="button"
                     data-rt-anchor="studio.inspirationBtn"
@@ -1077,7 +1105,7 @@ export default function StudentWorkspacePage() {
                       void handleFetchInspiration();
                       studioRtVoice.notifyGuideStepVerified('studio.request_inspiration', '灵感小灯塔已点亮！');
                     }}
-                    className="px-2.5 py-1 rounded-full bg-[#E06D3B]/10 hover:bg-[#E06D3B]/15 text-[#E06D3B] text-xs font-medium inline-flex items-center gap-1 transition disabled:opacity-60"
+                    className="btn-game btn-game-gold px-3 py-1 rounded-full text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-60"
                   >
                     <Lightbulb className="w-3.5 h-3.5" />
                     <span>{inspirationLoading ? 'AI 构思中...' : 'AI 灵感小灯塔'}</span>
@@ -1085,8 +1113,8 @@ export default function StudentWorkspacePage() {
                 </div>
 
                 {inspirationData && (
-                  <div className="p-3 rounded-2xl bg-[var(--bg)] border border-[#E06D3B]/25 space-y-2">
-                    <div className="text-[11px] font-medium text-[#E06D3B] leading-relaxed">
+                  <div className="p-3 rounded-2xl bg-amber-50 border-2 border-amber-200 space-y-2">
+                    <div className="text-[11px] font-extrabold text-orange-700 leading-relaxed">
                       {inspirationData.coachTip}
                     </div>
                     <div className="space-y-1.5">
@@ -1100,14 +1128,14 @@ export default function StudentWorkspacePage() {
                             );
                             showToast(`已补充「${item.angle}」细节，记得在右侧核对微调`);
                           }}
-                          className="w-full text-left p-2.5 rounded-xl bg-white border border-[var(--border)] hover:border-[#E06D3B] transition space-y-0.5"
+                          className="btn-game w-full text-left p-2.5 rounded-xl bg-white border-2 border-amber-200 hover:border-orange-400 space-y-0.5"
                         >
                           <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-semibold text-[var(--ink)]">{item.angle}</span>
-                            <span className="text-[#E06D3B] font-medium">+ 点此加入</span>
+                            <span className="font-extrabold text-slate-800">{item.angle}</span>
+                            <span className="text-orange-600 font-bold">+ 点此加入</span>
                           </div>
-                          <div className="text-[11px] text-[var(--muted)]">{item.question}</div>
-                          <div className="text-xs text-[var(--ink)] font-medium">{item.appendSnippet}</div>
+                          <div className="text-[11px] text-slate-500">{item.question}</div>
+                          <div className="text-xs text-slate-800 font-bold">{item.appendSnippet}</div>
                         </button>
                       ))}
                     </div>
@@ -1123,7 +1151,7 @@ export default function StudentWorkspacePage() {
                         setPromptText((prev) => `${prev.trim()}${prev.trim() ? '，' : ''}${chip}`);
                         showToast(`已加入词块：${chip}`);
                       }}
-                      className="px-3 py-1.5 rounded-full bg-[var(--bg)] border border-[var(--border)] hover:border-[#E06D3B]/60 text-xs transition"
+                      className="btn-game btn-game-white px-3 py-1.5 rounded-full text-xs font-bold text-slate-700"
                     >
                       + {chip}
                     </button>
@@ -1132,12 +1160,14 @@ export default function StudentWorkspacePage() {
               </div>
             </div>
 
-            <div className="lg:col-span-7 bg-white border border-[var(--border)] rounded-3xl p-7 flex flex-col justify-between shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+            <div className="lg:col-span-7 game-card p-6 sm:p-7 flex flex-col justify-between">
               <div className="space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <span className="text-xs font-medium text-[var(--muted)]">第二步 · 双人核对门控</span>
-                    <h2 className="text-xl font-semibold tracking-tight mt-1">
+                    <span className="px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 text-[11px] font-extrabold">
+                      第 2 步 · 双人核对门控
+                    </span>
+                    <h2 className="text-xl font-black tracking-tight text-slate-800 mt-1.5">
                       请和质检官「{seat.partnerNickname}」一起读一遍
                     </h2>
                   </div>
@@ -1146,33 +1176,31 @@ export default function StudentWorkspacePage() {
                     <button
                       type="button"
                       onClick={handleRequestHelper}
-                      className="px-3 py-1.5 rounded-full bg-[var(--bg)] border border-[var(--border)] hover:border-zinc-400 text-xs font-medium flex items-center gap-1.5 transition"
+                      className="btn-game btn-game-white px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5"
                     >
-                      <HelpCircle className="w-3.5 h-3.5" />
+                      <HelpCircle className="w-3.5 h-3.5 text-violet-500" />
                       <span>请助教帮打字</span>
                     </button>
                   </div>
                 </div>
 
                 {corrections.length > 0 && (
-                  <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-500/8 border border-emerald-500/20 text-xs flex flex-wrap items-center gap-2">
-                    <span className="text-emerald-700 font-medium flex items-center gap-1">
+                  <div className="anim-pop px-4 py-2.5 rounded-2xl bg-emerald-50 border-2 border-emerald-200 text-xs flex flex-wrap items-center gap-2">
+                    <span className="text-emerald-700 font-extrabold flex items-center gap-1">
                       <Sparkles className="w-3.5 h-3.5" />
                       已轻纠偏 {corrections.length} 处儿童口语同音字（保留原意）：
                     </span>
                     {corrections.map((c, idx) => (
                       <span key={idx} className="inline-flex items-center gap-1">
-                        <span className="text-[var(--muted)] line-through">{c.from}</span>
-                        <span className="font-semibold">{c.to}</span>
+                        <span className="text-slate-400 line-through">{c.from}</span>
+                        <span className="font-extrabold text-emerald-800">{c.to}</span>
                       </span>
                     ))}
                   </div>
                 )}
 
                 {coachBubble && (
-                  <div className="px-4 py-3 rounded-2xl bg-[#E06D3B]/8 border border-[#E06D3B]/35 text-xs text-[#E06D3B] leading-relaxed">
-                    {coachBubble.text}
-                  </div>
+                  <PraiseSticker badge="思考向导小提醒" message={coachBubble.text} />
                 )}
 
                 <textarea
@@ -1180,23 +1208,23 @@ export default function StudentWorkspacePage() {
                   onChange={(e) => setPromptText(e.target.value)}
                   rows={6}
                   placeholder="在这里核对或微调你的创意描述..."
-                  className="w-full rounded-2xl p-5 text-base leading-relaxed bg-[var(--bg)] border border-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[#E06D3B]/35 focus:border-[#E06D3B] transition resize-none"
+                  className="w-full rounded-[22px] p-5 text-base font-medium leading-relaxed bg-sky-50/60 border-2 border-sky-200 focus:outline-none focus:bg-white focus:border-orange-400 transition resize-none"
                 />
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-500">
                   <span className="flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    儿童安全内容护栏已生效（仅限本课主题，禁自由闲聊）
+                    <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                    儿童安全护栏已生效（仅限本课创作，禁自由闲聊）
                   </span>
                   <span>支持触屏直接点字修改</span>
                 </div>
               </div>
 
-              <div className="mt-6 pt-5 border-t border-[var(--border)] flex items-center justify-between gap-3">
+              <div className="mt-6 pt-5 border-t-2 border-slate-100 flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => handleChangeStep(1)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] flex items-center gap-1.5 transition"
+                  className="btn-game btn-game-white px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-1.5"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>返回看草图</span>
@@ -1205,10 +1233,10 @@ export default function StudentWorkspacePage() {
                   type="button"
                   disabled={isGenerating}
                   onClick={handleGenerateFirstDraft}
-                  className="px-6 py-3 rounded-2xl bg-[#E06D3B] hover:bg-[#cf5e2e] disabled:opacity-60 text-white text-sm font-medium shadow-sm transition flex items-center gap-2"
+                  className="btn-game btn-game-orange px-6 py-3 rounded-2xl disabled:opacity-60 text-sm font-extrabold flex items-center gap-2"
                 >
-                  <Check className="w-4 h-4" />
-                  <span>{isGenerating ? '正在安全生成初稿...' : '核对无误，开始生成初稿'}</span>
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                  <span>{isGenerating ? '正在施展魔法生成初稿...' : '核对无误，生成初稿！'}</span>
                 </button>
               </div>
             </div>
@@ -1475,13 +1503,13 @@ export default function StudentWorkspacePage() {
 
         {step === 3 && activeTemplate.mode !== 'mini_web_app' && activeTemplate.mode !== 'comic_3panel' && (
           <div className="space-y-4">
-            <div className="bg-white border border-[var(--border)] rounded-3xl p-4 sm:p-5 shadow-[0_12px_40px_rgb(0,0,0,0.05)]">
-              {/* 画布顶部工具条 */}
+            <div className="game-card p-4 sm:p-5">
+              {/* 画布顶部游戏工具条 */}
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <div
                     data-rt-anchor="studio.compareToggle"
-                    className="flex items-center p-0.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs"
+                    className="flex items-center p-1 rounded-2xl bg-sky-50 border border-sky-200 text-xs font-bold"
                   >
                     <button
                       type="button"
@@ -1489,13 +1517,13 @@ export default function StudentWorkspacePage() {
                         setCompareLayout('side');
                         studioRtVoice.notifyGuideStepVerified('studio.switch_compare_layout', '已切到左右并排对照！');
                       }}
-                      className={`px-3 py-1.5 rounded-[10px] font-medium flex items-center gap-1.5 transition ${
+                      className={`px-3 py-1.5 rounded-xl flex items-center gap-1.5 transition ${
                         compareLayout === 'side'
-                          ? 'bg-white text-[var(--ink)] shadow-sm'
-                          : 'text-[var(--muted)]'
+                          ? 'bg-white text-sky-800 shadow-xs'
+                          : 'text-slate-500'
                       }`}
                     >
-                      <Columns2 className="w-3.5 h-3.5" />
+                      <Columns2 className="w-3.5 h-3.5 text-sky-500" />
                       <span>左右并排对照</span>
                     </button>
                     <button
@@ -1504,23 +1532,23 @@ export default function StudentWorkspacePage() {
                         setCompareLayout('curtain');
                         studioRtVoice.notifyGuideStepVerified('studio.switch_compare_layout', '已切到滑动幕布对比！');
                       }}
-                      className={`px-3 py-1.5 rounded-[10px] font-medium flex items-center gap-1.5 transition ${
+                      className={`px-3 py-1.5 rounded-xl flex items-center gap-1.5 transition ${
                         compareLayout === 'curtain'
-                          ? 'bg-white text-[var(--ink)] shadow-sm'
-                          : 'text-[var(--muted)]'
+                          ? 'bg-white text-orange-700 shadow-xs'
+                          : 'text-slate-500'
                       }`}
                     >
-                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-orange-500" />
                       <span>滑动幕布对比</span>
                     </button>
                   </div>
 
-                  <div className="flex items-center p-0.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs">
+                  <div className="flex items-center p-1 rounded-2xl bg-slate-100 border border-slate-200 text-xs font-bold">
                     <button
                       type="button"
                       onClick={() => setCompareLeft('v1')}
-                      className={`px-2.5 py-1.5 rounded-[10px] font-medium transition ${
-                        compareLeft === 'v1' ? 'bg-white text-[var(--ink)] shadow-sm' : 'text-[var(--muted)]'
+                      className={`px-2.5 py-1.5 rounded-xl transition ${
+                        compareLeft === 'v1' ? 'bg-white text-slate-800 shadow-xs' : 'text-slate-500'
                       }`}
                     >
                       对比 V1 初稿
@@ -1528,10 +1556,8 @@ export default function StudentWorkspacePage() {
                     <button
                       type="button"
                       onClick={() => setCompareLeft('sketch')}
-                      className={`px-2.5 py-1.5 rounded-[10px] font-medium transition ${
-                        compareLeft === 'sketch'
-                          ? 'bg-white text-[var(--ink)] shadow-sm'
-                          : 'text-[var(--muted)]'
+                      className={`px-2.5 py-1.5 rounded-xl transition ${
+                        compareLeft === 'sketch' ? 'bg-white text-slate-800 shadow-xs' : 'text-slate-500'
                       }`}
                     >
                       对比手绘草图
@@ -1543,28 +1569,25 @@ export default function StudentWorkspacePage() {
                   <button
                     type="button"
                     onClick={() => setShowPins((p) => !p)}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition ${
-                      showPins
-                        ? 'border-[#E06D3B]/40 bg-[#E06D3B]/10 text-[#E06D3B]'
-                        : 'border-[var(--border)] text-[var(--muted)]'
+                    className={`btn-game px-3.5 py-1.5 rounded-2xl text-xs font-extrabold flex items-center gap-1.5 ${
+                      showPins ? 'btn-game-gold' : 'btn-game-white text-slate-600'
                     }`}
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    <span>{showPins ? '隐藏质检标点' : '显示 AI 破绽'}</span>
+                    <span>{showPins ? '隐藏质检标点' : '火眼金睛找破绽'}</span>
                   </button>
 
-                  {/* 版本时间轴 */}
                   {versions.length > 0 && (
-                    <div className="flex items-center p-0.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs">
+                    <div className="flex items-center p-1 rounded-2xl bg-slate-100 border border-slate-200 text-xs font-bold">
                       {versions.map((v) => (
                         <button
                           key={v.id}
                           type="button"
                           onClick={() => setSelectedVerNo(v.versionNo)}
-                          className={`px-2.5 py-1.5 rounded-[10px] font-medium transition ${
+                          className={`px-2.5 py-1.5 rounded-xl transition ${
                             currentVer?.versionNo === v.versionNo
-                              ? 'bg-[#18181B] text-white shadow-sm'
-                              : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                              ? 'bg-slate-800 text-white shadow-xs'
+                              : 'text-slate-500 hover:text-slate-800'
                           }`}
                         >
                           V{v.versionNo}
@@ -1576,11 +1599,10 @@ export default function StudentWorkspacePage() {
                 </div>
               </div>
 
-              {/* 严审等待提示条 */}
               {isPendingAudit && (
-                <div className="mb-3 px-4 py-3 rounded-2xl bg-[#E06D3B]/10 border border-[#E06D3B]/35 text-xs text-[#E06D3B] flex items-center justify-between gap-2">
-                  <span className="font-medium">
-                    严审先审后显保护已启动：V{currentVer?.versionNo} 正在等待主讲老师在教师中控台复核放行或安全重绘...
+                <div className="mb-3 px-4 py-3 rounded-2xl bg-amber-50 border-2 border-amber-300 text-xs font-bold text-amber-900 flex items-center justify-between gap-2">
+                  <span>
+                    严审先审后显保护已启动：V{currentVer?.versionNo} 正在等待主讲老师复核放行或安全重绘...
                   </span>
                 </div>
               )}
@@ -1592,9 +1614,9 @@ export default function StudentWorkspacePage() {
                 rightLabel={
                   currentVer && currentVer.versionNo >= 2
                     ? compareLayout === 'curtain'
-                      ? `小导演修改终稿 V${currentVer.versionNo}（拖动中间手柄对比）`
-                      : `小导演修改终稿 V${currentVer.versionNo}（已按指令优化）`
-                    : 'AI 初稿 V1（待你指出具体破绽）'
+                      ? `小导演修改终稿 V${currentVer.versionNo}（拖动对比）`
+                      : `小导演修改终稿 V${currentVer.versionNo}（已按指令变身）`
+                    : 'AI 初稿 V1（快找破绽！）'
                 }
                 position={curtainPos}
                 onPositionChange={setCurtainPos}
@@ -1611,73 +1633,52 @@ export default function StudentWorkspacePage() {
               />
             </div>
 
-            {/* 思考向导引导气泡（服务端 422 或前端触发） */}
+            {/* 弹跳先扬后抑思考向导 */}
             {coachBubble && (
-              <div className="max-w-4xl mx-auto px-5 py-4 rounded-2xl bg-white border border-[#E06D3B]/35 shadow-sm flex items-start gap-3.5">
-                <div className="w-8 h-8 rounded-full bg-[#E06D3B]/12 text-[#E06D3B] flex items-center justify-center shrink-0 mt-0.5">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <div className="flex-1 min-w-0 space-y-2.5">
-                  <div className="text-xs font-semibold text-[#E06D3B]">
-                    思考向导 · 拒绝笼统指令，让表达更精准
-                  </div>
-                  <p className="text-xs text-[var(--ink)] leading-relaxed">{coachBubble.text}</p>
-                  {coachBubble.checklist && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {coachBubble.checklist.map((item) => (
-                        <span
-                          key={item}
-                          className="px-2.5 py-1 rounded-full bg-[var(--bg)] border border-[var(--border)] text-[11px] text-[var(--muted)]"
-                        >
-                          {item}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={critiqueHelperLoading}
-                      onClick={() => handleFetchCritiqueHelper(critiqueInput)}
-                      className="px-3 py-1.5 rounded-full bg-[#E06D3B] hover:bg-[#cf5e2e] text-white text-xs font-medium inline-flex items-center gap-1 transition disabled:opacity-60"
-                    >
-                      <Wand2 className="w-3.5 h-3.5" />
-                      <span>{critiqueHelperLoading ? 'AI 构思改稿句式中...' : '让 AI 给我 3 条改稿句式参考'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCritiqueInput(activeTemplate.sampleCritique);
-                        setCoachBubble(null);
-                      }}
-                      className="px-3 py-1.5 rounded-full bg-[var(--bg)] border border-[var(--border)] hover:border-[#E06D3B] text-xs font-medium transition"
-                    >
-                      填入示范修改句（保留 + 位置 + 替换）
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCoachBubble(null)}
-                      className="px-2.5 py-1.5 text-xs text-[var(--muted)]"
-                    >
-                      收起
-                    </button>
-                  </div>
-                </div>
+              <div className="max-w-4xl mx-auto">
+                <PraiseSticker
+                  badge="Nice try! 思考向导来帮忙"
+                  message={coachBubble.text}
+                  onDismiss={() => setCoachBubble(null)}
+                  actionSlot={
+                    <>
+                      <button
+                        type="button"
+                        disabled={critiqueHelperLoading}
+                        onClick={() => handleFetchCritiqueHelper(critiqueInput)}
+                        className="btn-game btn-game-orange px-3.5 py-1.5 rounded-full text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-60"
+                      >
+                        <Wand2 className="w-3.5 h-3.5" />
+                        <span>{critiqueHelperLoading ? '构思句式中...' : '给我 3 条改稿魔法句'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCritiqueInput(activeTemplate.sampleCritique);
+                          setCoachBubble(null);
+                        }}
+                        className="btn-game btn-game-white px-3.5 py-1.5 rounded-full text-xs font-bold"
+                      >
+                        填入示范句（保留 + 位置 + 替换）
+                      </button>
+                    </>
+                  }
+                />
               </div>
             )}
 
-            {/* AI 批判性改稿句式参考面板（由 DeepSeek V4.1 结合当前画面生成） */}
+            {/* AI 批判性改稿句式参考面板 */}
             {critiqueHelperData && (
-              <div className="max-w-4xl mx-auto rounded-3xl bg-white border border-[#E06D3B]/35 p-4 shadow-[0_8px_28px_rgb(0,0,0,0.05)] space-y-3">
+              <div className="max-w-4xl mx-auto game-card-warm p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#E06D3B]">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-orange-700">
                     <Wand2 className="w-4 h-4 shrink-0" />
                     <span>{critiqueHelperData.encouragement}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setCritiqueHelperData(null)}
-                    className="text-xs text-[var(--muted)] hover:text-[var(--ink)] shrink-0"
+                    className="text-xs font-bold text-slate-400 hover:text-slate-700 shrink-0"
                   >
                     收起
                   </button>
@@ -1692,38 +1693,38 @@ export default function StudentWorkspacePage() {
                         setCoachBubble(null);
                         showToast(`已填入「${s.focus}」句式，你可以改几个字再点击重绘`);
                       }}
-                      className="text-left p-3 rounded-2xl bg-[var(--bg)] border border-[var(--border)] hover:border-[#E06D3B] transition space-y-1.5"
+                      className="btn-game text-left p-3.5 rounded-2xl bg-white border-2 border-amber-200 hover:border-orange-400 space-y-1.5 shadow-[0_3px_0_#fde68a]"
                     >
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-semibold text-[#E06D3B]">{s.focus}</span>
-                        <span className="text-[var(--muted)]">点选填入</span>
+                        <span className="font-extrabold text-orange-600">{s.focus}</span>
+                        <span className="text-sky-600 font-bold">点选填入</span>
                       </div>
-                      <div className="text-xs font-medium text-[var(--ink)] leading-relaxed">
+                      <div className="text-xs font-bold text-slate-800 leading-relaxed">
                         {s.rewriteSentence}
                       </div>
-                      <div className="text-[11px] text-[var(--muted)]">{s.whyItHelps}</div>
+                      <div className="text-[11px] text-slate-500">{s.whyItHelps}</div>
                     </button>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* 底部悬浮 iPadOS 创作指挥 Dock */}
-            <div className="max-w-4xl mx-auto bg-white border border-[var(--border)] rounded-3xl p-2.5 shadow-[0_10px_35px_rgb(0,0,0,0.06)] space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 pt-1">
-                <span className="text-xs text-[var(--muted)]">
-                  质检官（<strong className="text-[var(--ink)]">{seat.partnerNickname}</strong>
-                  ）指出具体破绽并指挥 AI 定向修改
+            {/* 底部立体游戏指挥 Dock */}
+            <div className="max-w-4xl mx-auto game-card p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <span className="text-xs font-semibold text-slate-500">
+                  质检官（<strong className="text-sky-700">{seat.partnerNickname}</strong>
+                  ）揪出破绽，指挥 AI 定向修改
                 </span>
-                <div className="flex items-center gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   <button
                     type="button"
                     disabled={critiqueHelperLoading}
                     onClick={() => handleFetchCritiqueHelper()}
-                    className="inline-flex items-center gap-1 text-[#E06D3B] font-medium hover:opacity-80 transition disabled:opacity-50"
+                    className="btn-game btn-game-gold px-3 py-1 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 disabled:opacity-50"
                   >
-                    <Wand2 className="w-3.5 h-3.5" />
-                    <span>{critiqueHelperLoading ? 'AI 构思中...' : 'AI 改稿句式帮手'}</span>
+                    <Wand2 className="w-3 h-3" />
+                    <span>{critiqueHelperLoading ? '构思中...' : 'AI 改稿魔法句'}</span>
                   </button>
                   <button
                     type="button"
@@ -1731,16 +1732,16 @@ export default function StudentWorkspacePage() {
                       setCritiqueInput('不好看，帮我改好看点');
                       handleSubmitCritique('不好看，帮我改好看点');
                     }}
-                    className="text-[var(--muted)] hover:text-[#E06D3B] transition underline decoration-dotted underline-offset-4"
+                    className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-orange-50 text-slate-600 hover:text-orange-700 text-[11px] font-bold transition"
                   >
-                    测试模糊指令拦截
+                    测模糊指令拦截
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSubmitCritique(activeTemplate.sampleCritique)}
-                    className="text-[var(--ink)] font-medium hover:text-[#E06D3B] transition"
+                    className="px-2.5 py-1 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-extrabold transition"
                   >
-                    一键精准迭代 V{versions.length + 1}
+                    一键精准升级 V{versions.length + 1}
                   </button>
                 </div>
               </div>
@@ -1750,14 +1751,10 @@ export default function StudentWorkspacePage() {
                   type="button"
                   onClick={() => {
                     setCritiqueInput(activeTemplate.sampleCritique);
-                    showToast(
-                      voiceReserved
-                        ? '语音输入已预留：已填入具体修改示范句，可直接编辑或点右侧重绘'
-                        : '已模拟语音填入具体修改指令，确认后点击右侧重绘'
-                    );
+                    showToast('已填入具体修改示范句，可直接改字或点右侧施展魔法重绘！');
                   }}
-                  className="w-11 h-11 rounded-2xl bg-[var(--bg)] border border-[var(--border)] hover:border-[#E06D3B] flex items-center justify-center shrink-0 transition"
-                  title={voiceReserved ? '语音输入已预留（点此填入改稿示例）' : '语音说出修改意见'}
+                  className="btn-game btn-game-sky w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+                  title="填入修改示范句"
                 >
                   <Mic className="w-4 h-4" />
                 </button>
@@ -1774,14 +1771,14 @@ export default function StudentWorkspacePage() {
                       handleSubmitCritique();
                     }
                   }}
-                  placeholder="说说哪里不像草图？例如：保留红醒狮主体，把冷实验室背景换成深圳湾烟花，去掉多画的第 3 只手..."
-                  className="flex-1 h-11 px-4 rounded-2xl bg-[var(--bg)] border border-[var(--border)] text-sm focus:outline-none focus:border-[#E06D3B] transition"
+                  placeholder="说说哪里不像草图？例如：保留红醒狮主体，把背景换成深圳湾烟花..."
+                  className="flex-1 h-11 px-4 rounded-2xl bg-sky-50/70 border-2 border-sky-200 text-sm font-medium focus:outline-none focus:bg-white focus:border-orange-400 transition"
                 />
                 <button
                   type="button"
                   disabled={isGenerating}
                   onClick={() => handleSubmitCritique()}
-                  className="h-11 px-4 rounded-2xl bg-[#18181B] text-white hover:opacity-90 disabled:opacity-50 text-xs font-medium whitespace-nowrap flex items-center gap-1.5 transition"
+                  className="btn-game btn-game-ink h-11 px-4 rounded-2xl disabled:opacity-50 text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">按此重绘</span>
@@ -1795,10 +1792,10 @@ export default function StudentWorkspacePage() {
                     }
                     handleChangeStep(4);
                   }}
-                  className="h-11 px-5 rounded-2xl bg-[#E06D3B] hover:bg-[#cf5e2e] text-white text-xs font-medium whitespace-nowrap flex items-center gap-1.5 shadow-sm transition"
+                  className="btn-game btn-game-orange h-11 px-5 rounded-2xl text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5"
                 >
-                  <span>定稿去发布</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>定稿登舞台</span>
+                  <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
                 </button>
               </div>
             </div>
@@ -1808,88 +1805,90 @@ export default function StudentWorkspacePage() {
         {/* STEP 4: 三问复盘 & 15 秒童声宣言 */}
         {step === 4 && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-5 bg-white border border-[var(--border)] rounded-3xl p-4 space-y-3 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
-              <div className="relative aspect-[16/9] rounded-2xl overflow-hidden">
+            <div className="lg:col-span-5 game-card p-5 space-y-3">
+              <div className="relative aspect-[16/9] rounded-[20px] overflow-hidden border-[3px] border-orange-300 shadow-md">
                 <img
                   src={resolveMediaUrl(latestVer?.outputUrl || activeTemplate.demoFinalUrl)}
                   alt="最终定稿"
                   className="w-full h-full object-cover"
                 />
-                <span className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-full glass-dark text-white text-xs font-medium">
-                  最终定稿 V{latestVer?.versionNo ?? 2}
+                <span className="absolute bottom-2.5 left-2.5 px-3 py-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 text-white text-xs font-extrabold shadow-md">
+                  ★ 最终定稿 V{latestVer?.versionNo ?? 2}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <div className="relative aspect-[16/9] rounded-xl overflow-hidden">
+                <div className="relative aspect-[16/9] rounded-2xl overflow-hidden border-2 border-sky-200">
                   <img
                     src={resolveMediaUrl(sketchSrc)}
                     alt="手绘草图"
                     className="w-full h-full object-cover"
                   />
-                  <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full glass-dark text-white text-[11px]">
+                  <span className="absolute bottom-2 left-2 px-2.5 py-0.5 rounded-full glass-dark text-white text-[11px] font-bold">
                     01 手绘草图
                   </span>
                 </div>
-                <div className="relative aspect-[16/9] rounded-xl overflow-hidden">
+                <div className="relative aspect-[16/9] rounded-2xl overflow-hidden border-2 border-slate-200">
                   <img
                     src={resolveMediaUrl(v1?.outputUrl || activeTemplate.demoDraftUrl)}
                     alt="AI 初稿"
                     className="w-full h-full object-cover"
                   />
-                  <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full glass-dark text-white text-[11px]">
+                  <span className="absolute bottom-2 left-2 px-2.5 py-0.5 rounded-full glass-dark text-white text-[11px] font-bold">
                     02 初稿挑错
                   </span>
                 </div>
               </div>
-              <div className="pt-2 flex items-center justify-between text-xs text-[var(--muted)] px-1">
-                <span>专属匿名档案：{seat.anonCode}</span>
+              <div className="pt-2 flex items-center justify-between text-xs font-bold text-slate-500 px-1">
+                <span>专属档案：{seat.anonCode}</span>
                 <a
                   href={buildPortalUrl('parent', `/p/${seat.anonCode || 'SZ-028'}`)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[#E06D3B] font-medium hover:underline"
+                  className="text-orange-600 font-extrabold hover:underline"
                 >
                   预览家长成长画册 →
                 </a>
               </div>
             </div>
 
-            <div className="lg:col-span-7 bg-white border border-[var(--border)] rounded-3xl p-7 flex flex-col justify-between shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+            <div className="lg:col-span-7 game-card p-6 sm:p-7 flex flex-col justify-between">
               <div className="space-y-4">
                 <div>
-                  <span className="text-xs font-medium text-[#E06D3B]">最后一步 · 三问复盘手记</span>
-                  <h2 className="text-xl font-semibold tracking-tight mt-1">
-                    准备上台，向爸爸妈妈介绍你的把关过程
+                  <span className="inline-flex items-center px-3 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">
+                    最后一关 · 三问复盘手记
+                  </span>
+                  <h2 className="text-xl font-black tracking-tight text-slate-800 mt-1.5">
+                    准备上台，向爸爸妈妈展示你的把关本领！
                   </h2>
                 </div>
                 <div className="space-y-3">
                   <div>
-                    <label className="text-xs font-medium text-[var(--muted)]">01 · 我的原始创意是什么</label>
+                    <label className="text-xs font-extrabold text-slate-600">01 · 我的原始创意是什么</label>
                     <textarea
                       value={refIdea}
                       onChange={(e) => setRefIdea(e.target.value)}
                       rows={2}
-                      className="mt-1.5 w-full rounded-xl p-3 text-sm bg-[var(--bg)] border border-[var(--border)] focus:outline-none focus:border-[#E06D3B] resize-none"
+                      className="mt-1.5 w-full rounded-2xl p-3 text-sm font-medium bg-sky-50/60 border-2 border-sky-200 focus:outline-none focus:bg-white focus:border-orange-400 resize-none"
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-[var(--muted)]">02 · AI 帮我完成了哪一部分</label>
+                    <label className="text-xs font-extrabold text-slate-600">02 · AI 帮我完成了哪一部分</label>
                     <textarea
                       value={refAiHelp}
                       onChange={(e) => setRefAiHelp(e.target.value)}
                       rows={2}
-                      className="mt-1.5 w-full rounded-xl p-3 text-sm bg-[var(--bg)] border border-[var(--border)] focus:outline-none focus:border-[#E06D3B] resize-none"
+                      className="mt-1.5 w-full rounded-2xl p-3 text-sm font-medium bg-sky-50/60 border-2 border-sky-200 focus:outline-none focus:bg-white focus:border-orange-400 resize-none"
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-[#E06D3B]">
+                    <label className="text-xs font-extrabold text-orange-600">
                       03 · 我抓到了 AI 什么错，亲自改了哪里
                     </label>
                     <textarea
                       value={refMyChange}
                       onChange={(e) => setRefMyChange(e.target.value)}
                       rows={2}
-                      className="mt-1.5 w-full rounded-xl p-3 text-sm bg-[var(--bg)] border border-[#E06D3B]/40 focus:outline-none focus:border-[#E06D3B] resize-none"
+                      className="mt-1.5 w-full rounded-2xl p-3 text-sm font-medium bg-orange-50/60 border-2 border-orange-300 focus:outline-none focus:bg-white focus:border-orange-500 resize-none"
                     />
                   </div>
                 </div>
@@ -1907,39 +1906,40 @@ export default function StudentWorkspacePage() {
                 />
               </div>
 
-              <div className="mt-6 pt-5 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
+              <div className="mt-6 pt-5 border-t-2 border-slate-100 flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => handleChangeStep(3)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] flex items-center gap-1.5"
+                  className="btn-game btn-game-white px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-1.5"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>继续打磨</span>
+                  <span>回去继续打磨</span>
                 </button>
                 <div className="flex items-center gap-2.5">
                   {reflection?.submittedToShowcase && (
-                    <button
-                      type="button"
-                      onClick={() => router.push(`/screen/${session.id}`)}
-                      className="px-4 py-3 rounded-2xl bg-[var(--bg)] border border-[var(--border)] text-xs font-medium hover:border-[#E06D3B]"
+                    <a
+                      href={buildPortalUrl('screen', `/screen/${session.id}`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-game btn-game-sky px-4 py-3 rounded-2xl text-xs font-extrabold"
                     >
-                      去大屏看效果
-                    </button>
+                      去星光大屏看效果
+                    </a>
                   )}
                   <button
                     type="button"
                     disabled={submittingRef}
                     onClick={handleSaveAndSubmitShowcase}
-                    className="px-6 py-3 rounded-2xl bg-[#E06D3B] hover:bg-[#cf5e2e] disabled:opacity-60 text-white text-sm font-medium shadow-sm transition flex items-center gap-2"
+                    className="btn-game btn-game-orange px-6 py-3 rounded-2xl disabled:opacity-60 text-sm font-extrabold flex items-center gap-2"
                   >
                     <span>
                       {submittingRef
-                        ? '正在提交...'
+                        ? '正在推送至舞台...'
                         : reflection?.submittedToShowcase
                           ? '更新并重新推送至大屏'
-                          : '提交作品到小小发布会'}
+                          : '提交作品登上星光发布会！'}
                     </span>
-                    <ArrowRight className="w-4 h-4" />
+                    <ArrowRight className="w-4 h-4 stroke-[2.5]" />
                   </button>
                 </div>
               </div>

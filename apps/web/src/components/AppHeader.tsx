@@ -26,21 +26,20 @@ interface AppHeaderProps {
 
 const PORTAL_META: Record<
   PortalKey,
-  { label: string; badge: string; icon: typeof Sparkles }
+  { label: string; pillBg: string; iconColor: string; icon: typeof Sparkles }
 > = {
-  home_hub: { label: '系统管理台', badge: 'Admin', icon: ShieldCheck },
-  admin: { label: '系统管理台', badge: 'Admin · :3100', icon: ShieldCheck },
-  student: { label: '学生创作端', badge: 'Student Studio', icon: Tablet },
-  teacher: { label: '教师中控台', badge: 'Teacher Console', icon: LayoutGrid },
-  screen: { label: '教室大屏展厅', badge: 'Gallery Screen', icon: Monitor },
-  home: { label: '居家 1对1 伴学', badge: 'Home Companion', icon: Home },
-  parent: { label: '家长成长作品集', badge: 'Parent Archive', icon: Smartphone },
+  home_hub: { label: '系统管理台', pillBg: 'bg-indigo-50 border-indigo-200 text-indigo-800', iconColor: 'text-indigo-500', icon: ShieldCheck },
+  admin: { label: '系统管理台', pillBg: 'bg-indigo-50 border-indigo-200 text-indigo-800', iconColor: 'text-indigo-500', icon: ShieldCheck },
+  student: { label: '小导演冒险画室', pillBg: 'bg-orange-50 border-orange-200 text-orange-800', iconColor: 'text-orange-500', icon: Tablet },
+  teacher: { label: '教师导演中控台', pillBg: 'bg-sky-50 border-sky-200 text-sky-800', iconColor: 'text-sky-600', icon: LayoutGrid },
+  screen: { label: '星光展厅大屏', pillBg: 'bg-white/12 border-white/20 text-white', iconColor: 'text-amber-300', icon: Monitor },
+  home: { label: '居家 AI 小伙伴', pillBg: 'bg-violet-50 border-violet-200 text-violet-800', iconColor: 'text-violet-500', icon: Home },
+  parent: { label: '成长故事画册', pillBg: 'bg-amber-50 border-amber-200 text-amber-900', iconColor: 'text-orange-500', icon: Smartphone },
 };
 
 /**
- * 独立模块顶栏：
- * 每个子系统仅呈现本模块专属身份、实时连接状态与功能区，
- * 不混排其他子系统切换标签，确保学生端/中控台/大屏/家长端/居家端严格边界隔离。
+ * 独立模块顶栏（游戏化立体质感版）：
+ * 保持模块严格边界隔离，强化视觉明快度、呼吸感与实时同步反馈。
  */
 export function AppHeader({
   active,
@@ -55,50 +54,52 @@ export function AppHeader({
 
   return (
     <header
-      className={`sticky top-0 z-40 border-b backdrop-blur-md ${
+      className={`sticky top-0 z-40 border-b-2 backdrop-blur-xl ${
         dark
-          ? 'bg-[#0E1015]/90 border-white/10 text-[#F4F4F6]'
-          : 'bg-white/90 border-[var(--border)] text-[var(--ink)]'
+          ? 'bg-[#0d1326]/88 border-white/10 text-[#F4F6FB]'
+          : 'bg-white/86 border-white/90 text-slate-800 shadow-[0_6px_22px_rgba(30,58,108,0.06)]'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 h-12 flex items-center justify-between gap-3">
+      <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-[#E06D3B] text-white flex items-center justify-center shrink-0 shadow-sm">
-            <Sparkles className="w-3.5 h-3.5" />
+          <div className="w-8 h-8 rounded-2xl bg-gradient-to-br from-[#ff944d] to-[#ea580c] text-white flex items-center justify-center shrink-0 shadow-[0_3px_0_#c2410c,0_6px_14px_rgba(234,88,12,0.28)]">
+            <Sparkles className="w-4 h-4" />
           </div>
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-semibold text-sm tracking-tight shrink-0">KidDirector</span>
+            <span className="font-extrabold text-sm sm:text-base tracking-tight shrink-0">
+              KidDirector
+            </span>
             <span
-              className={`h-3.5 w-px shrink-0 ${dark ? 'bg-white/15' : 'bg-[var(--border)]'}`}
-              aria-hidden="true"
-            />
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-medium truncate ${
-                dark
-                  ? 'bg-white/10 text-white'
-                  : 'bg-[var(--bg)] border border-[var(--border)] text-[var(--ink)]'
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold truncate ${
+                dark ? 'bg-white/12 border-white/15 text-white' : meta.pillBg
               }`}
             >
-              <Icon className="w-3.5 h-3.5 text-[#E06D3B] shrink-0" />
+              <Icon className={`w-3.5 h-3.5 shrink-0 ${dark ? 'text-amber-300' : meta.iconColor}`} />
               <span className="truncate">{meta.label}</span>
               {alertCount > 0 && active === 'teacher' ? (
-                <span className="ml-0.5 min-w-4 h-4 px-1 rounded-full bg-[#E06D3B] text-white text-[11px] font-semibold inline-flex items-center justify-center">
+                <span className="ml-0.5 min-w-4 h-4 px-1 rounded-full bg-orange-500 text-white text-[11px] font-black inline-flex items-center justify-center shadow-xs">
                   {alertCount}
                 </span>
               ) : null}
             </span>
             {wsConnected !== undefined && (
               <span
-                className={`hidden md:inline-flex items-center gap-1 text-[11px] shrink-0 ${
-                  wsConnected ? 'text-emerald-500' : 'text-[var(--muted)]'
+                className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
+                  wsConnected
+                    ? dark
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : dark
+                      ? 'bg-white/10 text-white/60'
+                      : 'bg-slate-100 text-slate-500'
                 }`}
               >
                 <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    wsConnected ? 'bg-emerald-500' : 'bg-zinc-400'
+                  className={`w-2 h-2 rounded-full ${
+                    wsConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
                   }`}
                 />
-                {wsConnected ? '实时同步' : '重连中'}
+                {wsConnected ? '实时连线' : '重连中'}
               </span>
             )}
           </div>
@@ -106,8 +107,14 @@ export function AppHeader({
 
         <div className="flex items-center gap-2 shrink-0">
           {rightSlot ?? (
-            <span className={`text-xs ${dark ? 'text-white/55' : 'text-[var(--muted)]'}`}>
-              教室码 <span className="font-mono font-semibold">{joinCode}</span>
+            <span
+              className={`px-3 py-1 rounded-full text-xs font-bold ${
+                dark
+                  ? 'bg-white/10 text-white/80'
+                  : 'bg-sky-50 border border-sky-200 text-sky-800'
+              }`}
+            >
+              教室码 <span className="font-mono font-black">{joinCode}</span>
             </span>
           )}
         </div>

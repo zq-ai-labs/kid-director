@@ -290,14 +290,14 @@ export default function ParentArchivePage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen game-world-parent flex flex-col">
       <AppHeader
         active="parent"
         profileCode={profile.anonCode}
         rightSlot={
-          <span className="inline-flex items-center gap-1.5 text-xs text-emerald-600 font-medium">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-bold">
             <ShieldCheck className="w-3.5 h-3.5" />
-            匿名隐私画册 · {profile.anonCode}
+            匿名故事画册 · {profile.anonCode}
           </span>
         }
       />
@@ -356,34 +356,40 @@ export default function ParentArchivePage() {
         </div>
       )}
 
-      <main className="max-w-5xl w-full mx-auto px-4 py-7 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-10">
-        {/* 极简钛金属 iPhone H5 画册视图 */}
-        <div className="w-full max-w-[404px] rounded-[44px] bg-[#16181D] p-2.5 shadow-[0_24px_70px_rgba(0,0,0,0.20)] ring-1 ring-white/10">
-          <div className="rounded-[35px] bg-white text-[var(--ink)] overflow-hidden">
-            {/* 极简状态栏 */}
-            <div className="pt-3 pb-2.5 px-6 flex items-center justify-between text-xs border-b border-[var(--border)]">
-              <span className="font-mono font-semibold">{profile.anonCode}</span>
-              <div className="w-20 h-5 rounded-full bg-black" />
-              <span className="text-[var(--muted)] font-medium">成长档案</span>
+      <main className="max-w-5xl w-full mx-auto px-4 py-7 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-8">
+        {/* 移动端全宽清爽故事画册，桌面端高定精装画册框 */}
+        <div className="w-full max-w-[430px] lg:rounded-[44px] lg:bg-gradient-to-b lg:from-slate-800 lg:to-slate-900 lg:p-2.5 lg:shadow-[0_24px_70px_rgba(30,58,108,0.22)]">
+          <div className="game-card lg:rounded-[35px] overflow-hidden">
+            {/* 顶部绘本光感封面带 */}
+            <div className="pt-4 pb-3.5 px-5 bg-gradient-to-r from-amber-50 via-orange-50/70 to-sky-50 border-b-2 border-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-12 h-12 rounded-2xl overflow-hidden border-2 border-white shadow-md bg-white shrink-0">
+                  <img src="/mascots/director-cheering.jpg" alt="闪电猫庆祝" className="w-full h-full object-cover" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-orange-600 truncate">
+                    {activeItem?.sessionTitle || 'KidDirector 少儿 AI 成长故事册'}
+                  </div>
+                  <h1 className="text-lg font-black tracking-tight text-slate-800 truncate">
+                    {profile.nickname}的冒险画册
+                  </h1>
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-xl bg-white border border-amber-200 font-mono text-[11px] font-black text-amber-800 shrink-0">
+                NO.0{items.length}
+              </span>
             </div>
 
             <div className="p-5 space-y-5">
-              {/* 画册抬头 */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                  <span>{activeItem?.sessionTitle || 'KidDirector 少儿 AI 创造力成长档案'}</span>
-                  <span className="font-mono">NO.0{items.length}</span>
-                </div>
-                <h1 className="text-xl font-semibold tracking-tight">{profile.nickname}的 AI 成长档案</h1>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#E06D3B]/10 text-[#E06D3B] text-xs font-medium">
-                    <Award className="w-3.5 h-3.5" />
-                    {activeItem?.reflection?.teacherBadge || '最敢说“不”质检官'}
-                  </span>
-                  <span className="text-xs text-[var(--muted)]">
-                    获 {activeItem?.reflection?.stickersCount ?? 0} 枚同伴金点子
-                  </span>
-                </div>
+              {/* 荣誉勋章条 */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-amber-100 to-orange-100 border border-amber-300 text-amber-900 text-xs font-extrabold shadow-xs">
+                  <Award className="w-3.5 h-3.5 text-orange-500" />
+                  {activeItem?.reflection?.teacherBadge || '最敢说“不”质检官'}
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-xs font-bold text-sky-700">
+                  获 {activeItem?.reflection?.stickersCount ?? 0} 枚金点子贴纸
+                </span>
               </div>
 
               {/* 真实画作前后对照（默认完整双图对照，支持切换滑动幕布） */}
@@ -565,14 +571,14 @@ export default function ParentArchivePage() {
                 </div>
               </div>
 
-              {/* 底部操作按钮（分享长图 + 打印/PDF纪念卡 + 启蒙资源包） */}
-              <div className="no-print space-y-2 pt-1">
+              {/* 底部立体游戏操作按钮 */}
+              <div className="no-print space-y-2.5 pt-1">
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     disabled={exporting}
                     onClick={handleExportLongImage}
-                    className="py-2.5 rounded-xl bg-[#18181B] hover:opacity-90 disabled:opacity-50 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition"
+                    className="btn-game btn-game-orange py-2.5 rounded-2xl disabled:opacity-50 text-xs font-extrabold flex items-center justify-center gap-1.5"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>{exporting ? '合成中...' : '保存分享长图'}</span>
@@ -580,16 +586,16 @@ export default function ParentArchivePage() {
                   <button
                     type="button"
                     onClick={handlePrintCard}
-                    className="py-2.5 rounded-xl bg-white border border-[var(--border)] hover:border-[#E06D3B] text-xs font-medium flex items-center justify-center gap-1.5 transition"
+                    className="btn-game btn-game-white py-2.5 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-1.5"
                   >
-                    <Printer className="w-3.5 h-3.5 text-[#E06D3B]" />
+                    <Printer className="w-3.5 h-3.5 text-sky-500" />
                     <span>打印 / 存 PDF 卡</span>
                   </button>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowKitModal(true)}
-                  className="w-full py-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] hover:border-zinc-400 text-xs font-medium flex items-center justify-center gap-1.5 transition"
+                  className="btn-game btn-game-gold w-full py-2.5 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-1.5"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
                   <span>领取家庭免费 AI 启蒙 4 件套</span>
@@ -599,44 +605,43 @@ export default function ParentArchivePage() {
           </div>
         </div>
 
-        {/* 右侧极简杂志风设计说明 + 共享记忆透视 */}
-        <div className="w-full lg:max-w-sm space-y-6 pt-2">
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-widest text-[#E06D3B]">
-              Unified Growth Archive
+        {/* 右侧绘本风家长信任卡与共享记忆透视 */}
+        <div className="w-full lg:max-w-sm space-y-5 pt-2">
+          <div className="game-card p-6 space-y-4">
+            <div>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-extrabold">
+                Unified Growth Storybook
+              </span>
+              <h2 className="text-xl font-black tracking-tight text-slate-800 mt-2">
+                家长一眼看懂的「反变懒」成长证据
+              </h2>
             </div>
-            <h2 className="text-xl font-semibold tracking-tight mt-1.5">
-              为什么这份画册能让家长真正放心并主动分享？
-            </h2>
+
+            <div className="space-y-3.5 text-sm">
+              <div className="p-3 rounded-2xl bg-sky-50/80 border border-sky-100 space-y-1">
+                <div className="font-extrabold text-xs text-sky-900">01 · 前后对照，见证孩子亲自把关</div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  从手绘草图与粗糙初稿到修改终版，不是 AI 替孩子画完，而是孩子主导揪出了每一次破绽。
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl bg-emerald-50/80 border border-emerald-100 space-y-1">
+                <div className="font-extrabold text-xs text-emerald-900">02 · 纯净四零安全承诺</div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  0 广告导流 · 0 第三方游戏弹窗 · 0 真名/正脸采集 · 实时音视频零落盘，放心分享朋友圈。
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-100 space-y-1">
+                <div className="font-extrabold text-xs text-amber-900">03 · 线下教室 + 居家伴学同一时间线</div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  周末公益画室与日常居家书桌的每一次灵感突破，都自动汇入专属档案 {profile.anonCode}。
+                </p>
+              </div>
+            </div>
           </div>
 
-          <div className="space-y-5 text-sm">
-            <div className="space-y-1">
-              <div className="font-medium">01 · 一滑可见的“反变懒”铁证</div>
-              <p className="text-xs text-[var(--muted)] leading-relaxed">
-                亲手把粗糙的 V1 初稿或纸面手绘草图滑到精美的修改终版，家长一眼看懂：不是 AI 替孩子做完，而是孩子主导把关了每一次迭代。
-              </p>
-            </div>
-            <div className="h-px bg-[var(--border)]" />
-            <div className="space-y-1">
-              <div className="font-medium">02 · 高定画册审美，零隐私顾虑</div>
-              <p className="text-xs text-[var(--muted)] leading-relaxed">
-                全程使用匿名代号（如 {profile.anonCode} / {profile.nickname}），不采集真实姓名、学校与儿童正脸，一键导出朋友圈长图体面且安心。
-              </p>
-            </div>
-            <div className="h-px bg-[var(--border)]" />
-            <div className="space-y-1">
-              <div className="font-medium">03 · 线下教室 + 居家伴学统一时间线</div>
-              <p className="text-xs text-[var(--muted)] leading-relaxed">
-                无论在周末公益教室（Product A）还是日常居家书桌（Product B），孩子的作品、童声与修改思辨都沉淀在同一个档案下。
-              </p>
-            </div>
-          </div>
-
-          {/* 透明正向兴趣记忆展示 */}
-          <div className="rounded-2xl bg-white border border-[var(--border)] p-4 space-y-2.5">
-            <div className="text-xs font-semibold flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#E06D3B]" />
+          <div className="game-card-soft p-4 space-y-2.5">
+            <div className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-orange-500" />
               <span>已沉淀的正向兴趣记忆（家长随时可清空）</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -644,13 +649,13 @@ export default function ParentArchivePage() {
                 profile.interestMemory.map((m) => (
                   <span
                     key={m}
-                    className="px-2.5 py-1 rounded-full bg-[var(--bg)] border border-[var(--border)] text-xs text-[var(--muted)]"
+                    className="px-3 py-1 rounded-full bg-white border border-sky-200 text-xs font-bold text-slate-700"
                   >
                     {m}
                   </span>
                 ))
               ) : (
-                <span className="text-xs text-[var(--muted)]">当前无留存记忆</span>
+                <span className="text-xs text-slate-400">当前无留存记忆</span>
               )}
             </div>
           </div>

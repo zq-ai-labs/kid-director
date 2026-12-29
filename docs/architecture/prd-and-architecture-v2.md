@@ -1,11 +1,10 @@
-# KidDirector 少儿 AI 教学互动系统｜需求与技术架构总体方案（v2.0）
+# KidDirector 少儿 AI 教学互动系统｜需求与技术架构总体方案（v2.1）
 
-> **版本升级说明（v1.0 → v2.0）**：确立 **「统一核心底座 + 双产品线交互壳」** 长期产品架构——
-> - **Product A（`KidDirector Class`）**：面向深圳线下多人公益课/小班与未来进校场景的 **多平板 Web 教室工作台**；
-> - **Product B（`KidDirector Home`）**：基于开源 **`qwen-live-harness`（Apache-2.0）** 深度裁剪定制的 **居家 1 对 1 实时音视频创作与费曼伴学端**；
-> - 两者共享同一套儿童安全护栏、课程任务 Schema、多厂商模型适配层与 **个人跨期数字成长档案**，实现「线下破冰建信任 → 居家高频留存 → 同一档案长期沉淀」的完整飞轮。
+> **版本升级说明**：
+> - **v1.0 → v2.0**：确立 **「统一核心底座 + 双产品线交互壳」** 长期架构（`Product A: KidDirector Class` 线下多人教室 Web 三端 + `Product B: KidDirector Home` 居家 1 对 1 实时伴学端 + 统一匿名成长档案）；
+> - **v2.0 → v2.1（2026-12-29，经三模型深度交叉评审定稿）**：基于步步高学习机 S10 Air 线下实测调研（[参考图库](../../research/20261229-bbg/reference-screens/INDEX.md)），在严守创造力基因与 5 条儿童安全红线前提下，正式融入**跨区声明式视觉板书联动、零误导正交声学与双层控制词拦截、语音+快捷胶囊双轨输入、先扬后抑正向纠错、费曼真·零泄答受控播报、纯 Web C1 拍前软质检、两档轻分龄与公开/私密分层家长信任面板**；同时修正与代码现状对齐的两项交互基线（Step 3/家长端默认左右并排对照；教室双麦全局互斥收口）。具体研发排期见 [kid-director-v3-fusion-plan.md](../roadmap/kid-director-v3-fusion-plan.md)。
 >
-> **关联基准**：课程总体设计见 [kids_ai_charity_master_plan.md](../curriculum/master-plan-v1.md) ｜ 多主题 PPT 大纲见 [kids_ai_course_ppt_outline.md](../curriculum/ppt-outline-v1.md) ｜ 高保真视觉原型见 [kid_director_prototype.html](../prototype/index.html)。
+> **关联基准**：课程总体设计见 [kids_ai_charity_master_plan.md](../curriculum/master-plan-v1.md) ｜ 多主题 PPT 大纲见 [kids_ai_course_ppt_outline.md](../curriculum/ppt-outline-v1.md) ｜ 高保真视觉原型见 [kid_director_prototype.html](../prototype/index.html) ｜ V2 跨夜基线计划见 [overnight-sprint-v2-plan.md](../roadmap/overnight-sprint-v2-plan.md) ｜ V3 融合改造计划见 [kid-director-v3-fusion-plan.md](../roadmap/kid-director-v3-fusion-plan.md)。
 
 ---
 
@@ -59,24 +58,24 @@ flowchart TB
 
 Product A 的核心目标是**彻底解决通用聊天软件（豆包/GPT）进少儿课堂的 6 大翻车痛点**（聊偏、儿童语音误发、版本难对比、安全不可控、账号注册违规、作品散落难沉淀）。
 
-> **视觉设计基线（已在 [kid_director_prototype.html](../prototype/index.html) v2.0 确立）**：
-> - 全面摒弃低幼 Emoji 与高饱和五颜六色卡片堆砌，采用**统一线宽线性矢量图标 + 温润中性画布 + 单一暖陶橙焦点色（`#E06D3B`）**；
-> - 真实画作与草图占据 65%+ 视觉重心，四端各自拥有独立且高度专业的产品气质。
+> **视觉设计基线（v2.2 绘本轻游戏化升级 · Game-Craft UI）**：
+> - 吸收步步高学习机经线下实测验证的“游戏化吸引力与低门槛亲和力”，面向儿童的界面全面升级为 **柔和光感绘本天空渐变画布 + 立体圆润卡片（`.game-card`）+ 3D 果冻按压按钮（`.btn-game-*`）+ 专属 3D 皮克斯风伴学 IP「闪电猫小导演」（迎宾 / 侧耳倾听 / 欢呼庆祝三态联动）+ 4 关闯关路线图 + 浮空微挑战能量球 + 弹跳鼓励贴纸**；
+> - 严守克制底线：禁止堆砌杂乱系统原生 Emoji、禁止氪金盲盒/换装商城/排行榜，作品与画布始终保持 60%+ 视觉重心，教师中控台保持高可读效率仪表盘气质。
 
 ### 1. 学生沉浸创作端（Apple iPadOS 画室风）
 严格遵循**「每屏只做一个决定」**，浏览器打开输入 4 位教室码即可匿名入座（如 `02组 · 闪电猫 & 火箭熊`）：
 - **顶栏极简控制**：4 步圆点指示（`01 手绘草图` — `02 语音确认` — `03 对比打磨` — `04 复盘发布`）+ 导演/质检官一键互换胶囊 + 剩余配额。
-- **Step 1（纸面草图录入）**：展示本场任务卡 3 要素，调用平板摄像头拍下纸面手绘草图，作为后续抓错对比基准。
+- **Step 1（纸面草图录入）**：展示本场任务卡 3 要素，调用平板摄像头（或局域网 HTTP 下原生 `<input type="file" capture="environment">`）拍下纸面手绘草图，经端侧轻量画质与防人脸体检、Canvas 剥离 EXIF 后作为后续抓错对比基准。
 - **Step 2（语音表达 + 双人确认门控）**：
-  - 居中呼吸光晕录音圆盘（耳麦 + Push-to-Talk，支持多次分段补充防截断）+ 4 枚低龄友好灵感词块；
-  - 语音识别后过一次轻量「儿童口语同音纠偏」（保留原意、不替孩子脑补，仅清晰标注修正处，如 `星师→醒狮`）；
-  - **强制核对门控**：大字回显 +「读给我听」语音播报（可复用 `notification-speech`）+ 触屏微调 +「请助教帮打字」通道，必须孩子主动点击确认才生成。
+  - 居中呼吸光晕录音圆盘（耳麦 + Push-to-Talk，支持多次分段补充防截断，并与顶部 `RtVoiceControlBar` 共享**前端全局麦克风互斥锁**避免 iPadOS Safari 双抢麦）+ 4 枚低龄友好灵感词块；
+  - 语音识别后过一次轻量「儿童口语同音纠偏」（保留原意、不替孩子脑补，仅清晰标注修正处，如 `星师→醒狮`，并支持一键还原原文）；
+  - **强制核对门控**：大字回显 +「读给我听」语音播报（可复用 `notification-speech`）+ 触屏微调 +「请助教帮打字」通道，必须孩子主动点击确认才生成；所有快捷胶囊在教室端**仅填入草稿框供核对，绝不绕过核对直接扣配额生图**。
 - **Step 3（对比打磨核心画布）**：
-  - **支持双视图切换**：默认**「全幅滑动幕布对比」**（拖拽中间手柄把 V1 初稿或草图丝滑拉开成 V2 终版），支持切换**「左右并排对照」**；
-  - **版本时间轴**：随时可退回 `V1` / `V2` 任意历史版本；支持开关极简毛玻璃质检标点；
-  - **底部悬浮 iPadOS 创作 Dock + 思考向导**：若检测到“不好看/改好看点”等笼统指令，拒绝盲目重绘，浮出苏格拉底引导气泡启发孩子说出**「保留 + 位置 + 替换」**的具体意见；达到最少修改次数（默认 ≥1 次）解锁定稿；
-  - **模块 E（高年级造互动小网页）适配**：同一框架无缝切换，右侧画布渲染**独立 `iframe` 安全沙箱**，孩子可直接试玩自己说出来的小游戏/科普网页并语音迭代功能。
-- **Step 4（三问复盘 & 15 秒童声宣言）**：填写/口述「我的原始想法 / AI 帮了什么 / 我抓到了什么错与修改」，录制 15 秒原声讲解，一键提交至大屏发布会。
+  - **支持双视图切换**：默认**「左右并排对照」**（附 `changeNote` 改动说明横幅，初稿态直观对比草图与 V1），一键可切**「全幅滑动幕布对比」**；画布角落常驻极简合规微签 `内容由 AI 生成 · 人类导演把关`；
+  - **版本时间轴与可反驳质检标点**：随时可退回 `V1` / `V2` 任意历史版本；标点按原图归一化坐标 `(u, v)` 投影（适配不同平板比例与幕布遮挡提示），且定位为**“待验证线索”**——允许孩子点击「这里没错」推翻提示，强化独立批判判断；改稿后可选择「改到了 / 没改到」完成闭环验收；
+  - **底部悬浮 iPadOS 创作 Dock + 先扬后抑思考向导**：若检测到“不好看/改好看点”等笼统指令，拒绝盲目重绘且不扣配额，统一返回 `CoachTurnEnvelope`（先 `<250ms` 肯定尝试 → 仅抛 1 条最小微提示 + 2–3 枚仅填草稿的破冰胶囊，启发说出**「保留 + 位置 + 替换」**）；仅学生本人提交并获批的有效改稿计入改稿目标（严格排除教师安全重绘 `origin = 'teacher_safe_regen'`）；
+  - **模块 E（高年级造互动小网页）适配**：同一框架无缝切换，右侧画布渲染**独立 `iframe` 安全沙箱**（禁用同源权限与外联 CSP），孩子可直接试玩自己说出来的小游戏/科普网页并语音迭代功能；跨区引导仅指向沙箱外框，不穿透控制内部页面。
+- **Step 4（三问复盘 & 15 秒童声宣言）**：填写/口述「我的原始想法 / AI 帮了什么 / 我抓到了什么错与修改」（`junior` 档提供半句填空辅助），主动录制 **15 秒作品童声宣言**（作为家长分享头号情感锚点，严格走 `/uploads/*` `private, no-store` 私有流式访问 + 过期课堂 T+7 物理文件联删 + 可选静音开关），一键提交至大屏发布会。
 
 ### 2. 教师中控指挥台（Linear 级导演监视器）
 - **课前一键建课**：从模板库选择 `S/A/B/C/D/E` 主题、设置席位数与单人配额（默认 6 次防刷爆费用）、选择安全审核模式（自动巡检 vs 严审先审后显）。
@@ -91,9 +90,12 @@ Product A 的核心目标是**彻底解决通用聊天软件（豆包/GPT）进�
 - **作品进化三联展**：深邃黑曜石画展底色 + 聚光灯三联装裱（`01 纸面草图` → `02 AI 初稿挑错` → `03 小导演终稿 V2`）+ 杂志级底部三栏复盘手记 + 童声播放 + 同伴金点子贴纸实时计数 + 荣誉徽章颁发。
 - **可选高光彩蛋（单路 Qwen Live 摄像头识草图）**：只在主讲电脑开 1 路实时多模态连接（零多人串音），让孩子把纸面草图举到主讲摄像头前与 AI 实时语音对话，作为深圳家长观摩环节的压轴亮点。
 
-### 4. 统一家长微信 H5 作品集（艺术画册风）
-- 零注册、全程匿名代号（无真名、无学校、无正脸），微信扫码即开；
-- 顶部高定画册抬头 + 可左右拖拽的「初稿/草图 ↔ 终版」真实对比幕布 + 13 秒童声播放器 + 老师正向观察评语 + **持续生长的个人作品时间线（同时汇集线下教室课与未来居家作品）** + 一键保存朋友圈精装长图。
+### 4. 统一家长微信 H5 作品集（艺术画册风 + 公开/私密隐私分层）
+- **公开画册层（零注册扫码即看，适合朋友圈转发）**：
+  - 全程匿名代号（无真名、无学校、无正脸），手机端清爽全宽布局、桌面端高定展示框；
+  - 顶部高定画册抬头 + 默认「左右并排对照」（可切滑动幕布）的获批作品演化 + 15 秒私有童声播放器（切换作品自动重置音轨防串音）+ 老师正向观察评语 + 基于真实创作证据的克制荣誉印章 + **持续生长的个人作品时间线（同时汇集线下教室课与居家作品）** + 一键保存朋友圈精装长图（长图标注 AI 辅助生成标识，**严禁暴露偷懒拦截次数、家庭费用或可用于反向检索私密账单的敏感信息**）。
+- **私密家长信任面板（复用既有 15 分钟 PIN 授权 `ParentAuthTokenStore`）**：
+  - 仅家长输入档案 PIN 后解锁查看，直击家庭核心关切：① 本产品前台活动估时（单源心跳租约，绝不虚报为硬件视力监测）与 20-20-20 护眼休息提示记录；② 今日费用估算与每日封顶进度（清除记忆缓存绝不重置当日熔断限额）；③ 安全护栏分类汇总（费曼反偷懒引导、Shell/文件 100% 物理隔离、0 广告 0 第三方游戏、实时音视频零落盘承诺）；④ 一键切换孩子认知脚手架档位（`senior` / `junior`）。
 
 ---
 
@@ -122,7 +124,32 @@ Product A 的核心目标是**彻底解决通用聊天软件（豆包/GPT）进�
    - `feynman_quiz_board`（白板涂鸦/分步追问卡，不直接给终极答案）
    - `publish_to_growth_archive`（经孩子三问复盘后写入统一成长档案）
 4. **物理级隐私与时长护栏**：摄像头/麦克风开启时界面常驻醒目采集中指示灯；配置**家长 PIN 码**控制每日使用时长上限（如 30 分钟/天）与每日调用费用上限。
-5. **音视频不落盘原则**：实时音视频流仅内存转发给模型，不永久存留家庭原始视频画面；云端/本地仅保存经孩子确认的作品图与文字复盘，且支持家长一键清空。
+5. **音视频不落盘原则**：Home 端实时音视频流仅内存转发给模型，不永久存留家庭原始音视频画面（与 Step 4 孩子主动录制的 15 秒私有作品复盘宣言区分边界：后者走 `private, no-store` 且随 T+7 课堂清理物理删除）；云端/本地仅保存经孩子确认的作品图与文字复盘，且支持家长一键清空记忆（且清理记忆**绝不重置当日时长/费用熔断账本**）。
+
+### 3. 竞品实测融合升级契约（v2.1 吸收步步高 S10 Air 精华与红线裁决）
+
+基于深圳罗湖线下步步高 S10 Air 深度体验与三模型匿名交叉评审，确立 **「吸收视听空间锚定、防冷场脚手架、先扬后抑纠偏与家长可核实信任，坚决否决应试刷题、伪 AI 思考链、低幼换装商城、3D 骨骼手微课与硬件传感器伪造」** 的 v2.1 融合设计规范：
+
+1. **声明式跨区高亮与轻矢量板书（`BoardActionLayer`）**：
+   - 借鉴步步高 `AI作文领写`「弃人脸、留空间笔迹锚定注意力」的精髓，摒弃其 9.5–10s 阻塞式微课与重 3D 执笔手模型，改用 **`<15KB` 纯 SVG 声明式跨区板书**：
+   - 费曼 4 学科预置题干通过 `[data-cue-span]` + 服务端 `CueMap` 映射右侧 `FeynmanBoardSvg` 步骤动画（自述新题退化整卡聚焦）；所有视觉板书必经 `sanitizeBoardCue()` 校验（未独立通关前严禁以图标数、电路状态或线段比例泄露答案）；
+   - 右下角提供零网络「重看本步板书」（连同快捷胶囊显式标 `data-rt-voice-control="true"` 防误触 `HandOff`）；支持 390px 软键盘与 `prefers-reduced-motion` 自动降级；受 V2.3 `audioEpoch / policyRev / generation` 门控，锁屏/打断/换席/删敏时毫秒级清屏。
+2. **零误导正交声学交互、诚实取消与三级控制词路由**：
+   - 根治步步高「播报闪蓝光误导开口、无取消键、喊“退出”漏进 LLM、18s 播报不可打断」四大痛点：
+   - 前端内部保持**正交状态**（`micActive / thinking / aiSpeaking / activeJob` 绝不互相覆盖），儿童端主胶囊严守唯一暖陶橙红线：**倾听态独占暖陶橙 `#E06D3B/#C85A28` + 24px 线性侧耳 SVG + 实时 RMS + 物理取消/停止键；播报态采用沉稳墨黑 `#18181B` 白字 + 显性「打断」键（严禁屏幕四周呼吸光晕与森林绿撞色）**；
+   - **按模式诚实取消**：每次按麦配 `captureSeq`；`PTT` 未提交时发 `audio.abort` 调百炼 `input_audio_buffer.clear` 实现真「取消这句（不发送）」；`server_vad` 流式态诚实标「停止本轮」（立即停播 + `response.cancel` + 拒收迟到结果）；
+   - **三级控制词分流**（文本入口与上行转写双挂载，严格规避误杀“停止动画/清空背景”等正常创作句）：① 撤句（`取消/重说`）② 仅停播与临时板书（`停一下/别说了`，**绝不误杀后台运行中的 `generate_sandbox_webapp` 慢任务**）③ 让权手动（`退出/我自己来` → `control.handoff`）；
+   - **Home 延迟代差目标**：创意伴学维持 `single_turn_15s` 默认 + 一键切 `duplex_60s`（HTTPS 暖连接首音 P50 `<=1.5s`、Barge-in `<=250ms`、Tool Preamble `<=500ms`），形成相对传统串联学习机（8–10s）的代际体验差。
+3. **费曼统一证据裁决与真·零泄答受控播报**：
+   - REST、`/ws/home`、`tool-engine` 与 `rt-voice` 四入口全部收敛至同一个带 `boardId + boardRev` 乐观锁的费曼领域函数，防止双通道竞争推进与误通关；
+   - **堵死音频抢跑泄答**：费曼模式严禁让未受控生成式音频流直接播报——必须先经服务端证据机裁决 + `sanitizeFeynmanResponse()`（覆盖中文数字与等义答案表述）审完文本，再交由**无工具、逐字合成 TTS 适配器**播报（不可用时安全回退文字 + 静态板书）；
+   - **先扬后抑统一信封（`CoachTurnEnvelope`）**：合并正向徽标 + 单条最小微提示 + 2–3 枚快捷胶囊 + 宽容儿童口语缺标点；未过证据硬锁原步。
+4. **纯 Web C1 拍前软质检与非强制护眼关怀**：
+   - 修复 `CameraHub` 空白纸假高分与越席风险：C1 预览内每 500ms 复用 `160×120` 离屏 Canvas 联合校验亮度、有效边缘覆盖率与帧间防抖；**仅明确检出人脸或全黑废帧硬阻断**，其余（偏暗/微糊/浅铅笔淡线）提供柔光软提示与「确认使用」放行阀，绝不伪造硬件 Lux 读数，绝不常开前摄测坐姿/视距；
+   - `/home` 连续活跃满 20 分钟轻柔弹出非强制 20-20-20 远眺休息提示卡。
+5. **两档轻分龄与去氪金化实绩激励**：
+   - 摒弃三套换肤桌面与货币/换装商城/周榜；通过 `growth_profiles.age_band`（默认 `'senior'` 适配 8–12 岁，一键切 `'junior'` 适配 6–8 岁放大字号、开启伴读与复盘填空）在统一美学下调节脚手架密度，跨 Class/Home 自动继承且不采集生日年龄；
+   - `/home` 提供可选 2–5 分钟创客微挑战卡，沉淀可隐藏的 4 枚真实证据印章（`质检官 / 费曼小讲师 / 连创探索家 / 独立思考守卫者`，严格排除教师安全重绘）。
 
 ---
 
@@ -159,13 +186,14 @@ Product A 的核心目标是**彻底解决通用聊天软件（豆包/GPT）进�
 
 | 核心表 | 关键字段 | 跨产品线复用意图 |
 | :--- | :--- | :--- |
-| `growth_profiles` | `id`, `anon_code (如 SZ-028)`, `nickname (如闪电猫)`, `parent_passcode_hash`, `interest_memory_json`, `created_at` | **核心资产表**：用匿名档案 ID 把同一孩子在**线下教室（Product A）**和**居家伴学（Product B）**的全部作品串成一条长期成长时间线 |
+| `growth_profiles` | `id`, `anon_code (如 SZ-028)`, `nickname (如闪电猫)`, `parent_passcode_hash`, `interest_memory_json`, `age_band ('senior'/'junior')`, `badges_json`, `created_at` | **核心资产表**：用匿名档案 ID 把同一孩子在**线下教室（Product A）**和**居家伴学（Product B）**的全部作品、轻分龄脚手架与实绩徽章串成一条长期成长时间线 |
 | `course_templates` | `id`, `code (S/A/B/C/D/E)`, `title`, `mode (image/comic/webapp)`, `guide_chips_json`, `system_guardrail`, `min_revisions` | 主题完全配置化，线下课和居家创作共用同一套模板库 |
-| `class_sessions` | `id`, `join_code (4位)`, `template_id`, `status (waiting/active/paused/showcase/ended)`, `safe_mode`, `max_quota`, `expire_at` | 管理 Product A 每场线下课的生命周期、锁屏状态与 T+7 清理计划 |
-| `student_seats` | `id`, `session_id`, `group_no`, `growth_profile_id`, `current_role (director/inspector)` | 将当场教室匿名席位绑定到长期成长档案 |
-| `creations` & `creation_versions` | `creation_id`, `growth_profile_id`, `source_product (class/home)`, `sketch_url`, `version_no`, `raw_asr`, `confirmed_text`, `critique_reason`, `output_url / html_code`, `audit_status`, `is_final` | 记录完整 `草图 → V1 → V2 → 终版` 演化树与每次抓错修改理由 |
-| `reflections` | `creation_id`, `idea_text`, `ai_help_text`, `my_change_text`, `voice_audio_url`, `stickers_count`, `teacher_badge`, `teacher_comment` | 沉淀三问复盘、童声与正向评语，直接渲染家长微信 H5 画册 |
-| `home_live_sessions` *(Stage 2)* | `id`, `growth_profile_id`, `duration_sec`, `daily_cost_cents`, `summary_notes`, `created_at` | 管理 Product B 居家实时通话时长熔断、费用封顶与轻量摘要（不存原始音视频） |
+| `class_sessions` | `id`, `join_code (4位)`, `template_id`, `status (waiting/active/paused/showcase/ended)`, `safe_mode`, `max_quota`, `expire_at` | 管理 Product A 每场线下课的生命周期、锁屏状态与 T+7 清理计划（清理时联删对应本地媒体物理文件） |
+| `student_seats` | `id`, `session_id`, `group_no`, `growth_profile_id`, `current_role (director/inspector)` | 将当场教室匿名席位绑定到长期成长档案（Stage 3 规模化后再按需评估双人独立席位拆表） |
+| `creations` & `creation_versions` | `creation_id`, `growth_profile_id`, `source_product (class/home)`, `sketch_url`, `version_no`, `origin ('student'/'teacher_safe_regen'/'demo')`, `raw_asr`, `confirmed_text`, `critique_reason`, `output_url / html_code`, `audit_status`, `is_final` | 记录完整 `草图 → V1 → V2 → 终版` 演化树与每次抓错修改理由；通过 `origin` 严格区分学生自主改稿与教师安全重绘 |
+| `reflections` | `creation_id`, `idea_text`, `ai_help_text`, `my_change_text`, `voice_audio_url`, `stickers_count`, `teacher_badge`, `teacher_comment` | 沉淀三问复盘、私有 15 秒童声与正向评语，直接渲染家长微信 H5 画册 |
+| `home_live_sessions` *(Stage 2/v2.1)* | `id`, `growth_profile_id`, `duration_sec`, `daily_cost_cents`, `summary_notes`, `board_state_json`, `created_at` | 管理 Product B 居家前台活动估时（单源心跳租约，步长封顶 20s）、准确音频费率与费用封顶、费曼白板持久化；**清记忆缓存严禁删除当日熔断用量行** |
+| `audit_logs` *(v2.1 增强)* | `id`, `session_id`, `seat_id`, `profile_id` *(新增+索引)*, `event_type`, `detail`, `created_at` | 支撑安全护栏审计与 PIN 保护家长信任面板的分类保护汇总（只输出聚合计数，不向家长暴露儿童原话），不受 T+7 清理丢失归属 |
 
 ---
 
@@ -173,8 +201,9 @@ Product A 的核心目标是**彻底解决通用聊天软件（豆包/GPT）进�
 
 ```mermaid
 flowchart LR
-    S1["Stage 1 · 2 周\nProduct A 教室 MVP 上线\n共享底座 + 4 端 Web + 常规通道\n+ 大屏单路 Qwen Live 彩蛋"] --> S2["Stage 2 · 第 3-5 周\nProduct B 居家内测版\n基于 qwen-live-harness 安全魔改\n邀首场 5-10 组深圳家庭内测"]
-    S2 --> S3["Stage 3 · 后续扩展\n多模态完善（模块 B 三格故事 / E 网页）\n接入费曼知识地图 / OpenMAIC 伴学\n支持进校与机构轻量多租户"]
+    S1["Stage 1 · MVP 上线\nProduct A 教室四端 + 共享底座\n+ V2.3 流式实时语音集成"] --> S2["Stage 2 · V2 稳态巩固\novernight-sprint-v2-plan\n(N1–N16 安全/UI/性能止血)"]
+    S2 --> S3["Stage 3 · V3 竞品优点融合\nkid-director-v3-fusion-plan\n(V3-1~V3-6 跨区板书/零误导声学/家长信任卡)"]
+    S3 --> S4["Stage 4 · 规模化扩展\n多端 HTTPS 生产化 / 双人独立席位\n进校与机构轻量多租户"]
 ```
 
 ### Stage 1 严控范围（全力保障首场深圳公益课落地）

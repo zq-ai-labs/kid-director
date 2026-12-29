@@ -3,16 +3,16 @@
 import { useRef, useState } from 'react';
 import {
   Camera,
-  ChevronDown,
-  ChevronUp,
+  Ear,
   History,
   Mic,
   MicOff,
-  Radio,
   RotateCcw,
   Send,
+  Settings2,
   ShieldCheck,
   Sparkles,
+  Square,
   Volume2,
   VolumeX,
   X,
@@ -51,6 +51,7 @@ interface RtVoiceControlBarProps {
   timeline: RtTimelineEntry[];
   jobs: RtAsyncJobState[];
   lastNotice: string | null;
+  quickChips?: Array<{ label: string; text: string }>;
   onClearNotice: () => void;
   onPatchProfile: (patch: Partial<RtVoiceProfileConfig>, explicitResume?: boolean) => Promise<unknown>;
   onResumeControl: (mode: Exclude<RtControlMode, 'hand_off'>) => void;
@@ -68,10 +69,10 @@ interface RtVoiceControlBarProps {
   onCapturedImageAccepted?: (resp: RtCaptureResponse) => void;
 }
 
-const CONTROL_LABELS: Record<RtControlMode, string> = {
-  auto: 'Auto 自动协作',
-  guide_only: 'Guide-Only 仅引导',
-  hand_off: 'HandOff 人工接管',
+const CHILD_CONTROL_LABELS: Record<RtControlMode, string> = {
+  auto: '一起做',
+  guide_only: '仅高亮引导',
+  hand_off: '我自己来',
 };
 
 const TIER_OPTIONS: Array<{ value: RtIntelligenceTier; label: string }> = [
@@ -88,9 +89,10 @@ const PERSONA_OPTIONS: Array<{ value: RtPersonaMode; label: string }> = [
 ];
 
 /**
- * 跨系统 V2.3 流式多模态控制条（极简温润画布风格）
- * - 显式标注 data-rt-voice-control="true"，点击本条控件不会误触发业务区 HandOff
- * - 集成：三态控制权、七维开关热切换、AudioWorklet 麦克风（含非 HTTPS 优雅降级）、C1 按需拍照（端侧人脸拒拍）、预算熔断条与时间线回溯
+ * 儿童友好型游戏化实时语音胶囊（去工程化 + 零误导声学态 + 折叠家长/助教控制台）
+ * - 默认儿童首屏仅呈现：立体麦克风按钮、实时音浪/取消键、三态白话切换、拍纸面草图与快捷胶囊
+ * - 所有工程指标（pol/aud/I0-I3/P0-P2/预算%/时间线回溯/换席洗忆）收纳进「家长/助教控制台」
+ * - 显式标注 data-rt-voice-control="true" 防止误触发 HandOff
  */
 export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
   const {
@@ -105,6 +107,7 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
     vadSpeaking,
     timeline,
     lastNotice,
+    quickChips = [],
     onClearNotice,
     onPatchProfile,
     onResumeControl,
@@ -118,7 +121,7 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
     onCapturedImageAccepted,
   } = props;
 
-  const [expanded, setExpanded] = useState(product === 'home');
+  const [showConsole, setShowConsole] = useState(false);
   const [quickText, setQuickText] = useState('');
   const [showTimeline, setShowTimeline] = useState(false);
   const [showC1Modal, setShowC1Modal] = useState(false);
@@ -231,6 +234,11 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
     }
   };
 
+  const handleCancelMic = () => {
+    onStopMic(false);
+    onBargeIn();
+  };
+
   const handleSubmitQuickText = (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickText.trim()) return;
@@ -241,35 +249,96 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
   return (
     <div
       data-rt-voice-control="true"
-      className="rounded-3xl bg-white border border-[var(--border)] shadow-[0_8px_28px_rgb(0,0,0,0.04)] overflow-hidden"
+      className="game-card-soft overflow-hidden"
     >
-      {/* 顶行：连接态、引擎名、控制权三态、快速收音与折叠开关 */}
-      <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 bg-[var(--bg)]/60 border-b border-[var(--border)]">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)]">
-            <Radio className={`w-3.5 h-3.5 ${connected ? 'text-emerald-600' : 'text-[var(--muted)]'}`} />
-            <span>V2 流式多模态底座</span>
-          </span>
-          <span
-            className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
-              engineRuntime?.activeEngine === 'dashscope-realtime'
-                ? 'bg-emerald-500/10 text-emerald-700'
-                : 'bg-[#E06D3B]/10 text-[#E06D3B]'
-            }`}
+      {/* 主儿童极简游戏胶囊栏（52px 轻巧高对比，零工程术语） */}
+      <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 bg-gradient-to-r from-white via-[#f8fbff] to-[#fff8f1]">
+        {/* 左区：大触控立体麦克风 + 倾听声浪/物理取消 */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {captureMode === 'ptt' ? (
+            <button
+              type="button"
+              onPointerDown={() => void onStartMic()}
+              onPointerUp={() => onStopMic(true)}
+              onPointerCancel={() => onStopMic(false)}
+              onPointerLeave={() => {
+                if (micActive) onStopMic(true);
+              }}
+              className={`btn-game px-4 py-2 rounded-2xl text-xs font-extrabold inline-flex items-center gap-2 ${
+                micActive ? 'btn-game-orange' : 'btn-game-ink'
+              }`}
+              title={
+                micMode === 'http_insecure_fallback'
+                  ? '纯 HTTP 下浏览器限制了麦克风，可点右侧快捷指令或展开控制台输入'
+                  : '按住说话，松开发送（教室防串音）'
+              }
+            >
+              {micActive ? <Ear className="w-4 h-4 animate-bounce" /> : <Mic className="w-4 h-4" />}
+              <span>{micActive ? '正在听，松开发送...' : '按住说话'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleToggleMic()}
+              className={`btn-game px-4 py-2 rounded-2xl text-xs font-extrabold inline-flex items-center gap-2 ${
+                micActive ? 'btn-game-orange' : 'btn-game-ink'
+              }`}
+            >
+              {micActive ? <Ear className="w-4 h-4 animate-bounce" /> : <Mic className="w-4 h-4" />}
+              <span>{micActive ? (vadSpeaking ? '侧耳倾听中...' : '语音通话中') : '开始语音对话'}</span>
+            </button>
+          )}
+
+          {/* 收音中：实时音浪 + 显眼「取消这句」防止串音误发 */}
+          {micActive ? (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-orange-50 border border-orange-200">
+              <div className="flex items-center gap-0.5 h-4">
+                {[0, 0.1, 0.22, 0.08, 0.18].map((d, idx) => (
+                  <span
+                    key={idx}
+                    className="w-1 h-4 rounded-full bg-orange-500 anim-eq"
+                    style={{ animationDelay: `${d}s` }}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelMic}
+                className="px-2 py-0.5 rounded-full bg-white border border-orange-300 text-[11px] font-bold text-orange-700 hover:bg-orange-100"
+              >
+                × 取消这句
+              </button>
+            </div>
+          ) : (
+            <div className="hidden sm:flex items-center gap-1.5 text-xs font-bold text-slate-600">
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  connected ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]' : 'bg-slate-300'
+                }`}
+              />
+              <span>
+                {engineRuntime?.activeEngine === 'dashscope-realtime'
+                  ? '闪电猫语音已连线'
+                  : '双脑语音就绪'}
+              </span>
+            </div>
+          )}
+
+          {/* 墨黑停播/打断按钮（绝不用绿底防误导） */}
+          <button
+            type="button"
+            onClick={onBargeIn}
+            className="btn-game px-3 py-1.5 rounded-xl bg-slate-800 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-[0_3px_0_#0f172a]"
+            title="立即打断当前播报"
           >
-            {engineRuntime?.activeEngine === 'dashscope-realtime'
-              ? `百炼全双工 · ${engineRuntime.model}`
-              : `兼容双脑 · ${engineRuntime?.model || 'connecting'}`}
-          </span>
-          <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-[var(--border)] text-[10px] font-mono text-[var(--muted)]">
-            <ShieldCheck className="w-3 h-3 text-emerald-600" />
-            <span>禁C3/I4 · pol:{epochs?.policyRev ?? 1} · aud:{epochs?.audioEpoch ?? 1}</span>
-          </span>
+            <Square className="w-2.5 h-2.5 fill-current" />
+            <span>停播打断</span>
+          </button>
         </div>
 
+        {/* 右区：三态白话切换 + 拍草图 + 家长/助教控制台折叠钮 */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* 三态人机控制权 */}
-          <div className="flex p-0.5 rounded-xl bg-white border border-[var(--border)] text-[11px]">
+          <div className="flex p-1 rounded-2xl bg-slate-100/90 border border-slate-200/80 text-[11px]">
             {(['auto', 'guide_only', 'hand_off'] as RtControlMode[]).map((mode) => (
               <button
                 key={mode}
@@ -283,105 +352,131 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
                     void onPatchProfile({ control: mode }, true);
                   }
                 }}
-                className={`px-2 py-1 rounded-[9px] font-medium transition ${
+                className={`px-2.5 py-1 rounded-xl font-bold transition ${
                   controlMode === mode
                     ? mode === 'hand_off'
-                      ? 'bg-[#18181B] text-white'
-                      : 'bg-[#E06D3B] text-white'
-                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'bg-slate-800 text-white shadow-xs'
+                      : 'bg-gradient-to-b from-orange-400 to-orange-500 text-white shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                {CONTROL_LABELS[mode]}
+                {CHILD_CONTROL_LABELS[mode]}
               </button>
             ))}
           </div>
 
-          {/* 麦克风按钮（教室强制 PTT 按住说 / 居家可点击开关） */}
-          {captureMode === 'ptt' ? (
-            <button
-              type="button"
-              onPointerDown={() => void onStartMic()}
-              onPointerUp={() => onStopMic(true)}
-              onPointerLeave={() => {
-                if (micActive) onStopMic(true);
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition select-none ${
-                micActive
-                  ? 'bg-[#E06D3B] text-white shadow-sm'
-                  : 'bg-[#18181B] hover:bg-zinc-800 text-white'
-              }`}
-              title={
-                micMode === 'http_insecure_fallback'
-                  ? '纯 HTTP 下浏览器禁用麦克风，点击查看降级说明'
-                  : '按住说话（教室防串音 PTT）'
-              }
-            >
-              {micActive ? <Mic className="w-3.5 h-3.5 animate-pulse" /> : <MicOff className="w-3.5 h-3.5" />}
-              <span>{micActive ? '松开发送...' : '按住说话 (PTT)'}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void handleToggleMic()}
-              className={`px-3 py-1.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition ${
-                micActive
-                  ? 'bg-[#E06D3B] text-white shadow-sm'
-                  : 'bg-[#18181B] hover:bg-zinc-800 text-white'
-              }`}
-            >
-              {micActive ? <Mic className="w-3.5 h-3.5 animate-pulse" /> : <MicOff className="w-3.5 h-3.5" />}
-              <span>{micActive ? (vadSpeaking ? '聆听中...' : '全双工开麦中') : '开启语音通话'}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={!c1Allowed}
+            onClick={() => void openC1Modal()}
+            className="btn-game btn-game-white px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45"
+          >
+            <Camera className="w-3.5 h-3.5 text-sky-500" />
+            <span>拍纸面草图</span>
+          </button>
 
           <button
             type="button"
-            onClick={() => setExpanded((v) => !v)}
-            aria-label="展开或收起 V2 七维开关面板"
-            className="p-1.5 rounded-xl bg-white border border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)] transition"
+            onClick={() => setShowConsole((v) => !v)}
+            aria-label="展开或收起家长与助教控制台"
+            className={`btn-game px-3 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 border ${
+              showConsole
+                ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                : 'bg-white border-slate-200 text-slate-500 hover:text-slate-800'
+            }`}
           >
-            {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            <Settings2 className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">助教/家长台</span>
           </button>
         </div>
       </div>
 
+      {/* 快捷指令破冰胶囊条（语音 + 胶囊双通道，防内向儿童冷场） */}
+      {quickChips.length > 0 && (
+        <div className="px-3.5 py-2 bg-sky-50/55 border-t border-sky-100 flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-bold text-sky-700 inline-flex items-center gap-1 mr-1">
+            <Sparkles className="w-3 h-3 text-amber-500" />
+            <span>试试直接点：</span>
+          </span>
+          {quickChips.map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              onClick={() => onSendUtterance(chip.text)}
+              className="btn-game px-3 py-1 rounded-full bg-white border-2 border-sky-200 hover:border-orange-300 text-[11px] font-bold text-slate-700 shadow-[0_2px_0_#bae6fd]"
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* 手势让权 / 合规拦截 / 降级通知条 */}
       {lastNotice && (
-        <div className="px-4 py-2 bg-[#E06D3B]/8 border-b border-[#E06D3B]/20 text-xs text-[#9C3E18] flex items-center justify-between gap-2">
+        <div className="px-4 py-2 bg-gradient-to-r from-amber-50 to-orange-50 border-t border-orange-200 text-xs text-orange-900 font-semibold flex items-center justify-between gap-2">
           <span className="leading-relaxed">{lastNotice}</span>
           <div className="flex items-center gap-2 shrink-0">
             {controlMode === 'hand_off' && (
               <button
                 type="button"
                 onClick={() => onResumeControl(product === 'class' ? 'guide_only' : 'auto')}
-                className="px-2.5 py-0.5 rounded-full bg-[#E06D3B] text-white text-[11px] font-medium"
+                className="btn-game btn-game-orange px-3 py-1 rounded-full text-[11px] font-bold"
               >
                 恢复协作
               </button>
             )}
-            <button type="button" onClick={onClearNotice} className="text-[#9C3E18]/70 hover:text-[#9C3E18]">
+            <button type="button" onClick={onClearNotice} className="text-orange-700/70 hover:text-orange-900">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       )}
 
-      {/* 展开区：七维开关 + 快捷指令 + 预算条 + C1 拍照 + 时间线回溯 */}
-      {expanded && (
-        <div className="p-3.5 space-y-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            {/* 档位 I0-I3 */}
+      {/* 折叠区：家长 / 助教专业控制台（所有工程指标与调试功能收口于此，不打扰儿童主视觉） */}
+      {showConsole && (
+        <div className="p-3.5 bg-slate-50/90 border-t border-slate-200/80 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-700">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                <span>
+                  {engineRuntime?.activeEngine === 'dashscope-realtime'
+                    ? `百炼实时 · ${engineRuntime.model}`
+                    : `兼容双脑 · ${engineRuntime?.model || 'connecting'}`}
+                </span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-mono text-slate-500">
+                禁C3/I4 · pol:{epochs?.policyRev ?? 1} · aud:{epochs?.audioEpoch ?? 1}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-white border border-slate-200">
+              <div className="w-20 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                <div
+                  className={`h-full transition-all ${
+                    budgetPct >= 95 ? 'bg-rose-500' : budgetPct >= 80 ? 'bg-amber-500' : 'bg-emerald-500'
+                  }`}
+                  style={{ width: `${budgetPct}%` }}
+                />
+              </div>
+              <span className="text-[11px] font-mono text-slate-600">
+                预算 {budgetPct}% ({budget?.tier ?? 'normal'})
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-[var(--muted)]">档位:</span>
+              <span className="text-[11px] text-slate-500 font-semibold">档位:</span>
               {TIER_OPTIONS.map((t) => (
                 <button
                   key={t.value}
                   type="button"
                   onClick={() => void onPatchProfile({ tier: t.value })}
-                  className={`px-2 py-0.5 rounded-lg border text-[11px] font-medium transition ${
+                  className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold transition ${
                     tier === t.value
-                      ? 'bg-[#18181B] text-white border-[#18181B]'
-                      : 'bg-[var(--bg)] text-[var(--muted)] border-[var(--border)] hover:text-[var(--ink)]'
+                      ? 'bg-slate-800 text-white border-slate-800'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'
                   }`}
                 >
                   {t.label}
@@ -389,18 +484,17 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
               ))}
             </div>
 
-            {/* 播报人格 P0-P2 */}
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-[var(--muted)]">播报:</span>
+              <span className="text-[11px] text-slate-500 font-semibold">播报:</span>
               {PERSONA_OPTIONS.map((p) => (
                 <button
                   key={p.value}
                   type="button"
                   onClick={() => void onPatchProfile({ persona: p.value })}
-                  className={`px-2 py-0.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 transition ${
+                  className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 transition ${
                     persona === p.value
-                      ? 'bg-[#E06D3B]/12 text-[#E06D3B] border-[#E06D3B]/40'
-                      : 'bg-[var(--bg)] text-[var(--muted)] border-[var(--border)]'
+                      ? 'bg-orange-50 text-orange-700 border-orange-300'
+                      : 'bg-white text-slate-600 border-slate-200'
                   }`}
                 >
                   {p.value === 'P0' ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
@@ -409,17 +503,7 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
               ))}
             </div>
 
-            {/* 工具按钮：C1 拍照 / 时间线回溯 / 打断停播 / 换席洗忆 */}
             <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={!c1Allowed}
-                onClick={() => void openC1Modal()}
-                className="px-2.5 py-1 rounded-lg bg-[var(--bg)] border border-[var(--border)] hover:border-[#E06D3B]/60 text-[11px] font-medium inline-flex items-center gap-1 disabled:opacity-45"
-              >
-                <Camera className="w-3 h-3 text-[#E06D3B]" />
-                <span>C1 拍纸面草图</span>
-              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -427,103 +511,75 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
                   setShowTimeline(next);
                   if (next) onRecallTimeline();
                 }}
-                className="px-2.5 py-1 rounded-lg bg-[var(--bg)] border border-[var(--border)] hover:border-[#E06D3B]/60 text-[11px] font-medium inline-flex items-center gap-1"
+                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-sky-400 text-[11px] font-bold inline-flex items-center gap-1"
               >
-                <History className="w-3 h-3" />
+                <History className="w-3 h-3 text-sky-500" />
                 <span>时间线回溯</span>
               </button>
               <button
                 type="button"
-                onClick={onBargeIn}
-                className="px-2.5 py-1 rounded-lg bg-[var(--bg)] border border-[var(--border)] hover:border-[#E06D3B]/60 text-[11px] font-medium"
-              >
-                打断停播
-              </button>
-              <button
-                type="button"
                 onClick={() => void onPurgePrivacy(true)}
-                className="px-2.5 py-1 rounded-lg bg-[var(--bg)] border border-[var(--border)] hover:border-red-400 text-[11px] font-medium inline-flex items-center gap-1"
-                title="换席或删敏：清时间线并强制重建上游实时连接洗忆"
+                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-rose-400 text-[11px] font-bold inline-flex items-center gap-1"
+                title="换席或删敏：清时间线并强制重建上游连接洗忆"
               >
-                <RotateCcw className="w-3 h-3" />
+                <RotateCcw className="w-3 h-3 text-rose-500" />
                 <span>换席洗忆</span>
               </button>
             </div>
           </div>
 
-          {/* 同协议语音指令入口（纯 HTTP 降级与桌面快捷操作共用） + 预算水位条 */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <form onSubmit={handleSubmitQuickText} className="flex-1 flex items-center gap-1.5">
-              <input
-                type="text"
-                value={quickText}
-                onChange={(e) => setQuickText(e.target.value)}
-                placeholder={
-                  product === 'class'
-                    ? 'V2 语音指令（如：切到第3步 / 左右并排 / 给我灵感小灯塔）...'
-                    : 'V2 语音指令（如：切到费曼讲题 / 切鸡兔同笼 / 帮我做猜灯谜小网页）...'
-                }
-                className="flex-1 h-9 px-3 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs focus:outline-none focus:border-[#E06D3B]"
-              />
-              <button
-                type="submit"
-                className="h-9 px-3.5 rounded-xl bg-[#E06D3B] hover:bg-[#cf5e2e] text-white text-xs font-medium inline-flex items-center gap-1 shrink-0"
-              >
-                <Send className="w-3 h-3" />
-                <span>发送指令</span>
-              </button>
-            </form>
-
-            {/* 预留制成本三级熔断条 */}
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] shrink-0">
-              <Sparkles className="w-3.5 h-3.5 text-[#E06D3B]" />
-              <div className="w-20 h-1.5 rounded-full bg-zinc-200 overflow-hidden">
-                <div
-                  className={`h-full transition-all ${
-                    budgetPct >= 95 ? 'bg-red-500' : budgetPct >= 80 ? 'bg-amber-500' : 'bg-emerald-500'
-                  }`}
-                  style={{ width: `${budgetPct}%` }}
-                />
-              </div>
-              <span className="text-[11px] font-mono text-[var(--muted)]">
-                预算 {budgetPct}% ({budget?.tier ?? 'normal'})
-              </span>
-            </div>
-          </div>
+          <form onSubmit={handleSubmitQuickText} className="flex items-center gap-2">
+            <input
+              type="text"
+              value={quickText}
+              onChange={(e) => setQuickText(e.target.value)}
+              placeholder={
+                product === 'class'
+                  ? '输入语音指令测试（如：切到第3步 / 左右并排 / 给我灵感小灯塔）...'
+                  : '输入语音指令测试（如：切到费曼讲题 / 切鸡兔同笼 / 帮我做猜灯谜小网页）...'
+              }
+              className="flex-1 h-9 px-3 rounded-xl bg-white border border-slate-200 text-xs focus:outline-none focus:border-orange-400"
+            />
+            <button
+              type="submit"
+              className="btn-game btn-game-orange h-9 px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 shrink-0"
+            >
+              <Send className="w-3 h-3" />
+              <span>发送指令</span>
+            </button>
+          </form>
 
           {micMode === 'http_insecure_fallback' && (
-            <div className="text-[11px] text-[var(--muted)]">
-              提示：当前为纯 HTTP 裸 IP 地址，浏览器限制了 `AudioWorklet` 真麦克风采集；上方语音指令框走同一条 V2 `/api/rt-voice/v1/stream/rt` 协议，在本机 `localhost` 或后续绑定 HTTPS 域名后将自动激活真麦克风全双工语音。
+            <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+              <MicOff className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span>
+                当前为纯 HTTP 地址，浏览器限制了真麦采集；点击上方快捷胶囊或文字框仍走同一条实时协议，且可正常收听童声回复。
+              </span>
             </div>
           )}
 
-          {/* 时间线回溯抽屉 */}
           {showTimeline && (
-            <div className="rounded-2xl bg-[var(--bg)] border border-[var(--border)] p-3 space-y-2">
+            <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-[var(--ink)]">
-                  会话时间线记忆（上限 200 条 · 删敏后召回 = 0）
-                </span>
-                <button type="button" onClick={onRecallTimeline} className="text-[#E06D3B] hover:underline">
+                <span className="font-bold text-slate-700">会话时间线记忆（删敏后召回 = 0）</span>
+                <button type="button" onClick={onRecallTimeline} className="text-orange-600 font-bold hover:underline">
                   刷新
                 </button>
               </div>
               {timeline.length === 0 ? (
-                <div className="text-[11px] text-[var(--muted)]">暂无记录或刚刚已清空洗忆。</div>
+                <div className="text-[11px] text-slate-400">暂无记录或已清空洗忆。</div>
               ) : (
                 <div className="max-h-36 overflow-y-auto space-y-1.5">
                   {timeline.map((item) => (
                     <div
                       key={item.id}
-                      className="px-2.5 py-1.5 rounded-xl bg-white border border-[var(--border)] flex items-center justify-between gap-2 text-[11px]"
+                      className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2 text-[11px]"
                     >
                       <span className="truncate">
-                        <strong className="text-[#E06D3B] mr-1.5">[{item.entryType}]</strong>
+                        <strong className="text-orange-600 mr-1.5">[{item.entryType}]</strong>
                         {item.summary}
                       </span>
-                      <span className="font-mono text-[10px] text-[var(--muted)] shrink-0">
-                        p{item.privacyRev}
-                      </span>
+                      <span className="font-mono text-[10px] text-slate-400 shrink-0">p{item.privacyRev}</span>
                     </div>
                   ))}
                 </div>
@@ -533,29 +589,33 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
         </div>
       )}
 
-      {/* C1 纸面草图安全拍照弹窗（按需短租，关窗即 track.stop() 熄灯释放） */}
+      {/* C1 纸面草图安全拍照弹窗 */}
       {showC1Modal && (
-        <div className="fixed inset-0 z-[80] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-3xl bg-white border border-[var(--border)] p-5 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-[80] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="game-card max-w-md w-full p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-sm font-semibold text-[var(--ink)]">C1 纸面草图高清拍照（少儿合规短租）</div>
-                <div className="text-[11px] text-[var(--muted)] mt-0.5">
-                  仅对准纸面画作 · 端侧自动检测人脸拒拍 · 清除 EXIF · 拍完即关闭镜头
+                <div className="text-sm font-extrabold text-slate-800">拍下你的纸面手绘草图</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  仅对准纸面画作 · 自动拒拍人脸与清除 EXIF · 拍完即关闭镜头
                 </div>
               </div>
-              <button type="button" onClick={closeC1Modal} className="p-1 text-[var(--muted)] hover:text-[var(--ink)]">
+              <button
+                type="button"
+                onClick={closeC1Modal}
+                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:text-slate-800"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="relative aspect-[16/9] rounded-2xl overflow-hidden bg-zinc-950 border border-[var(--border)] flex items-center justify-center">
+            <div className="relative aspect-[16/9] rounded-2xl overflow-hidden bg-slate-950 border-2 border-sky-200 flex items-center justify-center">
               <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
-              <div className="pointer-events-none absolute inset-4 rounded-xl border-2 border-dashed border-[#E06D3B]/75" />
+              <div className="pointer-events-none absolute inset-4 rounded-xl border-2 border-dashed border-amber-400/85" />
             </div>
 
             {c1PreviewError && (
-              <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+              <div className="px-3.5 py-2.5 rounded-2xl bg-amber-50 border-2 border-amber-200 text-xs font-semibold text-amber-800">
                 {c1PreviewError}
               </div>
             )}
@@ -576,25 +636,25 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
                 type="button"
                 disabled={c1Busy}
                 onClick={() => fileInputRef.current?.click()}
-                className="px-3.5 py-2 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs font-medium hover:border-[#E06D3B]"
+                className="btn-game btn-game-white px-3.5 py-2 rounded-xl text-xs font-bold"
               >
-                选本地纸面照片
+                选本地照片
               </button>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={closeC1Modal}
-                  className="px-3.5 py-2 rounded-xl text-xs text-[var(--muted)]"
+                  className="px-3 py-2 rounded-xl text-xs font-bold text-slate-500"
                 >
-                  取消并关镜
+                  取消关镜
                 </button>
                 <button
                   type="button"
                   disabled={c1Busy || Boolean(c1PreviewError)}
                   onClick={() => void handleC1TakePhoto()}
-                  className="px-4 py-2 rounded-xl bg-[#E06D3B] hover:bg-[#cf5e2e] text-white text-xs font-medium disabled:opacity-50"
+                  className="btn-game btn-game-orange px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
                 >
-                  {c1Busy ? '质量与安全核验中...' : '拍摄纸面草图'}
+                  {c1Busy ? '核验中...' : '咔嚓拍草图'}
                 </button>
               </div>
             </div>

@@ -14,10 +14,11 @@ build/
 .env.*
 !.env.example
 
-# Local databases, uploads & runtime caches
+# Local databases, uploads, research media & runtime caches
 data/
 uploads/
 storage/
+research/
 *.db
 *.db-shm
 *.db-wal
