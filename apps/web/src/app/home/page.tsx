@@ -49,6 +49,7 @@ import {
 import { GuideOverlay } from '@/components/GuideOverlay';
 import { RtVoiceControlBar } from '@/components/RtVoiceControlBar';
 import { FloatingVoiceOrb } from '@/components/FloatingVoiceOrb';
+import { FeatureWorldHub } from '@/components/FeatureWorldHub';
 import { ToastBanner, useToast } from '@/components/Toast';
 
 const PROFILE_CODE = 'SZ-028';
@@ -848,6 +849,16 @@ export default function HomeCompanionPage() {
 
             <button
               type="button"
+              onClick={() => router.push(`/p/${PROFILE_CODE}`)}
+              className="btn-game btn-game-white h-9 px-3 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5"
+              title="打开我的成长画册"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-sky-600" />
+              <span className="hidden sm:inline">我的画册</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowPinDrawer(true)}
               className="btn-game btn-game-white h-9 px-3 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5"
             >
@@ -1163,7 +1174,7 @@ export default function HomeCompanionPage() {
                 今天想去哪座岛屿冒险？
               </h1>
               <p className="text-xs sm:text-sm font-medium text-slate-500 leading-relaxed">
-                选择一个独立场景进入专注玩耍，随时可以点左上角「回营地」切换玩法，所有实时画面绝不写盘留存！
+                选一座点亮的岛屿出发吧！在岛里可以随时点「回营地」换玩法，也可以点右下角随时和闪电猫说话。
               </p>
             </div>
           </section>
@@ -1226,6 +1237,9 @@ export default function HomeCompanionPage() {
             quests={currentQuests}
             onRefresh={() => setQuestBatch((v) => v + 1)}
           />
+
+          {/* 远方的神秘冒险岛：即将解锁的居家生态模块 */}
+          <FeatureWorldHub preset="home" />
         </main>
       ) : (
       <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 pb-24 space-y-4">

@@ -17,6 +17,7 @@ import {
   type SeatDetail,
   type TemplateCode,
 } from '@kid-director/shared';
+import { FeatureWorldHub } from '@/components/FeatureWorldHub';
 import { resolveMediaUrl } from '@/lib/api';
 
 interface StudioLobbyProps {
@@ -44,11 +45,17 @@ const STEP_NAMES: Record<1 | 2 | 3 | 4, string> = {
   4: '第 4 关 · 登舞台',
 };
 
-const LOBBY_THEMES: Array<{ code: TemplateCode; shortTitle: string; badge: string }> = [
-  { code: 'S', shortTitle: '新春超级礼物', badge: '视觉改图' },
-  { code: 'B', shortTitle: '三格奇幻故事', badge: '连环画' },
-  { code: 'C', shortTitle: '小小发明家', badge: '生活解法' },
-  { code: 'E', shortTitle: '造互动小网页', badge: '可玩网页' },
+const LOBBY_THEMES: Array<{
+  code: TemplateCode;
+  shortTitle: string;
+  badge: string;
+  cover: string;
+  accent: string;
+}> = [
+  { code: 'S', shortTitle: '新春超级礼物', badge: '视觉改图', cover: '/demo/v2.jpg', accent: 'from-orange-400 to-rose-400' },
+  { code: 'B', shortTitle: '三格奇幻故事', badge: '连环画', cover: '/demo/mangrove.jpg', accent: 'from-sky-400 to-indigo-400' },
+  { code: 'C', shortTitle: '小小发明家', badge: '生活解法', cover: '/demo/bus.jpg', accent: 'from-emerald-400 to-teal-400' },
+  { code: 'E', shortTitle: '造互动小网页', badge: '可玩网页', cover: '/demo/home-cam.jpg', accent: 'from-violet-400 to-fuchsia-400' },
 ];
 
 /**
@@ -78,7 +85,7 @@ export function StudioLobby({
   const hasProgress = approvedVersions.length > 0 || seat.step > 1;
 
   return (
-    <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-7 space-y-6">
+    <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6 game-scene-enter">
       {/* 顶部 3D 闪电猫大营地迎宾区 */}
       <section className="game-card p-6 sm:p-7 flex flex-col sm:flex-row items-center gap-5 sm:gap-6">
         <div className="relative shrink-0">
@@ -108,9 +115,9 @@ export function StudioLobby({
             嗨，{seat.nickname}！准备好指挥 AI 了吗？
           </h1>
           <p className="text-xs sm:text-sm font-medium text-slate-500 leading-relaxed">
-            本轮由 <strong className="text-orange-600">{seat.nickname}</strong> 担任小导演，
-            <strong className="text-sky-600">{seat.partnerNickname}</strong> 担任火眼金睛质检官。
-            选好你想去的场景，随时都能从左上角回到大厅！
+            本轮由 <strong className="text-orange-600">{seat.nickname}</strong> 当小导演，
+            <strong className="text-sky-600">{seat.partnerNickname}</strong> 当火眼金睛质检官。
+            挑好想去玩耍的场景出发吧，进入关卡后随时能点「回大厅」切换！
           </p>
         </div>
 
@@ -168,13 +175,13 @@ export function StudioLobby({
               </p>
             </div>
 
-            {/* 演示/排练模式下，主题选择作为“副本岛屿卡片”体面地放在大厅里，绝不挂在创作右上角 */}
+            {/* 演示/排练模式下，主题选择作为带封面的实体绘本贴纸卡呈现 */}
             {isRehearsal ? (
               <div className="space-y-2">
-                <div className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider">
-                  选择本场体验的主题岛屿（演示模式可自由切换）
+                <div className="text-[11px] font-extrabold text-slate-500">
+                  挑选今天想挑战的主题岛屿
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {LOBBY_THEMES.map((item) => {
                     const selected = activeTemplate.code === item.code;
                     return (
@@ -182,15 +189,28 @@ export function StudioLobby({
                         key={item.code}
                         type="button"
                         onClick={() => onSelectTheme(item.code)}
-                        className={`p-3 rounded-2xl border-2 text-left transition ${
+                        className={`rounded-2xl overflow-hidden border-2 text-left transition group ${
                           selected
-                            ? 'bg-orange-50 border-orange-400 shadow-[0_3px_0_#fb923c]'
-                            : 'bg-sky-50/50 border-sky-100 hover:border-sky-300'
+                            ? 'bg-orange-50 border-orange-400 shadow-[0_4px_0_#fb923c] -translate-y-0.5'
+                            : 'bg-white border-sky-100 hover:border-sky-300 hover:-translate-y-0.5'
                         }`}
                       >
-                        <div className="text-[10px] font-black text-orange-700">{item.badge}</div>
-                        <div className="text-xs font-extrabold text-slate-800 mt-0.5 leading-snug">
-                          {item.shortTitle}
+                        <div className="relative h-14 w-full overflow-hidden bg-slate-100">
+                          <img
+                            src={item.cover}
+                            alt={item.shortTitle}
+                            className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                          />
+                          <span
+                            className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-gradient-to-r ${item.accent} text-white text-[9px] font-black shadow-xs`}
+                          >
+                            {item.badge}
+                          </span>
+                        </div>
+                        <div className="px-2.5 py-2">
+                          <div className="text-xs font-black text-slate-800 leading-snug truncate">
+                            {item.shortTitle}
+                          </div>
                         </div>
                       </button>
                     );
@@ -201,10 +221,10 @@ export function StudioLobby({
               <div className="p-3.5 rounded-2xl bg-sky-50/75 border border-sky-200/80 flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 font-bold text-sky-900">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>正式课堂任务已锁定：{activeTemplate.tag} · 自主思考无代劳模式</span>
+                  <span>本场挑战已开启：{activeTemplate.tag} · 自己指挥 AI 完成大作</span>
                 </div>
                 <span className="font-mono text-[11px] font-bold text-sky-700 shrink-0">
-                  档案 {seat.anonCode}
+                  小导演号 {seat.anonCode}
                 </span>
               </div>
             )}
@@ -245,7 +265,7 @@ export function StudioLobby({
             <div>
               <h2 className="text-xl font-black text-slate-800">逛逛全班小伙伴的脑洞</h2>
               <p className="text-xs font-medium text-slate-500 mt-1 leading-relaxed">
-                看看大家怎样驯服 AI，送出 1 枚正向赞赏贴纸和 1 个好奇问题（零排行榜、零自由文字干扰）。
+                看看大家怎样指挥 AI 改作品，挑 1 枚鼓励贴纸和 1 个好奇小问题送给小伙伴！
               </p>
             </div>
 
@@ -297,6 +317,9 @@ export function StudioLobby({
           </button>
         </div>
       </section>
+
+      {/* 剧场拓展角：即将解锁的俱乐部新副本（锁定预告） */}
+      <FeatureWorldHub preset="club" />
     </div>
   );
 }

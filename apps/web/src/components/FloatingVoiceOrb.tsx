@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDown, Ear, Mic, ShieldAlert, SlidersHorizontal, Square, X } from 'lucide-react';
 import type { RtCaptureMode } from '@kid-director/shared';
 import type { MicCapabilityMode } from '@/lib/rt-voice/audio-engine';
@@ -49,6 +49,15 @@ export function FloatingVoiceOrb({
   onDismissNotice,
 }: FloatingVoiceOrbProps) {
   const [httpHintDismissed, setHttpHintDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!voiceDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onToggleDrawer();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [voiceDrawerOpen, onToggleDrawer]);
 
   const isPlainHttpRemote =
     micMode === 'http_insecure_fallback' &&
@@ -152,15 +161,15 @@ export function FloatingVoiceOrb({
         </div>
       )}
 
-      {/* 4. 主悬浮闪电猫实时语音胶囊 */}
-      <div className="pointer-events-auto flex items-center gap-2 p-1.5 pr-2 rounded-full bg-white/95 backdrop-blur-xl border-2 border-white shadow-[0_14px_34px_rgba(30,58,108,0.2)]">
+      {/* 4. 主悬浮闪电猫实时语音胶囊（暖白/琥珀光感浮岛，融入绘本浅色画布） */}
+      <div className="pointer-events-auto flex items-center gap-2 p-1.5 pr-2 rounded-full bg-gradient-to-r from-white/95 via-[#fffdf8]/95 to-[#fff6ea]/95 backdrop-blur-xl border-2 border-amber-200/80 shadow-[0_14px_34px_rgba(234,88,12,0.16),0_4px_0_rgba(253,186,116,0.45)]">
         {/* 3D 闪电猫头像 + 实时连线绿点 */}
         <button
           type="button"
           onClick={onToggleDrawer}
           aria-label="展开或收起闪电猫语音面板"
           title="点击展开快捷指令与语音控制台"
-          className="relative w-11 h-11 rounded-full overflow-hidden border-2 border-sky-100 bg-sky-50 shrink-0 hover:scale-105 transition"
+          className="relative w-11 h-11 rounded-full overflow-hidden border-2 border-white shadow-sm bg-sky-50 shrink-0 hover:scale-105 transition"
         >
           <img
             src={micActive ? '/mascots/director-listening.jpg' : '/mascots/director-hero.jpg'}
@@ -189,11 +198,15 @@ export function FloatingVoiceOrb({
               if (micActive) onStopMic(true);
             }}
             className={`btn-game h-10 px-4 rounded-full text-xs font-black inline-flex items-center gap-2 select-none touch-none ${
-              micActive ? 'btn-game-orange' : 'btn-game-ink'
+              micActive ? 'btn-game-orange' : 'btn-game-cream'
             }`}
             title="按住说话，松开发送给闪电猫"
           >
-            {micActive ? <Ear className="w-4 h-4 animate-bounce" /> : <Mic className="w-4 h-4" />}
+            {micActive ? (
+              <Ear className="w-4 h-4 animate-bounce" />
+            ) : (
+              <Mic className="w-4 h-4 text-orange-600" />
+            )}
             <span>{micActive ? '正在听 · 松开发送' : '按住和闪电猫说'}</span>
           </button>
         ) : (
@@ -201,11 +214,15 @@ export function FloatingVoiceOrb({
             type="button"
             onClick={() => void handleToggleMic()}
             className={`btn-game h-10 px-4 rounded-full text-xs font-black inline-flex items-center gap-2 ${
-              micActive ? 'btn-game-orange' : 'btn-game-ink'
+              micActive ? 'btn-game-orange' : 'btn-game-cream'
             }`}
             title={micActive ? '点击结束收音并发送' : '点击开始和闪电猫实时语音对话'}
           >
-            {micActive ? <Ear className="w-4 h-4 animate-bounce" /> : <Mic className="w-4 h-4" />}
+            {micActive ? (
+              <Ear className="w-4 h-4 animate-bounce" />
+            ) : (
+              <Mic className="w-4 h-4 text-orange-600" />
+            )}
             <span>
               {micActive
                 ? vadSpeaking
