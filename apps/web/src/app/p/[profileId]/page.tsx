@@ -714,7 +714,7 @@ export default function ParentArchivePage() {
                       <span className="font-mono text-[11px] opacity-85 shrink-0">NO.0{idx + 1}</span>
                       <span
                         title={item.creation.title}
-                        className="max-w-[78px] sm:max-w-[168px] truncate"
+                        className="max-w-[54px] sm:max-w-[168px] truncate"
                       >
                         {item.creation.title}
                       </span>
