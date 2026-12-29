@@ -542,7 +542,7 @@ export class HomeRealtimeGateway {
               type: 'home:message',
               message: makeMsg({
                 who: 'ai',
-                tag: `后台任务回报 · ${updated.jobRef}`,
+                tag: '闪电猫魔法完成',
                 text: updated.result.summaryText,
                 jobRef: updated.jobRef,
               }),
@@ -558,7 +558,7 @@ export class HomeRealtimeGateway {
         type: 'home:message',
         message: makeMsg({
           who: 'ai',
-          tag: `Tool Preamble · ${job.jobRef}`,
+          tag: '闪电猫正在施法',
           text: job.preambleText,
           jobRef: job.jobRef,
         }),

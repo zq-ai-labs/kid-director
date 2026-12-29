@@ -149,17 +149,42 @@ export function processFeynmanTurn(
     };
   }
 
-  // 检测孩子是否自己完成了第 2 步或第 3 步讲解
-  const mentionedSpeedSum = /100|60\s*\+\s*40|六十加四十|合走|一共靠近/.test(text);
-  const mentionedDivisionOrFinal = /500\s*[÷/除以]\s*100|等于\s*5|5\s*分钟|五分钟/.test(text);
+  // 按当前白板主题精准推进第 2 / 第 3 步提示语，彻底杜绝跨学科串台（如鸡兔同笼出现“500米相遇点”）
+  const title = currentBoard.topicTitle;
+  const isChickenRabbit = title.includes('鸡兔同笼');
+  const isCircuit = title.includes('串联') || title.includes('并联') || title.includes('科学');
+  const isPoetry = title.includes('古诗') || title.includes('春风');
 
-  if (mentionedDivisionOrFinal || currentBoard.step === 2) {
-    const solved = mentionedDivisionOrFinal || currentBoard.step >= 2;
+  const mentionedStep3 = isChickenRabbit
+    ? /4\s*只兔|6\s*只鸡|8\s*[÷/除以]\s*2|除以\s*2/.test(text)
+    : isCircuit
+      ? /并联|独立支路|互不影响/.test(text) && currentBoard.step >= 2
+      : isPoetry
+        ? /生机|动态|思乡|回家|画面感/.test(text) && currentBoard.step >= 2
+        : /500\s*[÷/除以]\s*100|等于\s*5|5\s*分钟|五分钟/.test(text);
+
+  if (mentionedStep3 || currentBoard.step === 2) {
+    const solved = mentionedStep3 || currentBoard.step >= 2;
+    const step3Hint = isChickenRabbit
+      ? '太棒啦小老师！你完全用自己的「抬脚假设法」拆解出了规律：多出的腿数 ÷ 每只差值 = 兔子只数！'
+      : isCircuit
+        ? '太酷了科学小老师！你讲透了并联电路的核心秘密：每盏灯都有独立小路，拆掉一盏另一盏照常亮！'
+        : isPoetry
+          ? '好细腻的小诗人！你讲透了「绿」字的炼字魔力：把颜色变成动作，瞬间吹绿了整片江南！'
+          : '太棒了！你完全靠自己画图拆解出了规律：总距离 ÷ 速度和 = 相遇时间！';
+    const step3Reply = isChickenRabbit
+      ? '太厉害了小老师，你用抬脚魔法讲得超清楚！记住你的好方法：先假设全是鸡，再把多出来的腿分给兔子，以后这类题一眼就能秒解！'
+      : isCircuit
+        ? '科学小老师讲得太棒啦！并联电路就像给每个小灯泡修了专属车道，互不干扰，这正是家里电灯的设计原理！'
+        : isPoetry
+          ? '哇，你简直是小小诗词鉴赏家！一个「绿」字把春风吹拂、青草变绿的动态画面全写活了！'
+          : '太厉害了小老师，你完全靠自己讲透了！记住你刚才总结的方法：先算每分钟合走多少，再用总距离去除它，以后遇到相遇问题画条线段图就秒懂！';
+
     const nextBoard: FeynmanBoardState = {
       ...currentBoard,
       step: 3,
       solvedByChild: solved,
-      visualHint: '太棒了！你完全靠自己画图拆解出了规律：总距离 ÷ 速度和 = 相遇时间！',
+      visualHint: step3Hint,
       segmentDiagram: currentBoard.segmentDiagram
         ? {
             ...currentBoard.segmentDiagram,
@@ -171,44 +196,44 @@ export function processFeynmanTurn(
     };
     return {
       board: nextBoard,
-      replyText: sanitizeFeynmanResponse(
-        '太厉害了小老师，你完全靠自己讲透了！记住你刚才总结的方法：先算每分钟合走多少，再用总距离去除它，以后遇到相遇问题画条线段图就秒懂！'
-      ),
+      replyText: sanitizeFeynmanResponse(step3Reply),
       tag: '费曼通关成就 · 独立攻克',
       blockedCheat: false,
     };
   }
 
-  if (mentionedSpeedSum || currentBoard.step === 1) {
-    const nextBoard: FeynmanBoardState = {
-      ...currentBoard,
-      step: 2,
-      visualHint: '思路超清晰！相遇点已经点亮在白板上了，接下来 500 米和每分钟 100 米该做什么运算呢？',
-      segmentDiagram: currentBoard.segmentDiagram
-        ? {
-            ...currentBoard.segmentDiagram,
-            totalLabel: '总距离 500 米 · 两人每分钟合走 (60 + 40) = 100 米',
-            meetingProgress: 60,
-            showMeetingPoint: true,
-          }
-        : undefined,
-    };
-    return {
-      board: nextBoard,
-      replyText: sanitizeFeynmanResponse(
-        '讲得太清楚啦！他俩每分钟确实合起来靠近 100 米，我已经把相遇点标在右边的线段图上了。那一共相距 500 米，要走几个 100 米才能碰面呢？'
-      ),
-      tag: '费曼导师点赞 · 进度 2/3',
-      blockedCheat: false,
-    };
-  }
+  const step2Hint = isChickenRabbit
+    ? '抬脚魔法点亮啦！地上多出的 8 条腿都是兔子的，每只兔子比鸡多 2 条腿，接下来怎么算出几只兔子呢？'
+    : isCircuit
+      ? '电路思路超清楚！串联只有一条单行道，那如果要让两盏灯各自独立发光，该怎么连出两条分岔支路呢？'
+      : isPoetry
+        ? '画面感已经跃然纸上啦！除了颜色变化，「绿」字还能衬托出诗人看着江南春色时怎样的心情呢？'
+        : '思路超清晰！相遇点已经点亮在白板上了，接下来 500 米和每分钟 100 米该做什么运算呢？';
+  const step2Reply = isChickenRabbit
+    ? '讲得太清楚啦！10 只动物全抬起 2 条腿后，地上果然还多出 8 条腿，这些全是兔子的！那每只兔子多 2 条腿，能算出几只兔子呢？'
+    : isCircuit
+      ? '分析得很准！串联断一处全灭，我已经把分岔电路画在右边白板上了。那怎么接才能让两颗灯泡互不影响呢？'
+      : isPoetry
+        ? '这个观察真敏锐！「绿」字一下就把春天生机吹活了。再想想，它还悄悄藏着诗人什么样的心情呢？'
+        : '讲得太清楚啦！他俩每分钟确实合起来靠近 100 米，我已经把相遇点标在右边的线段图上了。那一共相距 500 米，要走几个 100 米才能碰面呢？';
 
+  const nextBoard: FeynmanBoardState = {
+    ...currentBoard,
+    step: 2,
+    visualHint: step2Hint,
+    segmentDiagram: currentBoard.segmentDiagram
+      ? {
+          ...currentBoard.segmentDiagram,
+          totalLabel: '总距离 500 米 · 两人每分钟合走 (60 + 40) = 100 米',
+          meetingProgress: 60,
+          showMeetingPoint: true,
+        }
+      : undefined,
+  };
   return {
-    board: currentBoard,
-    replyText: sanitizeFeynmanResponse(
-      '这个观察很仔细！顺着你的想法，再告诉我一下：小明和小红每分钟一共把距离缩短了多少米？'
-    ),
-    tag: '费曼导师启发追问',
+    board: nextBoard,
+    replyText: sanitizeFeynmanResponse(step2Reply),
+    tag: '闪电猫费曼导师 · 第 2 步',
     blockedCheat: false,
   };
 }

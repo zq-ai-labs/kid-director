@@ -1899,7 +1899,7 @@ export default function HomeCompanionPage() {
               <div className="flex items-center gap-2 min-w-0">
                 <Sparkles className="w-4 h-4 text-orange-500 shrink-0" />
                 <span className="text-sm font-black text-slate-800 truncate">
-                  {activeJob.result.title} · 全屏安全畅玩沙箱
+                  {activeJob.result.title} · 全屏畅玩模式
                 </span>
               </div>
               <button

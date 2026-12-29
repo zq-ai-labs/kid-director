@@ -606,6 +606,23 @@ describe('KidDirector Core Engine & Guardrails', () => {
     const cheatCheck = processFeynmanTurn(rabbitBoard, '你直接告诉我鸡和兔各有几只答案吧');
     assert.equal(cheatCheck.blockedCheat, true);
 
+    // 跨学科 Step 2/3 提示语隔离校验（严禁鸡兔同笼/电路/古诗串台出现“500米/相遇点”）
+    const rabbitStep2 = processFeynmanTurn(rabbitBoard, '如果 10 只小动物全都是鸡，多出了 8 只脚！');
+    assert.equal(rabbitStep2.board.step, 2);
+    assert.ok(rabbitStep2.board.visualHint.includes('兔子'));
+    assert.ok(!rabbitStep2.board.visualHint.includes('500'));
+    assert.ok(!rabbitStep2.board.visualHint.includes('相遇点'));
+
+    const circuitStep2 = processFeynmanTurn(circuitBoard, '串联只有一条路，拧松一颗灯泡就全灭了！');
+    assert.equal(circuitStep2.board.step, 2);
+    assert.ok(circuitStep2.board.visualHint.includes('串联'));
+    assert.ok(!circuitStep2.board.visualHint.includes('500'));
+
+    const poetryStep2 = processFeynmanTurn(poetryBoard, '绿字把形容词变成动词，画面一下子就有春天色彩！');
+    assert.equal(poetryStep2.board.step, 2);
+    assert.ok(poetryStep2.board.visualHint.includes('绿'));
+    assert.ok(!poetryStep2.board.visualHint.includes('500'));
+
     // 4. 数据库 WAL 模式与高频索引存在性校验
     const idxRows = db.db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'")

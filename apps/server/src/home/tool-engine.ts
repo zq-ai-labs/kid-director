@@ -39,11 +39,11 @@ interface ActiveJobHandle {
 }
 
 const PREAMBLE_BY_TOOL: Record<HomeAllowedTool, string> = {
-  create_or_revise_artwork: '好有画面感的想法！我这就让后台安全画室帮你按草图绘制，先陪你聊两秒钟。',
+  create_or_revise_artwork: '好有画面感的想法！我这就让魔法画室帮你按草图绘制，先陪你聊两秒钟。',
   generate_sandbox_webapp:
-    '太棒的产品规则设计！我这就请后台受控白名单沙箱帮你构建互动小网页，过程随时可以打断我改主意哦。',
+    '太棒的玩法规则设计！我这就请魔法创作台帮你搭好互动小网页，过程随时可以打断我改主意哦。',
   feynman_quiz_board: '收到！我马上把你的思路画到右边的费曼白板上，咱们一步步来拆解。',
-  publish_to_growth_archive: '太赞了！我马上把这份居家共创作品整理同步到你的统一成长档案里。',
+  publish_to_growth_archive: '太赞了！我马上把这份居家共创作品整理同步到你的成长画册里。',
 };
 
 function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
@@ -172,7 +172,7 @@ export class HomeToolEngine {
       status: 'running',
       preambleText,
       progressPercent: 15,
-      progressLabel: `白名单校验通过：${params.toolName}（零本地文件访问）`,
+      progressLabel: '闪电猫正在施法拼装中...',
       prompt: params.prompt,
       steeringNote: params.steeringNote,
       createdAt: now,
@@ -341,7 +341,7 @@ export class HomeToolEngine {
 
       job.status = 'completed';
       job.progressPercent = 100;
-      job.progressLabel = `${job.jobRef} 已安全渲染就绪`;
+      job.progressLabel = '魔法作品已渲染就绪';
       job.updatedAt = new Date().toISOString();
 
       this.db.recordHomeUsage(params.sessionId, {

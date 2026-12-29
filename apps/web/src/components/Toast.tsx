@@ -23,8 +23,9 @@ export function ToastBanner({ message }: { message: string | null }) {
       }`}
     >
       {message && (
-        <div className="px-4 py-2 rounded-full bg-[#18181B] text-white text-xs font-medium shadow-xl tracking-wide whitespace-nowrap max-w-[92vw] truncate">
-          {message}
+        <div className="px-4 py-2.5 rounded-full bg-white/95 backdrop-blur-md border-2 border-amber-200 text-slate-800 text-xs font-extrabold shadow-[0_12px_28px_rgba(30,58,108,0.16)] tracking-wide whitespace-nowrap max-w-[92vw] truncate inline-flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" />
+          <span className="truncate">{message}</span>
         </div>
       )}
     </div>

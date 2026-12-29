@@ -485,7 +485,7 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
       );
       return {
         replyText: sanitizeFeynmanResponse(rawReply),
-        tag: `DeepSeek 费曼导师 · 第 ${input.feynmanStep ?? 1} 步`,
+        tag: `闪电猫费曼导师 · 第 ${input.feynmanStep ?? 1} 步`,
         provider: 'sub2api',
       };
     }
@@ -507,7 +507,7 @@ export class Sub2ApiModelAdapter implements ModelAdapter {
 
     return {
       replyText: rawReply.trim(),
-      tag: `${this.llmModel} 伴学导师`,
+      tag: '闪电猫创意导师',
       provider: 'sub2api',
     };
   }

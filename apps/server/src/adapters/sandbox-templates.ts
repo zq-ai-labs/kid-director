@@ -153,12 +153,19 @@ export function buildLionRiddleSandboxHtml(options: {
   customRule?: string;
 }): string {
   const themeBg = options.goldenFireworks
-    ? 'linear-gradient(160deg, #1b130a 0%, #2d1b0e 60%, #18120c 100%)'
-    : 'linear-gradient(160deg, #16181f 0%, #261b18 60%, #14161c 100%)';
-  const accent = options.goldenFireworks ? '#F59E0B' : '#E06D3B';
-  const badgeText = options.goldenFireworks
+    ? 'radial-gradient(circle at 20% 15%, #fef08a 0%, #f59e0b 28%, #b91c1c 75%, #7f1d1d 100%)'
+    : 'radial-gradient(circle at 18% 12%, #fffbeb 0%, #ffedd5 42%, #fed7aa 100%)';
+  const isGolden = options.goldenFireworks;
+  const accent = isGolden ? '#F59E0B' : '#EA580C';
+  const textColor = isGolden ? '#FFFBEB' : '#1E293B';
+  const mutedText = isGolden ? 'rgba(255,251,235,0.82)' : '#64748B';
+  const cardBg = isGolden ? 'rgba(69,10,10,0.68)' : 'rgba(255,255,255,0.92)';
+  const cardBorder = isGolden ? 'rgba(253,224,71,0.45)' : 'rgba(251,146,60,0.35)';
+  const optBg = isGolden ? 'rgba(255,255,255,0.12)' : '#FFF7ED';
+  const optBorder = isGolden ? 'rgba(253,224,71,0.35)' : '#FDBA74';
+  const badgeText = isGolden
     ? 'V2 · 已响应语音打断：金色烟花版'
-    : 'V1 · 由纸面醒狮草图异步构建';
+    : 'V1 · 由你的纸面醒狮草图变身而来';
   const safeRule = (options.customRule || '答错绝不直接报答案，而是点亮 1 条醒狮小线索！')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
@@ -171,24 +178,24 @@ export function buildLionRiddleSandboxHtml(options: {
 <title>醒狮新春猜灯谜 · KidDirector Home</title>
 <style>
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
-  body { margin: 0; padding: 18px; min-height: 100vh; background: ${themeBg}; color: #F4F4F6; display: flex; align-items: center; justify-content: center; }
-  .shell { width: 100%; max-width: 520px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); border-radius: 22px; padding: 20px; backdrop-filter: blur(12px); }
-  .top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-bottom: 12px; gap: 8px; flex-wrap: wrap; }
-  .pill { background: ${accent}26; color: ${accent}; border: 1px solid ${accent}66; padding: 4px 10px; border-radius: 999px; font-weight: 600; }
-  .score { font-family: ui-monospace, monospace; color: #FCD34D; font-weight: 700; }
-  .fireworks { display: flex; justify-content: center; gap: 8px; margin-bottom: 12px; }
-  .spark { width: 8px; height: 8px; border-radius: 999px; background: ${accent}; opacity: 0.85; animation: pulse 1.2s infinite ease-in-out; }
-  .spark:nth-child(2) { animation-delay: 0.2s; background: #FCD34D; }
-  .spark:nth-child(3) { animation-delay: 0.4s; background: #F97316; }
-  @keyframes pulse { 0%,100% { transform: scale(0.7); opacity: 0.4; } 50% { transform: scale(1.35); opacity: 1; } }
-  .riddle { font-size: 16px; font-weight: 600; line-height: 1.55; margin: 0 0 10px; }
-  .rule { font-size: 11px; color: rgba(255,255,255,0.68); margin: 0 0 14px; }
-  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .opt { padding: 11px 10px; border-radius: 13px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.08); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.15s; }
-  .opt:hover { border-color: ${accent}; background: ${accent}22; }
-  .clue-box { display: none; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: ${accent}1F; border: 1px dashed ${accent}; font-size: 12px; color: #FDE68A; line-height: 1.5; }
-  .msg { margin-top: 10px; font-size: 12px; min-height: 18px; color: #FDE68A; font-weight: 600; }
-  .next { display: none; margin-top: 10px; padding: 8px 16px; border: none; border-radius: 10px; background: ${accent}; color: #18181B; font-size: 12px; font-weight: 700; cursor: pointer; }
+  body { margin: 0; padding: 20px; min-height: 100vh; background: ${themeBg}; color: ${textColor}; display: flex; align-items: center; justify-content: center; }
+  .shell { width: 100%; max-width: 600px; background: ${cardBg}; border: 2px solid ${cardBorder}; border-radius: 26px; padding: 24px; backdrop-filter: blur(12px); box-shadow: 0 18px 40px rgba(154,52,18,0.16); }
+  .top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 14px; gap: 8px; flex-wrap: wrap; }
+  .pill { background: ${isGolden ? 'rgba(245,158,11,0.25)' : '#FFF7ED'}; color: ${isGolden ? '#FDE68A' : '#C2410C'}; border: 1.5px solid ${accent}66; padding: 5px 12px; border-radius: 999px; font-weight: 800; }
+  .score { font-family: ui-monospace, monospace; color: ${isGolden ? '#FDE047' : '#EA580C'}; font-weight: 800; font-size: 13px; }
+  .fireworks { display: flex; justify-content: center; gap: 8px; margin-bottom: 14px; }
+  .spark { width: 9px; height: 9px; border-radius: 999px; background: ${accent}; opacity: 0.9; animation: pulse 1.2s infinite ease-in-out; }
+  .spark:nth-child(2) { animation-delay: 0.2s; background: #F59E0B; }
+  .spark:nth-child(3) { animation-delay: 0.4s; background: #EF4444; }
+  @keyframes pulse { 0%,100% { transform: scale(0.7); opacity: 0.45; } 50% { transform: scale(1.35); opacity: 1; } }
+  .riddle { font-size: 18px; font-weight: 800; line-height: 1.6; margin: 0 0 10px; }
+  .rule { font-size: 12px; color: ${mutedText}; margin: 0 0 16px; font-weight: 600; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .opt { padding: 13px 12px; border-radius: 16px; border: 2px solid ${optBorder}; background: ${optBg}; color: ${textColor}; font-size: 14px; font-weight: 800; cursor: pointer; transition: 0.15s; box-shadow: 0 3px 0 ${isGolden ? 'rgba(0,0,0,0.28)' : '#FED7AA'}; }
+  .opt:hover { border-color: ${accent}; transform: translateY(-1px); }
+  .clue-box { display: none; margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: ${isGolden ? 'rgba(245,158,11,0.22)' : '#FEF3C7'}; border: 1.5px dashed ${accent}; font-size: 13px; color: ${isGolden ? '#FEF08A' : '#92400E'}; font-weight: 700; line-height: 1.5; }
+  .msg { margin-top: 12px; font-size: 13px; min-height: 20px; color: ${isGolden ? '#FDE68A' : '#C2410C'}; font-weight: 700; }
+  .next { display: none; margin-top: 12px; padding: 10px 18px; border: none; border-radius: 14px; background: ${accent}; color: #FFFFFF; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 #9A3412; }
 </style>
 </head>
 <body>
