@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Mic, Pause, Play, Sparkles, Square, Volume2 } from 'lucide-react';
 import type { TemplateCode } from '@kid-director/shared';
 import { api, resolveMediaUrl } from '@/lib/api';
+import { acquireMicChannel, releaseMicChannel } from '@/lib/rt-voice/mic-mutex';
 
 interface SpeechRecognitionEventLike {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -138,15 +139,42 @@ export function VoiceDictationDisc({
 
   const stopRecording = () => {
     if (recogRef.current) {
-      recogRef.current.stop();
+      try {
+        recogRef.current.stop();
+      } catch {
+        // ignore
+      }
       recogRef.current = null;
     }
     if (mediaRecRef.current && mediaRecRef.current.state !== 'inactive') {
-      mediaRecRef.current.stop();
+      try {
+        mediaRecRef.current.stop();
+      } catch {
+        // ignore
+      }
       mediaRecRef.current = null;
     }
+    releaseMicChannel('studio-dictation');
     setRecording(false);
   };
+
+  // V3-1 失焦 / 退后台 / 卸载时强制释放麦克风轨道
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') stopRecording();
+    };
+    const onBlur = () => {
+      if (recogRef.current || mediaRecRef.current) stopRecording();
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('blur', onBlur);
+      stopRecording();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const startServerAudioFallback = async () => {
     if (
@@ -226,6 +254,8 @@ export function VoiceDictationDisc({
     }
 
     const Ctor = getSpeechRecognitionCtor();
+    // V3-1 全局双麦互斥：抢占麦克风前先释放闪电猫实时语音或其他麦轨
+    acquireMicChannel('studio-dictation', stopRecording);
     if (!Ctor) {
       void startServerAudioFallback();
       return;
@@ -252,6 +282,7 @@ export function VoiceDictationDisc({
       recog.onerror = () => {
         setRecording(false);
         recogRef.current = null;
+        releaseMicChannel('studio-dictation');
         setLiveHint('未检测到麦克风权限，已用儿童口语示例演示纠偏');
         onTranscript(sampleText, true);
       };
@@ -259,6 +290,7 @@ export function VoiceDictationDisc({
       recog.onend = () => {
         setRecording(false);
         recogRef.current = null;
+        releaseMicChannel('studio-dictation');
         if (collectedRef.current) {
           onTranscript(collectedRef.current, false);
           setLiveHint('识别完成，请和质检官一起核对右侧文字！');
@@ -404,9 +436,20 @@ export function VoiceDeclarationBar({
     if (recording) {
       recorderRef.current?.stop();
       if (timerRef.current) clearInterval(timerRef.current);
+      releaseMicChannel('studio-declaration');
       setRecording(false);
       return;
     }
+
+    acquireMicChannel('studio-declaration', () => {
+      try {
+        recorderRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      if (timerRef.current) clearInterval(timerRef.current);
+      setRecording(false);
+    });
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -421,6 +464,7 @@ export function VoiceDeclarationBar({
 
       mr.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
+        releaseMicChannel('studio-declaration');
         const blob = new Blob(chunksRef.current, { type: mr.mimeType || 'audio/webm' });
         const reader = new FileReader();
         reader.onloadend = () => {

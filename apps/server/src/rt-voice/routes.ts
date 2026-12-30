@@ -90,6 +90,7 @@ export function createRtVoiceRoutes(coordinator: RtVoiceCoordinator): Hono {
         imageDataUrl?: string;
         qualityScore?: number;
         faceDetectedLocal?: boolean;
+        allowFaintOverride?: boolean;
         targetSeatId?: string;
       };
       if (!body.sessionId) {
@@ -101,6 +102,7 @@ export function createRtVoiceRoutes(coordinator: RtVoiceCoordinator): Hono {
         imageDataUrl: body.imageDataUrl,
         qualityScore: body.qualityScore,
         faceDetectedLocal: body.faceDetectedLocal,
+        allowFaintOverride: body.allowFaintOverride,
         targetSeatId: body.targetSeatId,
       });
       c.header('Cache-Control', 'no-store');

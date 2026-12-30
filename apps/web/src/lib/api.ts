@@ -1,10 +1,12 @@
 import type {
   AdminSystemSummary,
+  AgeBand,
   AiProviderName,
   AsrCorrectionResult,
   ClassSession,
   ClassroomInsightsResponse,
   ClassroomMode,
+  CoachTurnEnvelope,
   ConstraintCheckState,
   CourseTemplate,
   CreationVersion,
@@ -18,6 +20,7 @@ import type {
   InspirationResponse,
   LiveEasterEggResponse,
   ParentGrowthSummaryResponse,
+  ParentTrustSummary,
   PeerFeedbackItem,
   PeerQuestionCode,
   PeerReactionCode,
@@ -86,7 +89,8 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code?: string,
     public readonly coachPrompt?: string,
-    public readonly checklist?: string[]
+    public readonly checklist?: string[],
+    public readonly coach?: CoachTurnEnvelope
   ) {
     super(message);
     this.name = 'ApiError';
@@ -110,7 +114,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       res.status,
       typeof data.code === 'string' ? data.code : undefined,
       typeof data.coachPrompt === 'string' ? data.coachPrompt : undefined,
-      Array.isArray(data.checklist) ? (data.checklist as string[]) : undefined
+      Array.isArray(data.checklist) ? (data.checklist as string[]) : undefined,
+      data.coach && typeof data.coach === 'object' ? (data.coach as CoachTurnEnvelope) : undefined
     );
   }
   return data as T;
@@ -444,6 +449,23 @@ export const api = {
 
   getHomeBootstrap: (profileCode: string) =>
     request<HomeBootstrapState>(`/api/home/bootstrap/${encodeURIComponent(profileCode)}`),
+
+  updateProfileAgeBand: (codeOrId: string, ageBand: AgeBand) =>
+    request<{ profile: GrowthArchiveView['profile'] }>(
+      `/api/profiles/${encodeURIComponent(codeOrId)}/age-band`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ ageBand }),
+      }
+    ),
+
+  getParentTrustSummary: (profileCode: string, parentToken: string) =>
+    request<{ trust: ParentTrustSummary }>(
+      `/api/home/trust/${encodeURIComponent(profileCode)}`,
+      {
+        headers: { Authorization: `Bearer ${parentToken}` },
+      }
+    ),
 
   verifyParentPin: (profileCode: string, pin: string) =>
     request<{ ok: boolean; parentToken: string; expiresAt: string; guardrails: HomeGuardrailSettings }>(

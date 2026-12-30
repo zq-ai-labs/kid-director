@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Camera,
   Ear,
@@ -30,7 +30,7 @@ import type {
   RtVoiceProfileConfig,
 } from '@kid-director/shared';
 import type { MicCapabilityMode } from '@/lib/rt-voice/audio-engine';
-import { sharedCameraHub } from '@/lib/rt-voice/camera-hub';
+import { sharedCameraHub, type LivePreviewInspection } from '@/lib/rt-voice/camera-hub';
 
 interface RtVoiceControlBarProps {
   product: 'class' | 'home';
@@ -48,10 +48,13 @@ interface RtVoiceControlBarProps {
   micMode: MicCapabilityMode;
   micActive: boolean;
   vadSpeaking: boolean;
+  aiSpeaking?: boolean;
+  thinking?: boolean;
+  rmsLevel?: number;
   timeline: RtTimelineEntry[];
   jobs: RtAsyncJobState[];
   lastNotice: string | null;
-  quickChips?: Array<{ label: string; text: string }>;
+  quickChips?: Array<{ label: string; text: string; mode?: 'send' | 'draft' }>;
   showCaptureC1?: boolean;
   onClose?: () => void;
   onClearNotice: () => void;
@@ -59,7 +62,9 @@ interface RtVoiceControlBarProps {
   onResumeControl: (mode: Exclude<RtControlMode, 'hand_off'>) => void;
   onStartMic: () => Promise<{ ok: boolean; reason?: string }>;
   onStopMic: (commit?: boolean) => void;
+  onCancelMic?: () => void;
   onSendUtterance: (text: string) => void;
+  onDraftChipClick?: (text: string) => void;
   onBargeIn: () => void;
   onRecallTimeline: () => void;
   onPurgePrivacy: (switchPrincipal?: boolean) => Promise<void>;
@@ -67,6 +72,7 @@ interface RtVoiceControlBarProps {
     imageDataUrl?: string;
     qualityScore: number;
     faceDetectedLocal: boolean;
+    allowFaintOverride?: boolean;
   }) => Promise<RtCaptureResponse | null>;
   onCapturedImageAccepted?: (resp: RtCaptureResponse) => void;
 }
@@ -107,6 +113,9 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
     micMode,
     micActive,
     vadSpeaking,
+    aiSpeaking = false,
+    thinking = false,
+    rmsLevel = 0,
     timeline,
     lastNotice,
     quickChips = [],
@@ -117,7 +126,9 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
     onResumeControl,
     onStartMic,
     onStopMic,
+    onCancelMic,
     onSendUtterance,
+    onDraftChipClick,
     onBargeIn,
     onRecallTimeline,
     onPurgePrivacy,
@@ -130,9 +141,14 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
   const [showTimeline, setShowTimeline] = useState(false);
   const [showC1Modal, setShowC1Modal] = useState(false);
   const [c1PreviewError, setC1PreviewError] = useState<string | null>(null);
+  const [c1LiveHint, setC1LiveHint] = useState<LivePreviewInspection | null>(null);
+  const [c1FaceDetectorAvailable, setC1FaceDetectorAvailable] = useState(true);
+  const [c1ManualPaperConfirmed, setC1ManualPaperConfirmed] = useState(false);
+  const [c1CanFaintOverride, setC1CanFaintOverride] = useState(false);
   const [c1Busy, setC1Busy] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastPickedFileRef = useRef<File | null>(null);
 
   const effective = negotiation?.effective;
   const controlMode: RtControlMode = effective?.control ?? (product === 'class' ? 'guide_only' : 'auto');
@@ -142,14 +158,56 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
   const c1Allowed = effective?.camera.includes('C1') ?? false;
   const budgetPct = Math.min(100, Math.round((budget?.ratio ?? 0) * 100));
 
+  const closeC1Modal = () => {
+    sharedCameraHub.releaseAll();
+    setShowC1Modal(false);
+    setC1PreviewError(null);
+    setC1LiveHint(null);
+    setC1CanFaintOverride(false);
+    setC1ManualPaperConfirmed(false);
+    lastPickedFileRef.current = null;
+  };
+
+  // V3-4 预览期 500ms 复用 160×120 画布软体检 + 切页/失焦/Esc/卸载强制关镜零泄轨
+  useEffect(() => {
+    if (!showC1Modal) return;
+    const timer = window.setInterval(() => {
+      if (videoRef.current && sharedCameraHub.isCameraActive) {
+        const live = sharedCameraHub.inspectPreviewFrame(videoRef.current);
+        if (live) setC1LiveHint(live);
+      }
+    }, 500);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') closeC1Modal();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeC1Modal();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('keydown', onKeyDown);
+      sharedCameraHub.releaseAll();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showC1Modal]);
+
   const openC1Modal = async () => {
     setC1PreviewError(null);
+    setC1LiveHint(null);
+    setC1CanFaintOverride(false);
+    setC1ManualPaperConfirmed(false);
+    setC1FaceDetectorAvailable(sharedCameraHub.isLocalFaceDetectorAvailable());
     setShowC1Modal(true);
     const acquired = await sharedCameraHub.acquireForC1Preview();
     if ('error' in acquired) {
       setC1PreviewError(acquired.error);
       return;
     }
+    setC1FaceDetectorAvailable(acquired.faceDetectorAvailable);
     requestAnimationFrame(() => {
       if (videoRef.current) {
         videoRef.current.srcObject = acquired.stream;
@@ -158,22 +216,23 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
     });
   };
 
-  const closeC1Modal = () => {
-    sharedCameraHub.releaseAll();
-    setShowC1Modal(false);
-    setC1PreviewError(null);
-  };
-
-  const handleC1TakePhoto = async () => {
+  const handleC1TakePhoto = async (allowFaintOverride = false) => {
     if (!videoRef.current || c1Busy) return;
+    if (!c1FaceDetectorAvailable && !c1ManualPaperConfirmed) {
+      setC1PreviewError('当前浏览器暂不支持自动人脸检测，请先勾选下方「确认仅拍纸面草图」。');
+      return;
+    }
     setC1Busy(true);
+    setC1CanFaintOverride(false);
     try {
-      const inspection = await sharedCameraHub.captureAndInspect(videoRef.current);
+      const inspection = await sharedCameraHub.captureAndInspect(videoRef.current, { allowFaintOverride });
       if (!inspection.ok) {
         await onUploadCaptureC1({
           qualityScore: inspection.qualityScore,
           faceDetectedLocal: inspection.faceDetected,
+          allowFaintOverride,
         });
+        setC1CanFaintOverride(Boolean(inspection.canFaintOverride));
         setC1PreviewError(inspection.reason || '拍摄未通过质量或安全初筛');
         return;
       }
@@ -181,6 +240,7 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
         imageDataUrl: inspection.imageDataUrl,
         qualityScore: inspection.qualityScore,
         faceDetectedLocal: false,
+        allowFaintOverride,
       });
       if (resp?.status === 'accepted') {
         onCapturedImageAccepted?.(resp);
@@ -193,8 +253,14 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
     }
   };
 
-  const handleC1FilePicked = async (file: File) => {
+  const handleC1FilePicked = async (file: File, allowFaintOverride = false) => {
+    if (!c1FaceDetectorAvailable && !c1ManualPaperConfirmed) {
+      setC1PreviewError('请先勾选下方「确认画面仅含纸面草图（无人物入镜）」再上传照片。');
+      return;
+    }
+    lastPickedFileRef.current = file;
     setC1Busy(true);
+    setC1CanFaintOverride(false);
     try {
       const imgUrl = URL.createObjectURL(file);
       try {
@@ -204,12 +270,14 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
           el.onerror = () => reject(new Error('图片读取失败'));
           el.src = imgUrl;
         });
-        const inspection = await sharedCameraHub.captureAndInspect(img);
+        const inspection = await sharedCameraHub.captureAndInspect(img, { allowFaintOverride });
         if (!inspection.ok) {
           await onUploadCaptureC1({
             qualityScore: inspection.qualityScore,
             faceDetectedLocal: inspection.faceDetected,
+            allowFaintOverride,
           });
+          setC1CanFaintOverride(Boolean(inspection.canFaintOverride));
           setC1PreviewError(inspection.reason || '图片未通过质量或人脸安全初筛');
           return;
         }
@@ -217,6 +285,7 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
           imageDataUrl: inspection.imageDataUrl,
           qualityScore: inspection.qualityScore,
           faceDetectedLocal: false,
+          allowFaintOverride,
         });
         if (resp?.status === 'accepted') {
           onCapturedImageAccepted?.(resp);
@@ -239,8 +308,12 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
   };
 
   const handleCancelMic = () => {
-    onStopMic(false);
-    onBargeIn();
+    if (onCancelMic) {
+      onCancelMic();
+    } else {
+      onStopMic(false);
+      onBargeIn();
+    }
   };
 
   const handleSubmitQuickText = (e: React.FormEvent) => {
@@ -292,7 +365,7 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
                 type="button"
                 onPointerDown={() => void onStartMic()}
                 onPointerUp={() => onStopMic(true)}
-                onPointerCancel={() => onStopMic(false)}
+                onPointerCancel={() => handleCancelMic()}
                 onPointerLeave={() => {
                   if (micActive) onStopMic(true);
                 }}
@@ -305,7 +378,7 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
                     : '按住说话，松开发送（教室防串音）'
                 }
               >
-                {micActive ? <Ear className="w-4 h-4 animate-bounce" /> : <Mic className="w-4 h-4" />}
+                {micActive ? <Ear className="w-5 h-5" /> : <Mic className="w-4 h-4" />}
                 <span>{micActive ? '正在听，松开发送...' : '按住和闪电猫说'}</span>
               </button>
             ) : (
@@ -316,43 +389,57 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
                   micActive ? 'btn-game-orange' : 'btn-game-ink'
                 }`}
               >
-                {micActive ? <Ear className="w-4 h-4 animate-bounce" /> : <Mic className="w-4 h-4" />}
+                {micActive ? <Ear className="w-5 h-5" /> : <Mic className="w-4 h-4" />}
                 <span>{micActive ? (vadSpeaking ? '侧耳倾听中...' : '语音通话中') : '开始语音对话'}</span>
               </button>
             )}
 
-            {/* 收音中：实时音浪 + 显眼「取消这句」防止串音误发 */}
+            {/* V3-1 收音中：真实 RMS 音浪 + 按模式诚实取消键（PTT 取消这句清缓冲 / server_vad 停止本轮） */}
             {micActive && (
               <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-orange-50 border border-orange-200">
-                <div className="flex items-center gap-0.5 h-4">
-                  {[0, 0.1, 0.22, 0.08, 0.18].map((d, idx) => (
-                    <span
-                      key={idx}
-                      className="w-1 h-4 rounded-full bg-orange-500 anim-eq"
-                      style={{ animationDelay: `${d}s` }}
-                    />
-                  ))}
+                <div className="flex items-end gap-0.5 h-4" aria-label="实时麦克风音量">
+                  {[0.45, 0.85, 1, 0.72, 0.5].map((weight, idx) => {
+                    const level = Math.max(0.18, Math.min(1, rmsLevel * weight + (vadSpeaking ? 0.25 : 0.08)));
+                    return (
+                      <span
+                        key={idx}
+                        className="w-1 rounded-full bg-[#E06D3B] transition-all duration-75"
+                        style={{ height: `${Math.round(level * 16)}px` }}
+                      />
+                    );
+                  })}
                 </div>
                 <button
                   type="button"
                   onClick={handleCancelMic}
-                  className="px-2 py-0.5 rounded-full bg-white border border-orange-300 text-[11px] font-bold text-orange-700 hover:bg-orange-100"
+                  className="px-2 py-0.5 rounded-full bg-white border border-orange-300 text-[11px] font-bold text-[#C85A28] hover:bg-orange-100 whitespace-nowrap"
                 >
-                  × 取消这句
+                  {captureMode === 'ptt' ? '× 取消这句（不发送）' : '■ 停止本轮'}
                 </button>
               </div>
             )}
+
+            {/* 正交思考态微标 */}
+            {!micActive && !aiSpeaking && thinking && (
+              <span className="px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-[11px] font-bold text-sky-700 whitespace-nowrap">
+                正在想点子...
+              </span>
+            )}
           </div>
 
-          {/* 墨黑停播/打断按钮（绝不用绿底防误导） */}
+          {/* V3-1 正交播报态：墨黑 #18181B 白字 + 显性打断键（绝不用森林绿或呼吸光晕） */}
           <button
             type="button"
             onClick={onBargeIn}
-            className="btn-game px-3 py-1.5 rounded-xl bg-slate-800 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-[0_3px_0_#0f172a] shrink-0"
+            className={`btn-game px-3 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 ${
+              aiSpeaking
+                ? 'bg-[#18181B] text-white shadow-[0_3px_0_#09090b] ring-2 ring-zinc-300'
+                : 'bg-[#18181B] text-white/90 shadow-[0_3px_0_#09090b]'
+            }`}
             title="立即打断当前播报"
           >
             <Square className="w-2.5 h-2.5 fill-current" />
-            <span>停播打断</span>
+            <span>{aiSpeaking ? '播报中 · 点此打断' : '停播打断'}</span>
           </button>
         </div>
 
@@ -426,7 +513,14 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
             <button
               key={chip.label}
               type="button"
-              onClick={() => onSendUtterance(chip.text)}
+              data-rt-voice-control="true"
+              onClick={() => {
+                if (chip.mode === 'draft' && onDraftChipClick) {
+                  onDraftChipClick(chip.text);
+                } else {
+                  onSendUtterance(chip.text);
+                }
+              }}
               className="btn-game px-3 py-1 rounded-full bg-white border-2 border-sky-200 hover:border-orange-300 text-[11px] font-bold text-slate-700 shadow-[0_2px_0_#bae6fd]"
             >
               {chip.label}
@@ -644,11 +738,48 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
             <div className="relative aspect-[16/9] rounded-2xl overflow-hidden bg-slate-950 border-2 border-sky-200 flex items-center justify-center">
               <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
               <div className="pointer-events-none absolute inset-4 rounded-xl border-2 border-dashed border-amber-400/85" />
+              {c1LiveHint?.hint && !c1PreviewError && (
+                <div className="pointer-events-none absolute bottom-2.5 inset-x-3 px-3 py-1 rounded-full bg-slate-900/80 text-[11px] font-bold text-amber-200 text-center">
+                  {c1LiveHint.hint}
+                </div>
+              )}
             </div>
 
+            {/* V3-4 iPad Safari 等无 FaceDetector 时诚实提示人工纸面确认（绝不谎称自动人脸检测通过） */}
+            {!c1FaceDetectorAvailable && (
+              <label className="flex items-start gap-2 px-3 py-2 rounded-2xl bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={c1ManualPaperConfirmed}
+                  onChange={(e) => {
+                    setC1ManualPaperConfirmed(e.target.checked);
+                    if (e.target.checked) setC1PreviewError(null);
+                  }}
+                  className="mt-0.5 rounded border-sky-300 text-orange-500 focus:ring-orange-400"
+                />
+                <span>当前浏览器不支持自动人脸识别：我确认镜头/照片中仅含纸面草图，不含儿童正脸。</span>
+              </label>
+            )}
+
             {c1PreviewError && (
-              <div className="px-3.5 py-2.5 rounded-2xl bg-amber-50 border-2 border-amber-200 text-xs font-semibold text-amber-800">
-                {c1PreviewError}
+              <div className="px-3.5 py-2.5 rounded-2xl bg-amber-50 border-2 border-amber-200 text-xs font-semibold text-amber-800 space-y-2">
+                <div>{c1PreviewError}</div>
+                {c1CanFaintOverride && (
+                  <button
+                    type="button"
+                    disabled={c1Busy}
+                    onClick={() => {
+                      if (lastPickedFileRef.current) {
+                        void handleC1FilePicked(lastPickedFileRef.current, true);
+                      } else {
+                        void handleC1TakePhoto(true);
+                      }
+                    }}
+                    className="btn-game btn-game-white px-3 py-1 rounded-xl text-[11px] font-extrabold text-amber-900"
+                  >
+                    线条较淡，确认使用这张草图
+                  </button>
+                )}
               </div>
             )}
 
@@ -682,8 +813,8 @@ export function RtVoiceControlBar(props: RtVoiceControlBarProps) {
                 </button>
                 <button
                   type="button"
-                  disabled={c1Busy || Boolean(c1PreviewError)}
-                  onClick={() => void handleC1TakePhoto()}
+                  disabled={c1Busy || Boolean(c1PreviewError && !c1CanFaintOverride) || (!c1FaceDetectorAvailable && !c1ManualPaperConfirmed)}
+                  onClick={() => void handleC1TakePhoto(false)}
                   className="btn-game btn-game-orange px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
                 >
                   {c1Busy ? '核验中...' : '咔嚓拍草图'}

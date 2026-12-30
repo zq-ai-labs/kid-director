@@ -12,6 +12,9 @@ interface FloatingVoiceOrbProps {
   micMode: MicCapabilityMode;
   micActive: boolean;
   vadSpeaking: boolean;
+  aiSpeaking?: boolean;
+  thinking?: boolean;
+  rmsLevel?: number;
   captureMode: RtCaptureMode;
   voiceDrawerOpen: boolean;
   latestReply: string | null;
@@ -19,6 +22,7 @@ interface FloatingVoiceOrbProps {
   onToggleDrawer: () => void;
   onStartMic: () => Promise<{ ok: boolean; reason?: string }>;
   onStopMic: (commit?: boolean) => void;
+  onCancelMic?: () => void;
   onBargeIn: () => void;
   onDismissReply: () => void;
   onDismissNotice: () => void;
@@ -37,6 +41,9 @@ export function FloatingVoiceOrb({
   micMode,
   micActive,
   vadSpeaking,
+  aiSpeaking = false,
+  thinking = false,
+  rmsLevel = 0,
   captureMode,
   voiceDrawerOpen,
   latestReply,
@@ -44,6 +51,7 @@ export function FloatingVoiceOrb({
   onToggleDrawer,
   onStartMic,
   onStopMic,
+  onCancelMic,
   onBargeIn,
   onDismissReply,
   onDismissNotice,
@@ -81,8 +89,12 @@ export function FloatingVoiceOrb({
   };
 
   const handleCancelMic = () => {
-    onStopMic(false);
-    onBargeIn();
+    if (onCancelMic) {
+      onCancelMic();
+    } else {
+      onStopMic(false);
+      onBargeIn();
+    }
   };
 
   // 语音抽屉已展开时自带完整麦克风与顶部内嵌关闭钮，隐藏底部悬浮胶囊消除重叠与双关闭冲突
@@ -202,13 +214,23 @@ export function FloatingVoiceOrb({
           </button>
         ) : (
           <>
-            {/* 主语音按键：教室按住说话（防串音），居家点击切换 */}
-            {captureMode === 'ptt' ? (
+            {/* 主语音按键：教室按住说话（防串音），居家点击切换；播报态独占沉稳墨黑+打断键 */}
+            {aiSpeaking && !micActive ? (
+              <button
+                type="button"
+                onClick={onBargeIn}
+                className="btn-game h-9 px-3 rounded-full bg-[#18181B] text-white text-xs font-black inline-flex items-center gap-1.5 whitespace-nowrap shadow-[0_3px_0_#09090b]"
+                title="正在播报，点击立即打断"
+              >
+                <Square className="w-2.5 h-2.5 fill-current" />
+                <span>播报中 · 打断</span>
+              </button>
+            ) : captureMode === 'ptt' ? (
               <button
                 type="button"
                 onPointerDown={() => void onStartMic()}
                 onPointerUp={() => onStopMic(true)}
-                onPointerCancel={() => onStopMic(false)}
+                onPointerCancel={() => handleCancelMic()}
                 onPointerLeave={() => {
                   if (micActive) onStopMic(true);
                 }}
@@ -218,11 +240,11 @@ export function FloatingVoiceOrb({
                 title="按住说话，松开发送给闪电猫"
               >
                 {micActive ? (
-                  <Ear className="w-3.5 h-3.5 animate-bounce" />
+                  <Ear className="w-4 h-4" />
                 ) : (
-                  <Mic className="w-3.5 h-3.5 text-orange-600" />
+                  <Mic className="w-3.5 h-3.5 text-[#E06D3B]" />
                 )}
-                <span>{micActive ? '松开发送' : '问闪电猫'}</span>
+                <span>{micActive ? '松开发送' : thinking ? '思考中...' : '问闪电猫'}</span>
               </button>
             ) : (
               <button
@@ -234,38 +256,43 @@ export function FloatingVoiceOrb({
                 title={micActive ? '点击结束收音并发送' : '点击开始和闪电猫实时语音对话'}
               >
                 {micActive ? (
-                  <Ear className="w-3.5 h-3.5 animate-bounce" />
+                  <Ear className="w-4 h-4" />
                 ) : (
-                  <Mic className="w-3.5 h-3.5 text-orange-600" />
+                  <Mic className="w-3.5 h-3.5 text-[#E06D3B]" />
                 )}
                 <span>
                   {micActive
                     ? vadSpeaking
                       ? '倾听中...'
                       : '点我发送'
-                    : '问闪电猫'}
+                    : thinking
+                      ? '思考中...'
+                      : '问闪电猫'}
                 </span>
               </button>
             )}
 
-            {/* 收音中：实时音浪 + 取消按钮 */}
+            {/* 收音中：真实 RMS 音浪 + 按模式诚实取消按钮 */}
             {micActive && (
-              <div className="flex items-center gap-1.5 pl-1 pr-1.5 py-1 rounded-full bg-orange-50 border border-orange-200">
-                <div className="flex items-center gap-0.5 h-3.5">
-                  {[0, 0.12, 0.24, 0.08].map((d, idx) => (
-                    <span
-                      key={idx}
-                      className="w-1 h-3.5 rounded-full bg-orange-500 anim-eq"
-                      style={{ animationDelay: `${d}s` }}
-                    />
-                  ))}
+              <div className="flex items-center gap-1.5 pl-1.5 pr-1.5 py-1 rounded-full bg-orange-50 border border-orange-200">
+                <div className="flex items-end gap-0.5 h-3.5">
+                  {[0.5, 0.9, 1, 0.65].map((w, idx) => {
+                    const h = Math.max(3, Math.round(Math.min(1, rmsLevel * w + (vadSpeaking ? 0.25 : 0.08)) * 14));
+                    return (
+                      <span
+                        key={idx}
+                        className="w-1 rounded-full bg-[#E06D3B] transition-all duration-75"
+                        style={{ height: `${h}px` }}
+                      />
+                    );
+                  })}
                 </div>
                 <button
                   type="button"
                   onClick={handleCancelMic}
-                  aria-label="取消本次语音"
-                  className="w-5 h-5 rounded-full bg-white border border-orange-300 text-orange-700 hover:bg-orange-100 flex items-center justify-center"
-                  title="取消这句"
+                  aria-label={captureMode === 'ptt' ? '取消本次语音' : '停止本轮对话'}
+                  className="w-5 h-5 rounded-full bg-white border border-orange-300 text-[#C85A28] hover:bg-orange-100 flex items-center justify-center"
+                  title={captureMode === 'ptt' ? '取消这句（不发送）' : '停止本轮'}
                 >
                   <X className="w-3 h-3" />
                 </button>

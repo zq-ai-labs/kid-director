@@ -14,6 +14,7 @@ import {
   getCourseTemplate,
   isValidPeerQuestionCode,
   isValidPeerReactionCode,
+  sanitizeFeynmanResponse,
   validateSandboxHtml,
   type ClassroomMode,
   type ConstraintCheckState,
@@ -34,7 +35,6 @@ import {
 import type { ModelAdapter } from './adapters/types.js';
 import type { ServerConfig } from './config.js';
 import type { KidDirectorDatabase } from './db/database.js';
-import { processFeynmanTurn } from './home/feynman-engine.js';
 import { retrieveRelevantMemories } from './home/memory.js';
 import { ParentAuthTokenStore } from './home/parent-auth.js';
 import { HomeQuotaExceededError, HomeToolEngine, SecurityToolBlockedError } from './home/tool-engine.js';
@@ -1021,6 +1021,7 @@ export function createApp(deps: AppDeps): Hono {
             code: 'VAGUE_CRITIQUE',
             coachPrompt: critiqueCheck.coachPrompt,
             checklist: critiqueCheck.checklist,
+            coach: critiqueCheck.coach,
           },
           422
         );
@@ -1528,6 +1529,8 @@ export function createApp(deps: AppDeps): Hono {
         anonCode: archive.profile.anonCode,
         nickname: archive.profile.nickname,
         interestMemory: archive.profile.interestMemory,
+        ageBand: archive.profile.ageBand ?? 'senior',
+        badges: archive.profile.badges ?? [],
       },
       guardrails,
       activeSession,
@@ -1556,9 +1559,35 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: '请输入 4–6 位数字家长 PIN 码' }, 400);
     }
 
+    // V3-6 家长 PIN 失败限速保护（5 分钟最多 5 次失败）
+    const rateKey = `pin:${code.toUpperCase()}`;
+    const rate = parentAuth.checkRateLimit(rateKey);
+    if (!rate.allowed) {
+      return c.json(
+        {
+          error: `家长 PIN 尝试次数过多，请 ${rate.retryAfterSec} 秒后再试`,
+          code: 'PIN_RATE_LIMITED',
+          retryAfterSec: rate.retryAfterSec,
+        },
+        429
+      );
+    }
+
+    // 生产严格模式若显式禁用演示 PIN（ALLOW_DEMO_PARENT_PIN=false），则拒绝默认 1234
+    if (
+      process.env.NODE_ENV === 'production' &&
+      process.env.ALLOW_DEMO_PARENT_PIN === 'false' &&
+      pin === '1234'
+    ) {
+      parentAuth.recordFailure(rateKey);
+      return c.json({ error: '生产模式已禁用默认演示 PIN，请先设置专属 4–6 位家长 PIN', code: 'DEMO_PIN_DISABLED' }, 403);
+    }
+
     const res = db.verifyProfilePin(code, pin);
     if (!res.valid || !res.profileId) {
+      parentAuth.recordFailure(rateKey);
       db.logAudit({
+        profileId: res.profileId,
         layer: 'HOME_PARENT_PIN',
         action: 'denied',
         detail: `profile=${code} PIN 校验失败`,
@@ -1566,6 +1595,7 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: '家长 PIN 码错误，请核对后重试（演示档案默认 PIN 为 1234）' }, 401);
     }
 
+    parentAuth.clearFailures(rateKey);
     const issued = parentAuth.issue(res.profileId);
     const guardrails = db.getHomeGuardrailSettings(res.profileId)!;
     return c.json({
@@ -1574,6 +1604,34 @@ export function createApp(deps: AppDeps): Hono {
       expiresAt: issued.expiresAt,
       guardrails,
     });
+  });
+
+  // V3-5 两档轻分龄偏好（senior | junior），跨 Class/Home 随匿名档案继承，绝不询问生日/真实年龄
+  app.patch('/api/profiles/:code/age-band', async (c) => {
+    const code = c.req.param('code');
+    const body = (await c.req.json().catch(() => ({}))) as { ageBand?: string };
+    if (body.ageBand !== 'senior' && body.ageBand !== 'junior') {
+      return c.json({ error: 'ageBand 仅支持 senior 或 junior' }, 400);
+    }
+    const profile = db.updateProfileAgeBand(code, body.ageBand);
+    if (!profile) return c.json({ error: '未找到该匿名成长档案' }, 404);
+    return c.json({ profile });
+  });
+
+  // V3-6 分层家长信任面板（复用 15 分钟 PIN 授权，不向公开画册泄露账单与偷懒计数）
+  app.get('/api/home/trust/:code', (c) => {
+    const code = c.req.param('code');
+    const archive = db.getGrowthArchive(code);
+    if (!archive) return c.json({ error: '未找到该匿名成长档案' }, 404);
+
+    const token = extractParentToken(c.req.header('Authorization'));
+    if (!parentAuth.verify(token, archive.profile.id)) {
+      return c.json({ error: '请先输入家长 PIN 码查看私密信任面板', code: 'PARENT_PIN_REQUIRED' }, 401);
+    }
+
+    const trust = db.getParentTrustSummary(archive.profile.id);
+    if (!trust) return c.json({ error: '未找到信任面板数据' }, 404);
+    return c.json({ trust });
   });
 
   app.patch('/api/home/guardrails/:code', async (c) => {
@@ -1759,11 +1817,14 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({ profileCode: archive.profile.anonCode, query: q, matches });
   });
 
-  // Product B 居家费曼反偷懒护栏与动态白板接口
+  // Product B 居家费曼反偷懒护栏与动态白板接口（V3-2 收敛至唯一权威 + 乐观锁/幂等）
   app.post('/api/home/feynman', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
       message?: string;
       profileCode?: string;
+      boardId?: string;
+      boardRev?: number;
+      turnId?: string;
     };
     const msg = body.message ?? '';
     const baseCheck = evaluateFeynmanGuardrail(msg);
@@ -1771,11 +1832,14 @@ export function createApp(deps: AppDeps): Hono {
     const archive = db.getGrowthArchive(code);
 
     if (archive) {
-      const outcome = processFeynmanTurn(homeToolEngine.getBoard(archive.profile.id), msg);
-      homeToolEngine.setBoard(archive.profile.id, outcome.board);
+      const outcome = homeToolEngine.advanceFeynmanTurn(archive.profile.id, msg, {
+        expectedBoardId: body.boardId,
+        expectedBoardRev: body.boardRev,
+        turnId: body.turnId,
+      });
       let mentorReply = outcome.replyText;
       let tag = outcome.tag;
-      if (!outcome.blockedCheat && adapter.generateCompanionReply) {
+      if (!outcome.blockedCheat && !outcome.replayed && !outcome.conflict && outcome.stepPassed && adapter.generateCompanionReply) {
         try {
           const llm = await adapter.generateCompanionReply({
             mode: 'feynman',
@@ -1785,7 +1849,9 @@ export function createApp(deps: AppDeps): Hono {
             feynmanProblem: outcome.board.problemText,
             feynmanStep: outcome.board.step,
           });
-          mentorReply = llm.replyText;
+          mentorReply = sanitizeFeynmanResponse(llm.replyText, {
+            solvedByChild: outcome.board.solvedByChild,
+          });
           tag = llm.tag;
         } catch {
           // 回退到规则白板引导
@@ -1795,6 +1861,10 @@ export function createApp(deps: AppDeps): Hono {
         isShortcutAsk: outcome.blockedCheat,
         mentorReply,
         tag,
+        stepPassed: outcome.stepPassed,
+        replayed: outcome.replayed ?? false,
+        conflict: outcome.conflict ?? false,
+        coach: outcome.coach,
         board: outcome.board,
         provider: adapter.providerName,
         llmModel: adapter.llmModel,

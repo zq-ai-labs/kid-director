@@ -1,3 +1,4 @@
+import type { BoardActionCue, CoachTurnEnvelope } from './home.js';
 import type { ProductSource, TemplateCode } from './types.js';
 
 /** V2.3 跨系统实时语音协议版本与子协议名 */
@@ -551,18 +552,26 @@ export type RtClientControlMessage =
   | { type: 'snapshot.sync'; snapshot: RtPageSemanticSnapshot }
   | { type: 'utterance.text'; text: string; scope?: string; editRev?: number; operationId?: string }
   | { type: 'vad.state'; speaking: boolean; durationMs?: number; scope?: string; editRev?: number }
-  | { type: 'barge_in'; audioEpoch: number; playedMs: number; scope?: string; reason?: string }
+  | {
+      type: 'barge_in';
+      audioEpoch: number;
+      playedMs: number;
+      bargeInId?: string;
+      scope?: string;
+      reason?: string;
+    }
   | {
       type: 'control.handoff';
       controlRev: number;
-      trigger: 'pointerdown' | 'touchstart' | 'keydown' | 'escape' | 'wheel' | 'manual';
+      trigger: 'pointerdown' | 'touchstart' | 'keydown' | 'escape' | 'wheel' | 'manual' | 'voice_control';
       editRev?: number;
     }
   | { type: 'control.resume'; controlRev: number; targetMode: 'auto' | 'guide_only'; snapshot: RtPageSemanticSnapshot }
   | { type: 'action.receipt'; receipt: RtActionReceipt }
   | { type: 'job.steer'; jobId?: string; scope: string; expectedGeneration: number; steeringText: string }
   | { type: 'timeline.recall'; query?: string; scope?: string; limit?: number }
-  | { type: 'audio.commit'; audioEpoch: number };
+  | { type: 'audio.commit'; audioEpoch: number; captureSeq?: number }
+  | { type: 'audio.abort'; audioEpoch: number; captureSeq?: number; reason?: string };
 
 /** 下行控制帧（Gateway -> Browser, /api/rt-voice/v1/stream/rt） */
 export type RtServerControlMessage =
@@ -596,6 +605,8 @@ export type RtServerControlMessage =
       generation: number;
       tag?: string;
       matchedMemories?: string[];
+      boardCues?: BoardActionCue[];
+      coach?: CoachTurnEnvelope;
     }
   | { type: 'action.batch'; batch: RtActionBatch }
   | {

@@ -505,8 +505,11 @@ export default function ScreenShowcasePage() {
         {/* 美术馆抬头与模式切换 */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 xl:pb-4 border-b border-white/10">
           <div>
-            <div className="text-[11px] tracking-[0.14em] text-[#E06D3B] font-extrabold">
-              少儿 AI 创造力俱乐部 · 现场成果发布会
+            <div className="text-[11px] tracking-[0.14em] text-[#E06D3B] font-extrabold flex flex-wrap items-center gap-2">
+              <span>少儿 AI 创造力俱乐部 · 现场成果发布会</span>
+              <span className="px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-[10px] font-semibold tracking-normal text-white/75">
+                内容由 AI 生成 · 人类导演把关
+              </span>
             </div>
             <h1 className="text-xl sm:text-2xl xl:text-3xl font-semibold tracking-tight mt-0.5">
               {screenMode === 'triptych'

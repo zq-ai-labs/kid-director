@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   COURSE_TEMPLATES,
+  type AgeBand,
   type ConstraintCheckState,
   type CritiqueHelperResponse,
   type InspirationResponse,
@@ -191,6 +192,7 @@ export default function StudentWorkspacePage() {
   // Club 接力 / 质检 / 同伴互动状态
   const [relaying, setRelaying] = useState(false);
   const [savingConstraint, setSavingConstraint] = useState(false);
+  const [ageBand, setAgeBand] = useState<AgeBand>('senior');
   const [sendingFeedback, setSendingFeedback] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -863,6 +865,38 @@ export default function StudentWorkspacePage() {
     }
   };
 
+  useEffect(() => {
+    const anonCode = seat.anonCode;
+    if (!anonCode) return;
+    let cancelled = false;
+    void api
+      .getGrowthArchive(anonCode)
+      .then((arc) => {
+        if (!cancelled && arc.profile.ageBand) {
+          setAgeBand(arc.profile.ageBand);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [seat.anonCode]);
+
+  const handleToggleAgeBand = async (next: AgeBand) => {
+    setAgeBand(next);
+    if (!seat.anonCode) return;
+    try {
+      await api.updateProfileAgeBand(seat.anonCode, next);
+      showToast(
+        next === 'junior'
+          ? '已切为低龄启蒙模式：更大字号与半句填空支架！'
+          : '已切为标准挑战模式！'
+      );
+    } catch {
+      // ignore
+    }
+  };
+
   const handleSetReviewVerdict = async (verdict: ReviewVerdict) => {
     if (savingConstraint) return;
     setSavingConstraint(true);
@@ -930,7 +964,7 @@ export default function StudentWorkspacePage() {
     }
   };
 
-  const studioQuickChips =
+  const studioQuickChips: Array<{ label: string; text: string; mode?: 'send' | 'draft' }> =
     scene === 'lobby'
       ? [
           { label: '小导演 4 关怎么玩？', text: '介绍一下小导演 4 关创作玩法' },
@@ -944,11 +978,23 @@ export default function StudentWorkspacePage() {
         : step === 1
           ? [{ label: '草图怎么画最好看？', text: '纸面草图怎么画 AI 最容易看懂？' }]
           : step === 2
-            ? [{ label: '点亮 AI 灵感小灯塔', text: '给我 3 个创意灵感提问' }]
+            ? [
+                { label: '点亮 AI 灵感小灯塔', text: '给我 3 个创意灵感提问' },
+                {
+                  label: '填入创意描述骨架',
+                  text: '我想设计一个【主角名称】，它有【特别本领】，背景是【温暖场景】……',
+                  mode: 'draft',
+                },
+              ]
             : step === 3
               ? [
                   { label: '切左右并排对照', text: '切换成左右并排对照视图' },
                   { label: '切滑动幕布对照', text: '切换成滑动幕布对照视图' },
+                  {
+                    label: '填入三要素改稿骨架',
+                    text: '保留主角可爱的样子，把【哪里的破绽】去掉，背景换成【什么颜色/场景】。',
+                    mode: 'draft',
+                  },
                 ]
               : [{ label: '帮我想 10 秒登台宣言', text: '帮我想一句 10 秒酷酷的登台宣言' }];
 
@@ -1015,6 +1061,9 @@ export default function StudentWorkspacePage() {
               micMode={studioRtVoice.micMode}
               micActive={studioRtVoice.micActive}
               vadSpeaking={studioRtVoice.vadSpeaking}
+              aiSpeaking={studioRtVoice.aiSpeaking}
+              thinking={studioRtVoice.thinking}
+              rmsLevel={studioRtVoice.rmsLevel}
               timeline={studioRtVoice.timeline}
               jobs={studioRtVoice.jobs}
               lastNotice={studioRtVoice.lastNotice}
@@ -1026,7 +1075,19 @@ export default function StudentWorkspacePage() {
               onResumeControl={studioRtVoice.resumeControl}
               onStartMic={studioRtVoice.startMic}
               onStopMic={studioRtVoice.stopMic}
+              onCancelMic={studioRtVoice.cancelMic}
               onSendUtterance={(text) => studioRtVoice.sendUtterance(text)}
+              onDraftChipClick={(draft) => {
+                // V3-1 教室端双轨胶囊：仅填入草稿框供双人核对，绝不直发扣配额
+                if (step === 2) {
+                  setPromptText((prev) => (prev.trim() ? `${prev.trim()}，${draft}` : draft));
+                } else if (step === 3) {
+                  setCritiqueInput((prev) => (prev.trim() ? `${prev.trim()} ${draft}` : draft));
+                }
+                setEditRev((v) => v + 1);
+                setVoiceDrawerOpen(false);
+                showToast('已填入草稿框，和搭档一起核对修改后再变魔法吧！');
+              }}
               onBargeIn={() => studioRtVoice.triggerBargeIn()}
               onRecallTimeline={() => studioRtVoice.recallTimeline()}
               onPurgePrivacy={studioRtVoice.purgePrivacy}
@@ -1779,6 +1840,8 @@ export default function StudentWorkspacePage() {
                       bugPins={canShowLionBugPins ? activeTemplate.bugPins : []}
                       showPinsOnLeft={showPins && canShowLionBugPins && effectiveCompareLeft === 'v1'}
                       showPinsOnRight={showPins && canShowLionBugPins && currentVer?.versionNo === 1}
+                      interactivePins={true}
+                      hasRevision={versions.length >= 2}
                       isGenerating={isGenerating}
                       changeNote={
                         currentVer && currentVer.versionNo >= 2
@@ -2063,11 +2126,66 @@ export default function StudentWorkspacePage() {
 
                 <div className="lg:col-span-7 game-card p-4 xl:p-5 flex flex-col justify-between gap-3.5">
                   <div className="space-y-3">
-                    <h2 className="text-base xl:text-lg font-black text-slate-800">
-                      登台前的小导演三问复盘
-                    </h2>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="text-base xl:text-lg font-black text-slate-800">
+                        登台前的小导演三问复盘
+                      </h2>
+                      <div className="inline-flex p-0.5 rounded-full bg-slate-100 border border-slate-200 text-[11px]">
+                        {(
+                          [
+                            { id: 'senior', label: '标准' },
+                            { id: 'junior', label: '低龄启蒙' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => void handleToggleAgeBand(opt.id)}
+                            className={`px-2.5 py-0.5 rounded-full font-extrabold transition ${
+                              ageBand === opt.id
+                                ? 'bg-orange-500 text-white'
+                                : 'text-slate-500 hover:text-slate-800'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
 
-                    <div className="space-y-2.5">
+                    {/* V3-5 低龄启蒙半句填空支架（点一下自动填入温柔模板，零压力完成三问复盘） */}
+                    {ageBand === 'junior' && (
+                      <div className="p-2.5 rounded-2xl bg-amber-50/85 border border-amber-200 space-y-1.5 text-xs">
+                        <div className="font-extrabold text-amber-900">
+                          低龄伴读小支架：点一下就能填入半句填空模板哦！
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setRefIdea('我画了一个给家人准备的____，它最酷的本领是____！')}
+                            className="px-2.5 py-1 rounded-full bg-white border border-amber-300 font-bold text-amber-900 hover:bg-amber-100"
+                          >
+                            + 填第 1 问半句
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRefAiHelp('AI 帮我把草图变成了立体画面，不过我发现____画得还不够好。')}
+                            className="px-2.5 py-1 rounded-full bg-white border border-amber-300 font-bold text-amber-900 hover:bg-amber-100"
+                          >
+                            + 填第 2 问半句
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRefMyChange('我指挥 AI 保留了主角，把____改成了____，现在更棒啦！')}
+                            className="px-2.5 py-1 rounded-full bg-white border border-amber-300 font-bold text-amber-900 hover:bg-amber-100"
+                          >
+                            + 填第 3 问半句
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className={`space-y-2.5 ${ageBand === 'junior' ? 'text-[15px]' : ''}`}>
                       <div>
                         <div className="flex items-center justify-between gap-2">
                           <label className="text-xs font-extrabold text-slate-700 inline-flex items-center gap-1.5">
@@ -2154,6 +2272,9 @@ export default function StudentWorkspacePage() {
           micMode={studioRtVoice.micMode}
           micActive={studioRtVoice.micActive}
           vadSpeaking={studioRtVoice.vadSpeaking}
+          aiSpeaking={studioRtVoice.aiSpeaking}
+          thinking={studioRtVoice.thinking}
+          rmsLevel={studioRtVoice.rmsLevel}
           captureMode={studioRtVoice.negotiation?.effective.capture ?? 'ptt'}
           voiceDrawerOpen={voiceDrawerOpen}
           latestReply={latestVoiceReply}
@@ -2161,6 +2282,7 @@ export default function StudentWorkspacePage() {
           onToggleDrawer={() => setVoiceDrawerOpen((v) => !v)}
           onStartMic={studioRtVoice.startMic}
           onStopMic={studioRtVoice.stopMic}
+          onCancelMic={studioRtVoice.cancelMic}
           onBargeIn={() => studioRtVoice.triggerBargeIn()}
           onDismissReply={() => setLatestVoiceReply(null)}
           onDismissNotice={studioRtVoice.clearNotice}

@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import {
   Award,
   Check,
@@ -10,7 +10,8 @@ import {
   Star,
   Zap,
 } from 'lucide-react';
-import type { FeynmanBoardState } from '@kid-director/shared';
+import type { BoardActionCue, FeynmanBoardState } from '@kid-director/shared';
+import { BoardActionLayer } from '@/components/BoardActionLayer';
 
 export type FeynmanTopicId = 'meeting' | 'chicken_rabbit' | 'circuit' | 'poetry';
 
@@ -353,10 +354,16 @@ export function PraiseSticker({
 export function FeynmanAdventureStage({
   topicId,
   board,
+  extraCues,
+  cuesDisabled = false,
 }: {
   topicId: FeynmanTopicId;
   board: FeynmanBoardState;
+  extraCues?: BoardActionCue[];
+  cuesDisabled?: boolean;
 }) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const activeCues = extraCues && extraCues.length > 0 ? extraCues : board.boardCues;
   const highlightKeywords: Record<FeynmanTopicId, string[]> = {
     meeting: ['500 米', '每分钟走 60 米', '每分钟走 40 米', '同时相向出发'],
     chicken_rabbit: ['10 个头', '28 条腿', '2 条腿', '4 条腿'],
@@ -396,9 +403,15 @@ export function FeynmanAdventureStage({
   };
 
   return (
-    <div className="rounded-[24px] bg-gradient-to-br from-[#fffdf7] to-[#fff7ed] border-2 border-amber-200/90 p-3.5 sm:p-5 shadow-[inset_0_2px_0_#ffffff,0_6px_0_#fde68a] space-y-3 sm:space-y-4">
-      {/* 模拟步步高写字台：原题纸条 + 荧光黄高亮关键信息 */}
-      <div className="rounded-2xl bg-white border-2 border-amber-100 p-3.5 shadow-xs space-y-1.5">
+    <div
+      ref={stageRef}
+      className="relative rounded-[24px] bg-gradient-to-br from-[#fffdf7] to-[#fff7ed] border-2 border-amber-200/90 p-3.5 sm:p-5 shadow-[inset_0_2px_0_#ffffff,0_6px_0_#fde68a] space-y-3 sm:space-y-4"
+    >
+      {/* 模拟步步高写字台：原题纸条 + 荧光黄高亮关键信息 + 声明式跨区锚点 */}
+      <div
+        data-cue-span="feynman-problem-card"
+        className="rounded-2xl bg-white border-2 border-amber-100 p-3.5 shadow-xs space-y-2"
+      >
         <div className="flex items-center justify-between text-[11px]">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
             <Sparkles className="w-3 h-3" />
@@ -409,47 +422,64 @@ export function FeynmanAdventureStage({
         <div className="text-xs sm:text-sm font-medium text-slate-800 leading-relaxed">
           {renderHighlightedProblem(board.problemText)}
         </div>
+        {board.knownFacts.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {board.knownFacts.slice(0, 3).map((fact, idx) => (
+              <span
+                key={idx}
+                data-cue-span={`fact-${idx}`}
+                className="px-2.5 py-0.5 rounded-full bg-amber-50/90 border border-amber-200/80 text-[11px] font-bold text-amber-900"
+              >
+                {fact}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* 4 学科专属温润双色动态 SVG 可视化白板 */}
       <div className="rounded-2xl bg-white/90 border-2 border-slate-100 p-3">
         {topicId === 'meeting' && (
           <svg viewBox="0 0 520 124" className="w-full h-auto" xmlns="http://www.w3.org/2000/svg">
-            <rect x="26" y="10" width="468" height="22" rx="11" fill="#FEF3C7" />
-            <text x="260" y="25" textAnchor="middle" fill="#92400E" fontSize="12" fontWeight="700">
-              {board.segmentDiagram?.totalLabel || '总路程 = 500 米（相向而行）'}
-            </text>
+            <g data-cue-span="svg-step-1">
+              <rect x="26" y="10" width="468" height="22" rx="11" fill="#FEF3C7" />
+              <text x="260" y="25" textAnchor="middle" fill="#92400E" fontSize="12" fontWeight="700">
+                {board.segmentDiagram?.totalLabel || '总路程 = 500 米（相向而行）'}
+              </text>
+            </g>
             <line x1="44" y1="68" x2="476" y2="68" stroke="#E2E8F0" strokeWidth="8" strokeLinecap="round" />
-            <line
-              x1="44"
-              y1="68"
-              x2={board.solvedByChild ? 304 : board.step >= 2 ? 200 : 120}
-              y2="68"
-              stroke="#F97316"
-              strokeWidth="8"
-              strokeLinecap="round"
-            />
-            <line
-              x1={board.solvedByChild ? 304 : board.step >= 2 ? 365 : 415}
-              y1="68"
-              x2="476"
-              y2="68"
-              stroke="#0EA5E9"
-              strokeWidth="8"
-              strokeLinecap="round"
-            />
-            {board.step >= 2 && !board.solvedByChild && (
+            <g data-cue-span="svg-step-2">
               <line
-                x1="205"
+                x1="44"
                 y1="68"
-                x2="360"
+                x2={board.solvedByChild ? 304 : board.step >= 2 ? 200 : 120}
                 y2="68"
-                stroke="#F59E0B"
-                strokeWidth="3"
-                strokeDasharray="6 6"
-                className="anim-dash"
+                stroke="#F97316"
+                strokeWidth="8"
+                strokeLinecap="round"
               />
-            )}
+              <line
+                x1={board.solvedByChild ? 304 : board.step >= 2 ? 365 : 415}
+                y1="68"
+                x2="476"
+                y2="68"
+                stroke="#0EA5E9"
+                strokeWidth="8"
+                strokeLinecap="round"
+              />
+              {board.step >= 2 && !board.solvedByChild && (
+                <line
+                  x1="205"
+                  y1="68"
+                  x2="360"
+                  y2="68"
+                  stroke="#F59E0B"
+                  strokeWidth="3"
+                  strokeDasharray="6 6"
+                  className="anim-dash"
+                />
+              )}
+            </g>
             <circle cx="44" cy="68" r="10" fill="#F97316" stroke="#FFF" strokeWidth="3" />
             <text x="58" y="102" textAnchor="middle" fill="#C2410C" fontSize="12" fontWeight="700">
               小明 60米/分 →
@@ -459,12 +489,12 @@ export function FeynmanAdventureStage({
               ← 小红 40米/分
             </text>
             {board.solvedByChild ? (
-              <>
+              <g data-cue-span="svg-step-3">
                 <circle cx="304" cy="68" r="11" fill="#10B981" stroke="#FFF" strokeWidth="3" />
                 <text x="304" y="50" textAnchor="middle" fill="#047857" fontSize="12" fontWeight="800">
                   ★ 独立攻克相遇点！
                 </text>
-              </>
+              </g>
             ) : (
               <text x="260" y="52" textAnchor="middle" fill="#B45309" fontSize="11" fontWeight="700">
                 {board.step >= 2 ? '每 1 分钟两人合起来拉近多少米？' : '先用自己的话讲讲两人怎么走？'}
@@ -475,64 +505,72 @@ export function FeynmanAdventureStage({
 
         {topicId === 'chicken_rabbit' && (
           <svg viewBox="0 0 520 124" className="w-full h-auto" xmlns="http://www.w3.org/2000/svg">
-            <rect x="20" y="10" width="220" height="98" rx="16" fill="#FFF7ED" stroke="#FDBA74" strokeWidth="2" />
-            <text x="130" y="34" textAnchor="middle" fill="#C2410C" fontSize="13" fontWeight="800">
-              假设魔法：全变小鸡？
-            </text>
-            <text x="130" y="58" textAnchor="middle" fill="#7C2D12" fontSize="11" fontWeight="600">
-              10 个头 × 每只 2 条腿 = ? 条腿
-            </text>
-            <rect x="52" y="72" width="156" height="24" rx="12" fill="#F97316" />
-            <text x="130" y="88" textAnchor="middle" fill="#FFF" fontSize="11" fontWeight="700">
-              {board.step >= 2 ? '多出来的腿藏在谁身上？' : '先算全是鸡有多少条腿'}
-            </text>
+            <g data-cue-span="svg-step-1">
+              <rect x="20" y="10" width="220" height="98" rx="16" fill="#FFF7ED" stroke="#FDBA74" strokeWidth="2" />
+              <text x="130" y="34" textAnchor="middle" fill="#C2410C" fontSize="13" fontWeight="800">
+                假设魔法：全变小鸡？
+              </text>
+              <text x="130" y="58" textAnchor="middle" fill="#7C2D12" fontSize="11" fontWeight="600">
+                10 个头 × 每只 2 条腿 = ? 条腿
+              </text>
+              <rect x="52" y="72" width="156" height="24" rx="12" fill="#F97316" />
+              <text x="130" y="88" textAnchor="middle" fill="#FFF" fontSize="11" fontWeight="700">
+                {board.step >= 2 ? '多出来的腿藏在谁身上？' : '先算全是鸡有多少条腿'}
+              </text>
+            </g>
 
             <path d="M 250 58 L 274 58" stroke="#F59E0B" strokeWidth="4" strokeLinecap="round" strokeDasharray="4 4" className="anim-dash" />
 
-            <rect x="284" y="10" width="216" height="98" rx="16" fill="#F0F9FF" stroke="#7DD3FC" strokeWidth="2" />
-            <text x="392" y="34" textAnchor="middle" fill="#0369A1" fontSize="13" fontWeight="800">
-              抬脚差值推理板
-            </text>
-            <text x="392" y="58" textAnchor="middle" fill="#0C4A6E" fontSize="11" fontWeight="600">
-              每只兔子比鸡多 (4 - 2) = 2 条腿
-            </text>
-            <rect x="316" y="72" width="152" height="24" rx="12" fill={board.solvedByChild ? '#10B981' : '#0EA5E9'} />
-            <text x="392" y="88" textAnchor="middle" fill="#FFF" fontSize="11" fontWeight="700">
-              {board.solvedByChild ? '★ 独立推导出鸡兔数量！' : '待你推理多出的腿能换几只兔'}
-            </text>
+            <g data-cue-span={board.solvedByChild ? 'svg-step-3' : 'svg-step-2'}>
+              <rect x="284" y="10" width="216" height="98" rx="16" fill="#F0F9FF" stroke="#7DD3FC" strokeWidth="2" />
+              <text x="392" y="34" textAnchor="middle" fill="#0369A1" fontSize="13" fontWeight="800">
+                抬脚差值推理板
+              </text>
+              <text x="392" y="58" textAnchor="middle" fill="#0C4A6E" fontSize="11" fontWeight="600">
+                每只兔子比鸡多 (4 - 2) = 2 条腿
+              </text>
+              <rect x="316" y="72" width="152" height="24" rx="12" fill={board.solvedByChild ? '#10B981' : '#0EA5E9'} />
+              <text x="392" y="88" textAnchor="middle" fill="#FFF" fontSize="11" fontWeight="700">
+                {board.solvedByChild ? '★ 独立推导出鸡兔数量！' : '待你推理多出的腿能换几只兔'}
+              </text>
+            </g>
           </svg>
         )}
 
         {topicId === 'circuit' && (
           <svg viewBox="0 0 520 124" className="w-full h-auto" xmlns="http://www.w3.org/2000/svg">
             {/* 左：串联单车道 */}
-            <rect x="18" y="12" width="228" height="100" rx="16" fill="#FFF7ED" stroke="#FDBA74" strokeWidth="2" />
-            <text x="132" y="32" textAnchor="middle" fill="#C2410C" fontSize="12" fontWeight="800">
-              串联电路（一条独木桥）
-            </text>
-            <rect x="44" y="48" width="176" height="46" rx="10" fill="none" stroke="#F97316" strokeWidth="3" strokeDasharray={board.step >= 2 ? '6 4' : '0'} />
-            <circle cx="96" cy="48" r="11" fill="#FEF08A" stroke="#EA580C" strokeWidth="2.5" />
-            <text x="96" y="52" textAnchor="middle" fill="#9A3412" fontSize="10" fontWeight="800">A</text>
-            <circle cx="168" cy="48" r="11" fill="#FEF08A" stroke="#EA580C" strokeWidth="2.5" />
-            <text x="168" y="52" textAnchor="middle" fill="#9A3412" fontSize="10" fontWeight="800">B</text>
-            <text x="132" y="84" textAnchor="middle" fill="#9A3412" fontSize="10" fontWeight="700">
-              A 断开后，电流还能绕过去吗？
-            </text>
+            <g data-cue-span="svg-step-1">
+              <rect x="18" y="12" width="228" height="100" rx="16" fill="#FFF7ED" stroke="#FDBA74" strokeWidth="2" />
+              <text x="132" y="32" textAnchor="middle" fill="#C2410C" fontSize="12" fontWeight="800">
+                串联电路（一条独木桥）
+              </text>
+              <rect x="44" y="48" width="176" height="46" rx="10" fill="none" stroke="#F97316" strokeWidth="3" strokeDasharray={board.step >= 2 ? '6 4' : '0'} />
+              <circle cx="96" cy="48" r="11" fill="#FEF08A" stroke="#EA580C" strokeWidth="2.5" />
+              <text x="96" y="52" textAnchor="middle" fill="#9A3412" fontSize="10" fontWeight="800">A</text>
+              <circle cx="168" cy="48" r="11" fill="#FEF08A" stroke="#EA580C" strokeWidth="2.5" />
+              <text x="168" y="52" textAnchor="middle" fill="#9A3412" fontSize="10" fontWeight="800">B</text>
+              <text x="132" y="84" textAnchor="middle" fill="#9A3412" fontSize="10" fontWeight="700">
+                A 断开后，电流还能绕过去吗？
+              </text>
+            </g>
 
             {/* 右：并联双车道 */}
-            <rect x="274" y="12" width="228" height="100" rx="16" fill="#F0F9FF" stroke="#7DD3FC" strokeWidth="2" />
-            <text x="388" y="32" textAnchor="middle" fill="#0369A1" fontSize="12" fontWeight="800">
-              并联电路（两条立交桥）
-            </text>
-            <rect x="304" y="44" width="168" height="54" rx="10" fill="none" stroke="#0EA5E9" strokeWidth="3" />
-            <line x1="304" y1="71" x2="472" y2="71" stroke="#0EA5E9" strokeWidth="3" />
-            <circle cx="388" cy="44" r="10" fill="#E0F2FE" stroke="#0284C7" strokeWidth="2.5" />
-            <text x="388" y="48" textAnchor="middle" fill="#0369A1" fontSize="10" fontWeight="800">A</text>
-            <circle cx="388" cy="71" r="10" fill={board.solvedByChild ? '#34D399' : '#E0F2FE'} stroke="#0284C7" strokeWidth="2.5" />
-            <text x="388" y="75" textAnchor="middle" fill="#0369A1" fontSize="10" fontWeight="800">B</text>
-            <text x="388" y="109" textAnchor="middle" fill="#0369A1" fontSize="10" fontWeight="700">
-              {board.solvedByChild ? '★ 讲透了独立回路！' : '追踪 B 灯泡是否有自己完整回路'}
-            </text>
+            <g data-cue-span={board.solvedByChild ? 'svg-step-3' : 'svg-step-2'}>
+              <rect x="274" y="12" width="228" height="100" rx="16" fill="#F0F9FF" stroke="#7DD3FC" strokeWidth="2" />
+              <text x="388" y="32" textAnchor="middle" fill="#0369A1" fontSize="12" fontWeight="800">
+                并联电路（两条立交桥）
+              </text>
+              <rect x="304" y="44" width="168" height="54" rx="10" fill="none" stroke="#0EA5E9" strokeWidth="3" />
+              <line x1="304" y1="71" x2="472" y2="71" stroke="#0EA5E9" strokeWidth="3" />
+              <circle cx="388" cy="44" r="10" fill="#E0F2FE" stroke="#0284C7" strokeWidth="2.5" />
+              <text x="388" y="48" textAnchor="middle" fill="#0369A1" fontSize="10" fontWeight="800">A</text>
+              <circle cx="388" cy="71" r="10" fill={board.solvedByChild ? '#34D399' : '#E0F2FE'} stroke="#0284C7" strokeWidth="2.5" />
+              <text x="388" y="75" textAnchor="middle" fill="#0369A1" fontSize="10" fontWeight="800">B</text>
+              <text x="388" y="109" textAnchor="middle" fill="#0369A1" fontSize="10" fontWeight="700">
+                {board.solvedByChild ? '★ 讲透了独立回路！' : '追踪 B 灯泡是否有自己完整回路'}
+              </text>
+            </g>
           </svg>
         )}
 
@@ -542,19 +580,19 @@ export function FeynmanAdventureStage({
             <text x="260" y="38" textAnchor="middle" fill="#166534" fontSize="15" fontWeight="800">
               春风又「 ？」江南岸
             </text>
-            <g transform="translate(54, 54)">
+            <g transform="translate(54, 54)" data-cue-span="svg-step-1">
               <rect width="110" height="42" rx="12" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="2" />
               <text x="55" y="19" textAnchor="middle" fill="#475569" fontSize="12" fontWeight="800">吹 / 到</text>
               <text x="55" y="34" textAnchor="middle" fill="#94A3B8" fontSize="10">只有风的动作</text>
             </g>
-            <g transform="translate(205, 54)">
+            <g transform="translate(205, 54)" data-cue-span="svg-step-2">
               <rect width="110" height="42" rx="12" fill="#DCFCE7" stroke="#22C55E" strokeWidth="2.5" />
               <text x="55" y="19" textAnchor="middle" fill="#15803D" fontSize="13" fontWeight="900">绿（画笔！）</text>
               <text x="55" y="34" textAnchor="middle" fill="#166534" fontSize="10">
                 {board.step >= 2 ? '画面+色彩+生机' : '想象一下眼前画面'}
               </text>
             </g>
-            <g transform="translate(356, 54)">
+            <g transform="translate(356, 54)" data-cue-span="svg-step-3">
               <rect width="110" height="42" rx="12" fill={board.solvedByChild ? '#10B981' : '#FEF3C7'} stroke={board.solvedByChild ? '#059669' : '#F59E0B'} strokeWidth="2" />
               <text x="55" y="19" textAnchor="middle" fill={board.solvedByChild ? '#FFFFFF' : '#92400E'} fontSize="11" fontWeight="800">
                 {board.solvedByChild ? '★ 讲出画面感！' : '换你当诗人'}
@@ -566,6 +604,9 @@ export function FeynmanAdventureStage({
           </svg>
         )}
       </div>
+
+      {/* V3-3 声明式纯 SVG 轻矢量跨区高亮与回放层（零网络重看） */}
+      <BoardActionLayer cues={activeCues} containerRef={stageRef} disabled={cuesDisabled} />
     </div>
   );
 }

@@ -18,6 +18,21 @@ export type TurnSlot = 'A' | 'B';
 export type ConstraintCheckState = 'unchecked' | 'passed' | 'missing';
 export type ReviewVerdict = 'met' | 'keep_v1';
 export type CreationVersionOrigin = 'student' | 'teacher_safe_regen' | 'demo';
+/** V3-5 两档轻分龄（无损默认 senior 保护既有 8–10 岁体验，绝不采集生日/真实年龄） */
+export type AgeBand = 'senior' | 'junior';
+export type MakerBadgeId =
+  | 'first_draft_inspector'
+  | 'feynman_lecturer'
+  | 'active_creator_7d'
+  | 'independent_thinker';
+
+export interface MakerBadgeRecord {
+  id: MakerBadgeId;
+  title: string;
+  subtitle: string;
+  earnedAt: string;
+  evidenceNote: string;
+}
 export type PeerReactionCode = 'creative_wow' | 'sharp_inspector' | 'warm_story' | 'want_try';
 export type PeerQuestionCode =
   | 'q_how_idea'
@@ -56,6 +71,9 @@ export interface BugPin {
   leftPercent?: number;
   rightPercent?: number;
   bottomPercent?: number;
+  /** V3-3 归一化原图坐标 (0..1)，按 object-cover 等比投影防裁切偏移 */
+  u?: number;
+  v?: number;
 }
 
 export interface TaskCardStep {
@@ -90,6 +108,8 @@ export interface GrowthProfile {
   anonCode: string;
   nickname: string;
   interestMemory: string[];
+  ageBand?: AgeBand;
+  badges?: MakerBadgeRecord[];
   createdAt: string;
 }
 

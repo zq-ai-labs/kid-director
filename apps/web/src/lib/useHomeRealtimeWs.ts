@@ -62,16 +62,16 @@ export function useHomeRealtimeWs(
       ws.onopen = () => {
         if (disposed) return;
         setStatus((prev) => ({ ...prev, connected: true, reconnecting: false }));
-        // 仅在页面前台可见且近 2 分钟内有真实互动时才累计护眼时长，彻底杜绝后台挂机空耗每日额度
+        // V3-2 单源前台可见心跳租约（每步封顶 20s，仅在页面可见且近 2 分钟内有真实互动时累计）
         heartbeatTimer = setInterval(() => {
           const isVisible =
             typeof document === 'undefined' || document.visibilityState === 'visible';
           const isRecentlyActive = Date.now() - lastActiveAt <= 120_000;
           if (ws.readyState === WebSocket.OPEN && isVisible && isRecentlyActive) {
-            const hb: HomeClientWsMessage = { type: 'home:heartbeat', deltaSec: 30 };
+            const hb: HomeClientWsMessage = { type: 'home:heartbeat', deltaSec: 20 };
             ws.send(JSON.stringify(hb));
           }
-        }, 30_000);
+        }, 20_000);
       };
 
       ws.onmessage = (raw) => {

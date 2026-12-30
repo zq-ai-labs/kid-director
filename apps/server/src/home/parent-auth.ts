@@ -7,11 +7,37 @@ interface ParentGrant {
 }
 
 /**
- * 家长 PIN 鉴权短时限令牌管理器（15 分钟自动失效，不落盘明文凭证）
+ * 家长 PIN 鉴权短时限令牌管理器（15 分钟自动失效 + 失败限速保护，不落盘明文凭证）
  */
 export class ParentAuthTokenStore {
   private readonly grants = new Map<string, ParentGrant>();
+  private readonly failedAttempts = new Map<string, number[]>();
   private readonly ttlMs = 15 * 60 * 1000;
+  private readonly rateWindowMs = 5 * 60 * 1000;
+  private readonly maxFailuresPerWindow = 5;
+
+  checkRateLimit(key: string): { allowed: boolean; retryAfterSec: number } {
+    const now = Date.now();
+    const list = (this.failedAttempts.get(key) ?? []).filter((ts) => now - ts < this.rateWindowMs);
+    this.failedAttempts.set(key, list);
+    if (list.length >= this.maxFailuresPerWindow) {
+      const oldest = list[0] ?? now;
+      const retryAfterSec = Math.max(1, Math.ceil((this.rateWindowMs - (now - oldest)) / 1000));
+      return { allowed: false, retryAfterSec };
+    }
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  recordFailure(key: string): void {
+    const now = Date.now();
+    const list = (this.failedAttempts.get(key) ?? []).filter((ts) => now - ts < this.rateWindowMs);
+    list.push(now);
+    this.failedAttempts.set(key, list);
+  }
+
+  clearFailures(key: string): void {
+    this.failedAttempts.delete(key);
+  }
 
   issue(profileId: string): { token: string; expiresAt: string } {
     this.prune();

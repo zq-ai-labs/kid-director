@@ -11,7 +11,9 @@ export type MicCapabilityMode = 'audio_worklet_ready' | 'http_insecure_fallback'
 export interface RtAudioEngineCallbacks {
   onUplinkFrame: (encodedFrame: Uint8Array) => void;
   onVadChange: (speaking: boolean, durationMs: number) => void;
-  onBargeInTriggered: (audioEpoch: number, playedMs: number) => void;
+  onBargeInTriggered: (audioEpoch: number, playedMs: number, bargeInId: string) => void;
+  onRmsLevel?: (rms: number) => void;
+  onPlayingChange?: (playing: boolean) => void;
   onError?: (message: string) => void;
 }
 
@@ -90,11 +92,14 @@ export class RtAudioEngine {
   private activeSources: Set<AudioBufferSourceNode> = new Set();
 
   private audioEpoch = 1;
+  private discardUntilEpoch = 0;
+  private captureSeq = 0;
   private uplinkSeq = 0;
   private nextPlayTime = 0;
   private playbackStartCtxTime = 0;
   private isPlayingAudio = false;
   private capturing = false;
+  private lastRmsEmitMs = 0;
 
   // 端侧 VAD 状态
   private vadSpeaking = false;
@@ -112,11 +117,24 @@ export class RtAudioEngine {
     return this.audioEpoch;
   }
 
+  get currentCaptureSeq(): number {
+    return this.captureSeq;
+  }
+
   setAudioEpoch(epoch: number): void {
     if (epoch > this.audioEpoch) {
       this.audioEpoch = epoch;
+      if (epoch >= this.discardUntilEpoch) {
+        this.discardUntilEpoch = epoch;
+      }
       this.stopPlaybackImmediately();
     }
+  }
+
+  /** 本地先丢弃当前代残余下行帧，等待服务端单权威递增并广播 audioEpoch */
+  markDiscardCurrentEpoch(): void {
+    this.discardUntilEpoch = Math.max(this.discardUntilEpoch, this.audioEpoch + 1);
+    this.stopPlaybackImmediately();
   }
 
   async startCapture(): Promise<{ ok: boolean; mode: MicCapabilityMode; reason?: string }> {
@@ -169,6 +187,12 @@ export class RtAudioEngine {
         const { pcmBuffer, rms } = ev.data;
         const now = performance.now();
 
+        // V3-1 真实 RMS 音浪节流上报（~50ms）
+        if (now - this.lastRmsEmitMs >= 50) {
+          this.lastRmsEmitMs = now;
+          this.callbacks.onRmsLevel?.(Math.min(1, rms * 6.5));
+        }
+
         // 端侧 VAD 两阶段打断检测
         if (rms >= this.vadThreshold) {
           this.vadSilenceSinceMs = 0;
@@ -179,11 +203,11 @@ export class RtAudioEngine {
             this.duckPlayback(0.15);
             this.callbacks.onVadChange(true, 0);
           } else if (this.isPlayingAudio && now - this.vadStartMs >= 110) {
-            // Stage B 确认打断：递增 audioEpoch 清播报队
+            // Stage B 确认打断：本地立即静默丢旧帧，交由服务端凭 bargeInId 单权威递增 audioEpoch
             const playedMs = this.estimatePlayedMs();
-            this.audioEpoch += 1;
-            this.stopPlaybackImmediately();
-            this.callbacks.onBargeInTriggered(this.audioEpoch, playedMs);
+            const bargeInId = `bi_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+            this.markDiscardCurrentEpoch();
+            this.callbacks.onBargeInTriggered(this.audioEpoch, playedMs, bargeInId);
           }
         } else if (this.vadSpeaking) {
           if (this.vadSilenceSinceMs === 0) {
@@ -210,6 +234,7 @@ export class RtAudioEngine {
 
       source.connect(worklet);
       // 不连接到 destination 防止本地麦克风啸叫
+      this.captureSeq += 1;
       this.capturing = true;
       return { ok: true, mode };
     } catch (err) {
@@ -225,6 +250,7 @@ export class RtAudioEngine {
     this.capturing = false;
     this.vadSpeaking = false;
     this.vadSilenceSinceMs = 0;
+    this.callbacks.onRmsLevel?.(0);
 
     if (wasCapturing && sendFinalMarker) {
       this.uplinkSeq += 1;
@@ -268,7 +294,7 @@ export class RtAudioEngine {
   enqueueDownlinkFrame(raw: Uint8Array): void {
     const decoded = decodeRtAudioFrame(raw);
     if (!decoded || decoded.kind !== RT_AUDIO_FRAME_KIND.DOWNLINK_PCM16_24K) return;
-    if (decoded.audioEpoch < this.audioEpoch) return; // 严禁旧代音频漏播
+    if (decoded.audioEpoch < Math.max(this.audioEpoch, this.discardUntilEpoch)) return; // 严禁旧代音频漏播
     if (decoded.payload.byteLength < 2) return;
 
     this.ensurePlaybackContext();
@@ -299,13 +325,17 @@ export class RtAudioEngine {
     }
     src.start(this.nextPlayTime);
     this.nextPlayTime += audioBuf.duration;
-    this.isPlayingAudio = true;
+    if (!this.isPlayingAudio) {
+      this.isPlayingAudio = true;
+      this.callbacks.onPlayingChange?.(true);
+    }
     this.activeSources.add(src);
 
     src.onended = () => {
       this.activeSources.delete(src);
-      if (this.activeSources.size === 0) {
+      if (this.activeSources.size === 0 && this.isPlayingAudio) {
         this.isPlayingAudio = false;
+        this.callbacks.onPlayingChange?.(false);
       }
     };
   }
@@ -320,7 +350,10 @@ export class RtAudioEngine {
       }
     }
     this.activeSources.clear();
-    this.isPlayingAudio = false;
+    if (this.isPlayingAudio) {
+      this.isPlayingAudio = false;
+      this.callbacks.onPlayingChange?.(false);
+    }
     this.nextPlayTime = 0;
     this.duckPlayback(1.0);
   }

@@ -9,6 +9,7 @@ import {
   RT_VOICE_SUBPROTOCOL,
   decodeRtAudioFrame,
   encodeRtAudioFrame,
+  matchVoiceControlIntent,
   type RtCapabilityManifest,
   type RtServerControlMessage,
 } from '@kid-director/shared';
@@ -21,6 +22,7 @@ import { HomeToolEngine } from '../home/tool-engine.js';
 import { LocalMediaStorage } from '../services/storage.js';
 import { ClassroomWsHub } from '../ws/hub.js';
 import { RtVoiceCoordinator, type RtSessionTransportSink } from './coordinator.js';
+import type { RtUpstreamCallbacks, RtUpstreamEngine, RtUpstreamSessionConfig } from './upstream-adapter.js';
 import { RtVoiceWsTransport } from './ws-transport.js';
 
 const DEMO_CAPS: RtCapabilityManifest[] = [
@@ -576,5 +578,645 @@ describe('V2.3 rt-voice Four-Plane Engine & 6 Fault-Injection Gates', () => {
       srv.close();
       coordinator.deleteSession(clsData.sessionId);
     }
+  });
+
+  it('V3-1 Mock hard isolation: AI_PROVIDER=mock never connects external DashScope even when API key exists', () => {
+    const mockWithKeyConfig: ServerConfig = {
+      port: 3001,
+      webOrigin: 'http://localhost:3000',
+      dataDir: tmpDir,
+      uploadsDir: path.join(tmpDir, 'uploads'),
+      dbPath: path.join(tmpDir, 'rtv2.db'),
+      retentionDays: 7,
+      aiProvider: 'mock',
+      dashscopeApiKey: 'sk-should-never-connect-in-mock',
+      dashscopeBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      dashscopeLlmModel: 'qwen-plus',
+      dashscopeImageModel: 'wanx2.1-t2i-turbo',
+      dashscopeImageEditModel: 'wanx2.1-imageedit',
+      dashscopeAsrModel: 'paraformer-realtime-v2',
+      dashscopeTtsModel: 'cosyvoice-v2',
+      dashscopeVisionModel: 'qwen-vl-plus',
+      dashscopeRealtimeModel: 'qwen-audio-3.1-realtime-flash',
+      dashscopeRealtimeVoice: 'longpaopao_v3.6',
+      dashscopeRealtimeUrl: 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime',
+      sub2apiApiKey: '',
+      sub2apiBaseUrl: 'http://127.0.0.1:8320/v1',
+      sub2apiLlmModel: 'deepseek-v4.1-flash-1017',
+      sub2apiImageModel: '',
+      defaultMaxQuota: 6,
+      homeDailyLimitMinutes: 30,
+      homeDailyCostCapCents: 100,
+      rtVoiceAllowedOrigins: ['http://localhost:3000'],
+    };
+    const adapter = new MockModelAdapter();
+    const isolated = new RtVoiceCoordinator(
+      mockWithKeyConfig,
+      db,
+      adapter,
+      storage,
+      new HomeToolEngine(db, adapter)
+    );
+    try {
+      assert.equal(isolated.hasDashScopeRealtime, false);
+      assert.equal(isolated.getHealthSummary().activeEngine, 'compat-dual-brain');
+      const created = isolated.createSession({ product: 'home', profileCode: 'SZ-028' });
+      assert.equal(created.engineRuntime.activeEngine, 'compat-dual-brain');
+      isolated.deleteSession(created.sessionId);
+    } finally {
+      isolated.closeAll();
+    }
+  });
+
+  it('V3-1 Single-authority barge_in: bargeInId deduplicates repeated barge-in without double-incrementing audioEpoch', () => {
+    const created = coordinator.createSession({ product: 'home', profileCode: 'SZ-028', capabilities: DEMO_CAPS });
+    const mem = createMemorySink();
+    coordinator.attachTransport(created.sessionId, created.leaseId, mem.sink);
+    const startEpoch = created.epochs.audioEpoch;
+
+    coordinator.handleClientControl(created.sessionId, {
+      type: 'barge_in',
+      audioEpoch: startEpoch,
+      playedMs: 80,
+      bargeInId: 'bi_same_id_01',
+    });
+    coordinator.handleClientControl(created.sessionId, {
+      type: 'barge_in',
+      audioEpoch: startEpoch,
+      playedMs: 85,
+      bargeInId: 'bi_same_id_01',
+    });
+
+    const stops = mem.controlMessages.filter((m) => m.type === 'audio.stop');
+    assert.equal(stops.length, 1);
+    assert.equal(coordinator.inspectSession(created.sessionId)?.epochs.audioEpoch, startEpoch + 1);
+    coordinator.deleteSession(created.sessionId);
+  });
+
+  it('V3-1 100-round PTT zero double-commit & audio.abort clears buffer without polluting next turn', () => {
+    let commitCalls = 0;
+    let clearCalls = 0;
+    let cancelCalls = 0;
+
+    const spyCoord = new RtVoiceCoordinator(
+      {
+        port: 3001,
+        webOrigin: 'http://localhost:3000',
+        dataDir: tmpDir,
+        uploadsDir: path.join(tmpDir, 'uploads'),
+        dbPath: path.join(tmpDir, 'rtv2.db'),
+        retentionDays: 7,
+        aiProvider: 'mock',
+        dashscopeApiKey: '',
+        dashscopeBaseUrl: '',
+        dashscopeLlmModel: 'mock',
+        dashscopeImageModel: 'mock',
+        dashscopeImageEditModel: 'mock',
+        dashscopeAsrModel: 'mock',
+        dashscopeTtsModel: 'mock',
+        dashscopeVisionModel: 'mock',
+        dashscopeRealtimeModel: 'mock',
+        dashscopeRealtimeVoice: 'mock',
+        dashscopeRealtimeUrl: '',
+        sub2apiApiKey: '',
+        sub2apiBaseUrl: '',
+        sub2apiLlmModel: 'mock',
+        sub2apiImageModel: '',
+        defaultMaxQuota: 6,
+        homeDailyLimitMinutes: 30,
+        homeDailyCostCapCents: 100,
+        rtVoiceAllowedOrigins: ['http://localhost:3000'],
+      },
+      db,
+      new MockModelAdapter(),
+      storage,
+      new HomeToolEngine(db, new MockModelAdapter()),
+      {
+        disableExternalUpstream: true,
+        upstreamFactory: () => {
+          const fake: RtUpstreamEngine = {
+            kind: 'compat-dual-brain',
+            model: 'spy',
+            voice: 'spy',
+            isConnected: true,
+            reconnectCount: 0,
+            connect: () => {},
+            updateSession: () => {},
+            sendAudioPcm16k: () => {},
+            commitAudio: () => {
+              commitCalls += 1;
+            },
+            clearInputAudio: () => {
+              clearCalls += 1;
+            },
+            sendUserText: () => {},
+            submitToolQueuedAck: () => {},
+            requestSpeakSummary: () => {},
+            speakVerbatim: () => {},
+            cancelResponse: () => {
+              cancelCalls += 1;
+            },
+            forceReconnectClean: () => {},
+            close: () => {},
+          };
+          return fake;
+        },
+      }
+    );
+
+    try {
+      const created = spyCoord.createSession({ product: 'class', sessionIdOrCode: '8429', capabilities: DEMO_CAPS });
+      const mem = createMemorySink();
+      spyCoord.attachTransport(created.sessionId, created.leaseId, mem.sink);
+
+      // 100 轮 PTT：每轮发送尾帧 + 同 captureSeq 的 audio.commit，零双提交
+      for (let seq = 1; seq <= 100; seq += 1) {
+        const ep = spyCoord.inspectSession(created.sessionId)!.epochs.audioEpoch;
+        spyCoord.handleClientControl(created.sessionId, { type: 'audio.commit', audioEpoch: ep, captureSeq: seq });
+        spyCoord.handleClientControl(created.sessionId, { type: 'audio.commit', audioEpoch: ep, captureSeq: seq });
+      }
+      assert.equal(commitCalls, 100);
+
+      // 取消第 101 轮：audio.abort 清输入缓冲，随后到达的 101 轮 commit 必须被丢弃
+      const beforeEpoch = spyCoord.inspectSession(created.sessionId)!.epochs.audioEpoch;
+      spyCoord.handleClientControl(created.sessionId, { type: 'audio.abort', audioEpoch: beforeEpoch, captureSeq: 101 });
+      assert.equal(clearCalls, 1);
+      assert.equal(cancelCalls, 1);
+      const afterEpoch = spyCoord.inspectSession(created.sessionId)!.epochs.audioEpoch;
+      assert.equal(afterEpoch, beforeEpoch + 1);
+
+      spyCoord.handleClientControl(created.sessionId, { type: 'audio.commit', audioEpoch: afterEpoch, captureSeq: 101 });
+      assert.equal(commitCalls, 100, 'Aborted captureSeq must never commit into next turn');
+      spyCoord.deleteSession(created.sessionId);
+    } finally {
+      spyCoord.closeAll();
+    }
+  });
+
+  it('V3-1 3-level matchVoiceControlIntent handles repeated wake-calls with 0% false positives on creative phrases', () => {
+    assert.equal(matchVoiceControlIntent('退出，小布退出')?.level, 'handoff');
+    assert.equal(matchVoiceControlIntent('闪电猫我自己来')?.level, 'handoff');
+    assert.equal(matchVoiceControlIntent('停一下！别说了！')?.level, 'pause_speech');
+    assert.equal(matchVoiceControlIntent('取消这句')?.level, 'cancel_turn');
+    assert.equal(matchVoiceControlIntent('算了重说')?.level, 'cancel_turn');
+
+    // 正常儿童创作指令 0% 误杀
+    for (const creative of [
+      '请把背景里的雪花停止动画',
+      '小猫退出比赛去森林探险',
+      '清空背景换上金色烟花',
+      '取消阴影让醒狮更亮',
+      '我自己画一个会飞的宇宙飞船',
+      '重说一遍故事给爷爷听',
+    ]) {
+      assert.equal(matchVoiceControlIntent(creative), null, `Should NOT intercept creative phrase: ${creative}`);
+    }
+  });
+
+  it('V3-1 Real upstream transcript callback intercepts pause_speech without killing async jobs and honors handoff', () => {
+    let capturedCallbacks: RtUpstreamCallbacks | null = null;
+    const cbCoord = new RtVoiceCoordinator(
+      {
+        port: 3001,
+        webOrigin: 'http://localhost:3000',
+        dataDir: tmpDir,
+        uploadsDir: path.join(tmpDir, 'uploads'),
+        dbPath: path.join(tmpDir, 'rtv2.db'),
+        retentionDays: 7,
+        aiProvider: 'mock',
+        dashscopeApiKey: '',
+        dashscopeBaseUrl: '',
+        dashscopeLlmModel: 'mock',
+        dashscopeImageModel: 'mock',
+        dashscopeImageEditModel: 'mock',
+        dashscopeAsrModel: 'mock',
+        dashscopeTtsModel: 'mock',
+        dashscopeVisionModel: 'mock',
+        dashscopeRealtimeModel: 'mock',
+        dashscopeRealtimeVoice: 'mock',
+        dashscopeRealtimeUrl: '',
+        sub2apiApiKey: '',
+        sub2apiBaseUrl: '',
+        sub2apiLlmModel: 'mock',
+        sub2apiImageModel: '',
+        defaultMaxQuota: 6,
+        homeDailyLimitMinutes: 30,
+        homeDailyCostCapCents: 100,
+        rtVoiceAllowedOrigins: ['http://localhost:3000'],
+      },
+      db,
+      new MockModelAdapter(),
+      storage,
+      new HomeToolEngine(db, new MockModelAdapter()),
+      {
+        disableExternalUpstream: true,
+        upstreamFactory: (_sid, _useDs, cbs) => {
+          capturedCallbacks = cbs;
+          return {
+            kind: 'compat-dual-brain',
+            model: 'cb-spy',
+            voice: 'cb-spy',
+            isConnected: true,
+            reconnectCount: 0,
+            connect: () => {},
+            updateSession: () => {},
+            sendAudioPcm16k: () => {},
+            commitAudio: () => {},
+            clearInputAudio: () => {},
+            sendUserText: () => {},
+            submitToolQueuedAck: () => {},
+            requestSpeakSummary: () => {},
+            speakVerbatim: () => {},
+            cancelResponse: () => {},
+            forceReconnectClean: () => {},
+            close: () => {},
+          };
+        },
+      }
+    );
+
+    try {
+      const created = cbCoord.createSession({ product: 'home', profileCode: 'SZ-028', capabilities: DEMO_CAPS });
+      const mem = createMemorySink();
+      cbCoord.attachTransport(created.sessionId, created.leaseId, mem.sink);
+      assert.ok(capturedCallbacks);
+
+      // 触发后台异步创作慢任务
+      cbCoord.dispatchModelToolCalls(created.sessionId, [
+        {
+          callId: 'call_async_job_keep',
+          name: 'home.dispatch_tool',
+          args: { toolName: 'generate_sandbox_webapp', prompt: '做一个猜灯谜网页' },
+        },
+      ]);
+      const jobQueued = mem.controlMessages.find((m) => m.type === 'job.update');
+      assert.ok(jobQueued);
+
+      // 真实上游转写回调收到“停一下” -> 仅停播与清临时引导，绝不锁死控制权或取消异步慢任务
+      (capturedCallbacks as RtUpstreamCallbacks).onUserTranscript?.('停一下');
+      assert.ok(mem.controlMessages.some((m) => m.type === 'audio.stop' && m.reason === 'voice_control_pause_speech'));
+      assert.ok(mem.controlMessages.some((m) => m.type === 'guide.clear'));
+      assert.equal(cbCoord.inspectSession(created.sessionId)?.userHandOffLocked, false);
+
+      // 真实上游转写回调收到“退出，小布退出” -> 立即让权 HandOff
+      (capturedCallbacks as RtUpstreamCallbacks).onUserTranscript?.('退出，小布退出');
+      assert.equal(cbCoord.inspectSession(created.sessionId)?.userHandOffLocked, true);
+      cbCoord.deleteSession(created.sessionId);
+    } finally {
+      cbCoord.closeAll();
+    }
+  });
+
+  it('V3-2 Feynman via rt-voice routes through single authority, blocks free streaming LLM, and uses verbatim speech', () => {
+    let freeSendUserTextCalls = 0;
+    let speakVerbatimCalls = 0;
+
+    const feyCoord = new RtVoiceCoordinator(
+      {
+        port: 3001,
+        webOrigin: 'http://localhost:3000',
+        dataDir: tmpDir,
+        uploadsDir: path.join(tmpDir, 'uploads'),
+        dbPath: path.join(tmpDir, 'rtv2.db'),
+        retentionDays: 7,
+        aiProvider: 'mock',
+        dashscopeApiKey: '',
+        dashscopeBaseUrl: '',
+        dashscopeLlmModel: 'mock',
+        dashscopeImageModel: 'mock',
+        dashscopeImageEditModel: 'mock',
+        dashscopeAsrModel: 'mock',
+        dashscopeTtsModel: 'mock',
+        dashscopeVisionModel: 'mock',
+        dashscopeRealtimeModel: 'mock',
+        dashscopeRealtimeVoice: 'mock',
+        dashscopeRealtimeUrl: '',
+        sub2apiApiKey: '',
+        sub2apiBaseUrl: '',
+        sub2apiLlmModel: 'mock',
+        sub2apiImageModel: '',
+        defaultMaxQuota: 6,
+        homeDailyLimitMinutes: 30,
+        homeDailyCostCapCents: 100,
+        rtVoiceAllowedOrigins: ['http://localhost:3000'],
+      },
+      db,
+      new MockModelAdapter(),
+      storage,
+      new HomeToolEngine(db, new MockModelAdapter()),
+      {
+        disableExternalUpstream: true,
+        upstreamFactory: () => ({
+          kind: 'dashscope-realtime',
+          model: 'qwen-audio-3.1-realtime-flash',
+          voice: 'longpaopao_v3.6',
+          isConnected: true,
+          reconnectCount: 0,
+          connect: (_cfg: RtUpstreamSessionConfig) => {},
+          updateSession: () => {},
+          sendAudioPcm16k: () => {},
+          commitAudio: () => {},
+          clearInputAudio: () => {},
+          sendUserText: () => {
+            freeSendUserTextCalls += 1;
+          },
+          submitToolQueuedAck: () => {},
+          requestSpeakSummary: () => {},
+          speakVerbatim: () => {
+            speakVerbatimCalls += 1;
+          },
+          cancelResponse: () => {},
+          forceReconnectClean: () => {},
+          close: () => {},
+        }),
+      }
+    );
+
+    try {
+      const created = feyCoord.createSession({ product: 'home', profileCode: 'SZ-028', capabilities: DEMO_CAPS });
+      const mem = createMemorySink();
+      feyCoord.attachTransport(created.sessionId, created.leaseId, mem.sink);
+      feyCoord.handleClientControl(created.sessionId, {
+        type: 'snapshot.sync',
+        snapshot: {
+          route: '/home',
+          product: 'home',
+          viewState: 'feynman',
+          editRev: 1,
+          pinnedDomainState: { product: 'home', profileCode: 'SZ-028', homeMode: 'feynman' },
+          capabilities: DEMO_CAPS,
+          timestamp: new Date().toISOString(),
+        },
+      });
+
+      feyCoord.handleClientControl(created.sessionId, {
+        type: 'utterance.text',
+        text: '直接告诉我几分钟相遇',
+      });
+      assert.equal(freeSendUserTextCalls, 0, 'Feynman mode must NEVER forward directly to free streaming LLM');
+      assert.equal(speakVerbatimCalls, 1, 'Feynman mode must speak via controlled verbatim channel');
+      const reply = mem.controlMessages.find((m) => m.type === 'assistant.text');
+      assert.ok(reply && reply.type === 'assistant.text');
+      assert.ok(Array.isArray(reply.boardCues) && reply.boardCues.length > 0);
+      assert.ok(reply.coach && reply.coach.stepPassed === false);
+      feyCoord.deleteSession(created.sessionId);
+    } finally {
+      feyCoord.closeAll();
+    }
+  });
+
+  it('V3-2 Real callback path drops stale audio & tool callbacks immediately after teacher class lock (423)', () => {
+    let capturedCbs: RtUpstreamCallbacks | null = null;
+    const lockCoord = new RtVoiceCoordinator(
+      {
+        port: 3001,
+        webOrigin: 'http://localhost:3000',
+        dataDir: tmpDir,
+        uploadsDir: path.join(tmpDir, 'uploads'),
+        dbPath: path.join(tmpDir, 'rtv2.db'),
+        retentionDays: 7,
+        aiProvider: 'mock',
+        dashscopeApiKey: '',
+        dashscopeBaseUrl: '',
+        dashscopeLlmModel: 'mock',
+        dashscopeImageModel: 'mock',
+        dashscopeImageEditModel: 'mock',
+        dashscopeAsrModel: 'mock',
+        dashscopeTtsModel: 'mock',
+        dashscopeVisionModel: 'mock',
+        dashscopeRealtimeModel: 'mock',
+        dashscopeRealtimeVoice: 'mock',
+        dashscopeRealtimeUrl: '',
+        sub2apiApiKey: '',
+        sub2apiBaseUrl: '',
+        sub2apiLlmModel: 'mock',
+        sub2apiImageModel: '',
+        defaultMaxQuota: 6,
+        homeDailyLimitMinutes: 30,
+        homeDailyCostCapCents: 100,
+        rtVoiceAllowedOrigins: ['http://localhost:3000'],
+      },
+      db,
+      new MockModelAdapter(),
+      storage,
+      new HomeToolEngine(db, new MockModelAdapter()),
+      {
+        disableExternalUpstream: true,
+        upstreamFactory: (_sid, _useDs, cbs) => {
+          capturedCbs = cbs;
+          return {
+            kind: 'compat-dual-brain',
+            model: 'lock-spy',
+            voice: 'lock-spy',
+            isConnected: true,
+            reconnectCount: 0,
+            connect: () => {},
+            updateSession: () => {},
+            sendAudioPcm16k: () => {},
+            commitAudio: () => {},
+            clearInputAudio: () => {},
+            sendUserText: () => {},
+            submitToolQueuedAck: () => {},
+            requestSpeakSummary: () => {},
+            speakVerbatim: () => {},
+            cancelResponse: () => {},
+            forceReconnectClean: () => {},
+            close: () => {},
+          };
+        },
+      }
+    );
+
+    try {
+      const created = lockCoord.createSession({
+        product: 'class',
+        sessionIdOrCode: '8429',
+        seatId: 'seat_demo_02',
+        capabilities: DEMO_CAPS,
+      });
+      const mem = createMemorySink();
+      lockCoord.attachTransport(created.sessionId, created.leaseId, mem.sink);
+      assert.ok(capturedCbs);
+
+      // 教师一键锁屏
+      lockCoord.syncClassSessionLock('sess_demo', true);
+      const beforeAudioCount = mem.audioFrames.length;
+      const beforeBatchCount = mem.controlMessages.filter((m) => m.type === 'action.batch').length;
+
+      // 模拟锁屏后迟到的真实上游音轨与工具回调 -> 必须 100% 静默丢弃
+      (capturedCbs as RtUpstreamCallbacks).onAudioDeltaPcm24k(new Uint8Array([1, 2, 3, 4]));
+      (capturedCbs as RtUpstreamCallbacks).onToolCallsReady([
+        { callId: 'call_late_after_lock', name: 'home.switch_mode', args: { mode: 'feynman' } },
+      ]);
+
+      assert.equal(mem.audioFrames.length, beforeAudioCount);
+      assert.equal(mem.controlMessages.filter((m) => m.type === 'action.batch').length, beforeBatchCount);
+      lockCoord.deleteSession(created.sessionId);
+    } finally {
+      lockCoord.closeAll();
+    }
+  });
+
+  it('V3-4 C1 capture guard blocks cross-seat uploads, removes missing qualityScore 0.9 bypass, and enforces blank vs faint-line threshold', async () => {
+    const created = coordinator.createSession({
+      product: 'class',
+      sessionIdOrCode: '8429',
+      seatId: 'seat_demo_02',
+      capabilities: DEMO_CAPS,
+    });
+    try {
+      // 1. 越席上传必须 403 拒绝
+      const crossRes = await app.request('/api/rt-voice/v1/captures', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: created.sessionId,
+          captureId: 'cap_cross_seat',
+          qualityScore: 0.88,
+          targetSeatId: 'seat_demo_01',
+        }),
+      });
+      assert.equal(crossRes.status, 403);
+
+      // 2. 缺省 qualityScore 不再默认 0.9 放行 -> 必须 422 拒绝
+      const omitRes = await app.request('/api/rt-voice/v1/captures', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: created.sessionId,
+          captureId: 'cap_omit_q',
+          faceDetectedLocal: false,
+        }),
+      });
+      assert.equal(omitRes.status, 422);
+
+      // 3. 空白纸低分（0.12）即使带 allowFaintOverride 也必须 422 硬拒
+      const blankRes = await app.request('/api/rt-voice/v1/captures', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: created.sessionId,
+          captureId: 'cap_blank_paper',
+          qualityScore: 0.12,
+          allowFaintOverride: true,
+        }),
+      });
+      assert.equal(blankRes.status, 422);
+
+      // 4. 淡铅笔草图（0.28）启用 allowFaintOverride 合法放行（0% 误卡死）
+      const faintRes = await app.request('/api/rt-voice/v1/captures', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: created.sessionId,
+          captureId: 'cap_faint_ok',
+          qualityScore: 0.28,
+          allowFaintOverride: true,
+          targetSeatId: 'seat_demo_02',
+        }),
+      });
+      assert.equal(faintRes.status, 201);
+    } finally {
+      coordinator.deleteSession(created.sessionId);
+    }
+  });
+
+  it('V3-1 Utterance path control word cancel_turn clears input buffer and bumps audioEpoch cleanly', () => {
+    let cleared = 0;
+    const cancelCoord = new RtVoiceCoordinator(
+      {
+        port: 3001,
+        webOrigin: 'http://localhost:3000',
+        dataDir: tmpDir,
+        uploadsDir: path.join(tmpDir, 'uploads'),
+        dbPath: path.join(tmpDir, 'rtv2.db'),
+        retentionDays: 7,
+        aiProvider: 'mock',
+        dashscopeApiKey: '',
+        dashscopeBaseUrl: '',
+        dashscopeLlmModel: 'mock',
+        dashscopeImageModel: 'mock',
+        dashscopeImageEditModel: 'mock',
+        dashscopeAsrModel: 'mock',
+        dashscopeTtsModel: 'mock',
+        dashscopeVisionModel: 'mock',
+        dashscopeRealtimeModel: 'mock',
+        dashscopeRealtimeVoice: 'mock',
+        dashscopeRealtimeUrl: '',
+        sub2apiApiKey: '',
+        sub2apiBaseUrl: '',
+        sub2apiLlmModel: 'mock',
+        sub2apiImageModel: '',
+        defaultMaxQuota: 6,
+        homeDailyLimitMinutes: 30,
+        homeDailyCostCapCents: 100,
+        rtVoiceAllowedOrigins: ['http://localhost:3000'],
+      },
+      db,
+      new MockModelAdapter(),
+      storage,
+      new HomeToolEngine(db, new MockModelAdapter()),
+      {
+        disableExternalUpstream: true,
+        upstreamFactory: () => ({
+          kind: 'compat-dual-brain',
+          model: 'spy',
+          voice: 'spy',
+          isConnected: true,
+          reconnectCount: 0,
+          connect: () => {},
+          updateSession: () => {},
+          sendAudioPcm16k: () => {},
+          commitAudio: () => {},
+          clearInputAudio: () => {
+            cleared += 1;
+          },
+          sendUserText: () => {},
+          submitToolQueuedAck: () => {},
+          requestSpeakSummary: () => {},
+          speakVerbatim: () => {},
+          cancelResponse: () => {},
+          forceReconnectClean: () => {},
+          close: () => {},
+        }),
+      }
+    );
+    try {
+      const created = cancelCoord.createSession({ product: 'home', profileCode: 'SZ-028', capabilities: DEMO_CAPS });
+      const mem = createMemorySink();
+      cancelCoord.attachTransport(created.sessionId, created.leaseId, mem.sink);
+      const beforeEpoch = created.epochs.audioEpoch;
+
+      cancelCoord.handleClientControl(created.sessionId, { type: 'utterance.text', text: '闪电猫，取消这句！' });
+      assert.equal(cleared, 1);
+      assert.equal(cancelCoord.inspectSession(created.sessionId)?.epochs.audioEpoch, beforeEpoch + 1);
+      assert.ok(mem.controlMessages.some((m) => m.type === 'audio.stop' && m.reason === 'voice_control_cancel_turn'));
+      cancelCoord.deleteSession(created.sessionId);
+    } finally {
+      cancelCoord.closeAll();
+    }
+  });
+
+  it('V3-2 Feynman navigation command still switches topic while regular answer stays in Feynman engine', () => {
+    const created = coordinator.createSession({ product: 'home', profileCode: 'SZ-028', capabilities: DEMO_CAPS });
+    const mem = createMemorySink();
+    coordinator.attachTransport(created.sessionId, created.leaseId, mem.sink);
+    coordinator.handleClientControl(created.sessionId, {
+      type: 'snapshot.sync',
+      snapshot: {
+        route: '/home',
+        product: 'home',
+        viewState: 'feynman',
+        editRev: 1,
+        pinnedDomainState: { product: 'home', profileCode: 'SZ-028', homeMode: 'feynman' },
+        capabilities: DEMO_CAPS,
+        timestamp: new Date().toISOString(),
+      },
+    });
+    coordinator.handleClientControl(created.sessionId, { type: 'utterance.text', text: '不知道答案' });
+    const reply = mem.controlMessages.find((m) => m.type === 'assistant.text');
+    assert.ok(reply && reply.type === 'assistant.text');
+    assert.equal(reply.coach?.stepPassed, false);
+    coordinator.deleteSession(created.sessionId);
   });
 });

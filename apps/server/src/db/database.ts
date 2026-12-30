@@ -10,6 +10,7 @@ import {
   PEER_REACTION_META,
   getCourseTemplate,
   type AdminSystemSummary,
+  type AgeBand,
   type AiProviderName,
   type AuditStatus,
   type ClassSession,
@@ -19,12 +20,16 @@ import {
   type Creation,
   type CreationVersion,
   type CreationVersionOrigin,
+  type FeynmanBoardState,
   type GrowthArchiveItem,
   type GrowthArchiveView,
   type GrowthProfile,
   type HomeCompanionMode,
   type HomeGuardrailSettings,
   type HomeSessionSummary,
+  type MakerBadgeId,
+  type MakerBadgeRecord,
+  type ParentTrustSummary,
   type PeerFeedbackItem,
   type PeerQuestionCode,
   type PeerReactionCode,
@@ -236,8 +241,12 @@ export class KidDirectorDatabase {
     this.ensureColumn('growth_profiles', 'parent_pin_hash', 'TEXT');
     this.ensureColumn('growth_profiles', 'daily_limit_minutes', 'INTEGER NOT NULL DEFAULT 30');
     this.ensureColumn('growth_profiles', 'daily_cost_cap_cents', 'INTEGER NOT NULL DEFAULT 500');
+    this.ensureColumn('growth_profiles', 'age_band', "TEXT NOT NULL DEFAULT 'senior'");
+    this.ensureColumn('growth_profiles', 'badges_json', "TEXT NOT NULL DEFAULT '[]'");
     this.ensureColumn('home_live_sessions', 'mode', "TEXT NOT NULL DEFAULT 'create'");
     this.ensureColumn('home_live_sessions', 'ended_at', 'TEXT');
+    this.ensureColumn('home_live_sessions', 'board_state_json', 'TEXT');
+    this.ensureColumn('audit_logs', 'profile_id', 'TEXT');
     this.ensureColumn('creation_versions', 'comic_panels_json', 'TEXT');
     this.ensureColumn('creation_versions', 'origin', "TEXT NOT NULL DEFAULT 'student'");
     this.ensureColumn('class_sessions', 'classroom_mode', "TEXT NOT NULL DEFAULT 'guided'");
@@ -260,6 +269,7 @@ export class KidDirectorDatabase {
       CREATE INDEX IF NOT EXISTS idx_creation_versions_creation_ver ON creation_versions(creation_id, version_no);
       CREATE INDEX IF NOT EXISTS idx_home_sessions_profile_created ON home_live_sessions(growth_profile_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_profile_created ON audit_logs(profile_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_rt_voice_ops_session ON rt_voice_operations(session_id, updated_at DESC);
       CREATE INDEX IF NOT EXISTS idx_rt_voice_timeline_part ON rt_voice_timeline(profile_id, session_id, principal_epoch, created_at DESC);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_peer_feedback_unique ON peer_feedbacks(target_creation_id, from_seat_id);
@@ -1521,6 +1531,7 @@ export class KidDirectorDatabase {
       comicPanels?: ComicPanel[];
       auditStatus: AuditStatus;
       auditNote?: string;
+      origin?: CreationVersionOrigin;
       provider: AiProviderName;
       templateCode: TemplateCode;
     }
@@ -1600,6 +1611,10 @@ export class KidDirectorDatabase {
       .run(nextSeatStatus, nextNote, now, seatId);
 
     const updated = this.getSeatDetail(seatId)!;
+    // V3-5 仅在学生自主改稿（非教师安全重绘/示范）时自动评估实绩徽章
+    if ((input.origin ?? 'student') === 'student') {
+      this.evaluateAndSyncEvidenceBadges(updated.seat.growthProfileId);
+    }
     const createdVersion = updated.creation!.versions.find((v) => v.id === versionId)!;
     return { detail: updated, version: createdVersion };
   }
@@ -1725,6 +1740,7 @@ export class KidDirectorDatabase {
         .run(seatId, detail.seat.sessionId);
     }
 
+    this.evaluateAndSyncEvidenceBadges(detail.seat.growthProfileId);
     return this.getSeatDetail(seatId);
   }
 
@@ -1795,6 +1811,15 @@ export class KidDirectorDatabase {
       anonCode: String(profRow.anon_code),
       nickname: String(profRow.nickname),
       interestMemory: JSON.parse(String(profRow.interest_memory_json || '[]')) as string[],
+      ageBand: String(profRow.age_band || 'senior') === 'junior' ? 'junior' : 'senior',
+      badges: (() => {
+        try {
+          const parsed = JSON.parse(String(profRow.badges_json || '[]')) as MakerBadgeRecord[];
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      })(),
       createdAt: String(profRow.created_at),
     };
 
@@ -1901,6 +1926,167 @@ export class KidDirectorDatabase {
       .run(JSON.stringify(clean), archive.profile.id);
 
     return this.getGrowthArchive(archive.profile.id)?.profile ?? null;
+  }
+
+  /** V3-5 无损两档轻分龄更新（senior | junior，跨 Class/Home 随档案继承，绝不采集生日年龄） */
+  updateProfileAgeBand(codeOrId: string, ageBand: AgeBand): GrowthProfile | null {
+    const row = this.findProfileRow(codeOrId);
+    if (!row) return null;
+    const profileId = String(row.id);
+    const normalized: AgeBand = ageBand === 'junior' ? 'junior' : 'senior';
+    this.db.prepare('UPDATE growth_profiles SET age_band = ? WHERE id = ?').run(normalized, profileId);
+    return this.getGrowthArchive(profileId)?.profile ?? null;
+  }
+
+  /** V3-5 幂等授予克制创客实绩印章（按 badge.id 去重，零货币、零换装、零榜单） */
+  awardMakerBadgeIdempotent(codeOrId: string, badge: MakerBadgeRecord): MakerBadgeRecord[] {
+    const row = this.findProfileRow(codeOrId);
+    if (!row) return [];
+    const profileId = String(row.id);
+    let current: MakerBadgeRecord[] = [];
+    try {
+      const parsed = JSON.parse(String(row.badges_json || '[]')) as MakerBadgeRecord[];
+      if (Array.isArray(parsed)) current = parsed;
+    } catch {
+      current = [];
+    }
+    if (current.some((b) => b.id === badge.id)) {
+      return current;
+    }
+    const next = [...current, badge];
+    this.db.prepare('UPDATE growth_profiles SET badges_json = ? WHERE id = ?').run(JSON.stringify(next), profileId);
+    return next;
+  }
+
+  /**
+   * V3-5 证据驱动实绩印章同步：
+   * - 初稿质检官：严禁将 teacher_safe_regen / demo 计入，仅在孩子自主改稿（origin='student', version_no>=2）时授予
+   * - 连创记录：按北京时间近 7 天统计创作活跃天数，绝不惩罚断签
+   * - 独立思考守卫者：主动保留 V1 或写下真实改稿反思
+   */
+  evaluateAndSyncEvidenceBadges(codeOrId: string): MakerBadgeRecord[] {
+    const row = this.findProfileRow(codeOrId);
+    if (!row) return [];
+    const profileId = String(row.id);
+    const nowIso = new Date().toISOString();
+
+    const studentRevRow = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt
+         FROM creation_versions v
+         JOIN creations c ON c.id = v.creation_id
+         WHERE c.growth_profile_id = ?
+           AND v.version_no >= 2
+           AND COALESCE(v.origin, 'student') = 'student'`
+      )
+      .get(profileId) as Row | undefined;
+    if (Number(studentRevRow?.cnt ?? 0) >= 1) {
+      this.awardMakerBadgeIdempotent(profileId, {
+        id: 'first_draft_inspector',
+        title: '初稿质检官',
+        subtitle: '不盲从 AI 初稿，亲手找出破绽完成自主改稿',
+        earnedAt: nowIso,
+        evidenceNote: '已通过真实自主二次迭代校验（排除示范与教师重绘）',
+      });
+    }
+
+    const independentRow = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt
+         FROM creations c
+         LEFT JOIN reflections r ON r.creation_id = c.id
+         WHERE c.growth_profile_id = ?
+           AND (c.review_verdict = 'keep_v1' OR LENGTH(TRIM(COALESCE(r.my_change_text, ''))) >= 6)`
+      )
+      .get(profileId) as Row | undefined;
+    if (Number(independentRow?.cnt ?? 0) >= 1) {
+      this.awardMakerBadgeIdempotent(profileId, {
+        id: 'independent_thinker',
+        title: '独立思考守卫者',
+        subtitle: '敢坚持自己的导演判断并清晰讲出修改理由',
+        earnedAt: nowIso,
+        evidenceNote: '已完成独立验收或三问导演反思',
+      });
+    }
+
+    // 北京时间（UTC+8）近 7 天不惩罚断签的活跃创作天数统计
+    const sevenDaysAgoUtc = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const recentCreationRows = this.db
+      .prepare(`SELECT created_at FROM creations WHERE growth_profile_id = ? AND created_at >= ?`)
+      .all(profileId, sevenDaysAgoUtc) as Row[];
+    const beijingDays = new Set<string>();
+    for (const r of recentCreationRows) {
+      const ms = Date.parse(String(r.created_at));
+      if (!Number.isNaN(ms)) {
+        beijingDays.add(new Date(ms + 8 * 60 * 60 * 1000).toISOString().slice(0, 10));
+      }
+    }
+    if (beijingDays.size >= 1) {
+      this.awardMakerBadgeIdempotent(profileId, {
+        id: 'active_creator_7d',
+        title: `近 7 天创作 ${beijingDays.size} 天`,
+        subtitle: '保持好奇心持续探索（按北京时间统计，无断签惩罚）',
+        earnedAt: nowIso,
+        evidenceNote: `近 7 天活跃创作日：${beijingDays.size} 天`,
+      });
+    }
+
+    return this.getGrowthArchive(profileId)?.profile.badges ?? [];
+  }
+
+  /**
+   * V3-6 分层家长私密信任面板数据（仅 PIN 鉴权后可访问，缺失统计诚实返回 null 供前端展示“未统计”）
+   */
+  getParentTrustSummary(codeOrId: string): ParentTrustSummary | null {
+    const archive = this.getGrowthArchive(codeOrId);
+    if (!archive) return null;
+    const profileId = archive.profile.id;
+    const guardrails = this.getHomeGuardrailSettings(profileId);
+    if (!guardrails) return null;
+
+    const auditRows = this.db
+      .prepare(
+        `SELECT layer, COUNT(*) AS cnt
+         FROM audit_logs
+         WHERE profile_id = ?
+         GROUP BY layer`
+      )
+      .all(profileId) as Row[];
+
+    const counts = new Map<string, number>();
+    let totalProfileAuditEvents = 0;
+    for (const r of auditRows) {
+      const cnt = Number(r.cnt ?? 0);
+      counts.set(String(r.layer), cnt);
+      totalProfileAuditEvents += cnt;
+    }
+
+    const hasTelemetry = totalProfileAuditEvents > 0;
+    const sumLayers = (layers: string[]) =>
+      hasTelemetry ? layers.reduce((acc, l) => acc + (counts.get(l) ?? 0), 0) : null;
+
+    return {
+      profileCode: archive.profile.anonCode,
+      nickname: archive.profile.nickname,
+      ageBand: archive.profile.ageBand ?? 'senior',
+      foregroundActiveMinutesToday: guardrails.usedMinutesToday,
+      dailyLimitMinutes: guardrails.dailyLimitMinutes,
+      usedCostCentsToday: guardrails.usedCostCentsToday,
+      dailyCostCapCents: guardrails.dailyCostCapCents,
+      protectionStats: {
+        feynmanAntiCheatBlocked: sumLayers(['HOME_FEYNMAN_ANTI_CHEAT']),
+        l1SafetyBlocked: sumLayers(['HOME_L1_SAFETY', 'RT_VOICE_L1_SAFETY', 'L1_SAFETY']),
+        c1FaceOrSeatBlocked: sumLayers(['RT_VOICE_C1_FACE_GUARD', 'RT_VOICE_C1_SEAT_GUARD']),
+        toolWhitelistBlocked: sumLayers(['HOME_TOOL_WHITELIST']),
+      },
+      badges: archive.profile.badges ?? ([] as Array<MakerBadgeRecord & { id: MakerBadgeId }>),
+      privacyGuarantees: [
+        '全程匿名代号建档，零真实姓名、零手机号、零生日、零人脸特征库',
+        '居家实时音视频流仅内存流转，零原音视频落盘留存',
+        '分享长图与公开画册剔除私密账单与拦截计数，仅在 PIN 信任面板内对家长可见',
+      ],
+      generatedAt: new Date().toISOString(),
+    };
   }
 
   private getTodayIsoPrefix(): string {
@@ -2185,22 +2371,51 @@ export class KidDirectorDatabase {
     };
   }
 
+  getPersistedFeynmanBoard(codeOrId: string): FeynmanBoardState | null {
+    const row = this.findProfileRow(codeOrId);
+    if (!row) return null;
+    const profileId = String(row.id);
+    const hit = this.db
+      .prepare(
+        `SELECT board_state_json FROM home_live_sessions
+         WHERE growth_profile_id = ? AND board_state_json IS NOT NULL AND board_state_json != ''
+         ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(profileId) as Row | undefined;
+    if (!hit?.board_state_json) return null;
+    try {
+      return JSON.parse(String(hit.board_state_json)) as FeynmanBoardState;
+    } catch {
+      return null;
+    }
+  }
+
+  savePersistedFeynmanBoard(codeOrId: string, board: FeynmanBoardState): void {
+    const session = this.getOrCreateActiveHomeSession(codeOrId, 'feynman');
+    if (!session) return;
+    this.db
+      .prepare(`UPDATE home_live_sessions SET board_state_json = ? WHERE id = ?`)
+      .run(JSON.stringify(board), session.id);
+  }
+
   logAudit(entry: {
     sessionId?: string;
     seatId?: string;
+    profileId?: string;
     layer: string;
     action: string;
     detail: string;
   }): void {
     this.db
       .prepare(
-        `INSERT INTO audit_logs (id, session_id, seat_id, layer, action, detail, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO audit_logs (id, session_id, seat_id, profile_id, layer, action, detail, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         uid('log'),
         entry.sessionId ?? null,
         entry.seatId ?? null,
+        entry.profileId ?? null,
         entry.layer,
         entry.action,
         entry.detail.slice(0, 400),

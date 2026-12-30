@@ -26,12 +26,14 @@ import {
 } from 'lucide-react';
 import {
   HOME_ALLOWED_TOOLS,
+  type AgeBand,
   type FeynmanBoardState,
   type HomeChatMessage,
   type HomeCompanionMode,
   type HomeGuardrailSettings,
   type HomeJobRecord,
   type HomeServerWsEvent,
+  type MakerBadgeRecord,
   type RtCapabilityManifest,
 } from '@kid-director/shared';
 import { ApiError, api } from '@/lib/api';
@@ -51,6 +53,7 @@ import { GuideOverlay } from '@/components/GuideOverlay';
 import { RtVoiceControlBar } from '@/components/RtVoiceControlBar';
 import { FloatingVoiceOrb } from '@/components/FloatingVoiceOrb';
 import { FeatureWorldHub } from '@/components/FeatureWorldHub';
+import { EyeCareBreakModal } from '@/components/EyeCareBreakModal';
 import { ToastBanner, useToast } from '@/components/Toast';
 
 const PROFILE_CODE = 'SZ-028';
@@ -308,6 +311,24 @@ export default function HomeCompanionPage() {
   const [leftVisualTab, setLeftVisualTab] = useState<'mascot' | 'camera'>('mascot');
   const [questBatch, setQuestBatch] = useState(0);
   const [sandboxFullscreen, setSandboxFullscreen] = useState(false);
+  const [showEyeCareBreak, setShowEyeCareBreak] = useState(false);
+  const [ageBand, setAgeBand] = useState<AgeBand>('senior');
+  const [makerBadges, setMakerBadges] = useState<MakerBadgeRecord[]>([]);
+  const [showIncentives, setShowIncentives] = useState(true);
+  const activeForegroundSecRef = useRef(0);
+
+  // V3-4 20-20-20 非强制护眼节律：仅在前台可见活跃累计满 20 分钟（1200s）时温和弹一次远眺提醒
+  useEffect(() => {
+    const tick = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      activeForegroundSecRef.current += 10;
+      if (activeForegroundSecRef.current >= 1200) {
+        activeForegroundSecRef.current = 0;
+        setShowEyeCareBreak(true);
+      }
+    }, 10_000);
+    return () => window.clearInterval(tick);
+  }, []);
   const [camOn, setCamOn] = useState(true);
   const [liveCameraStream, setLiveCameraStream] = useState(false);
   const [sketchSummary, setSketchSummary] = useState('已识别手绘草图 · 红醒狮 + 紫砂壶 + 烟花');
@@ -363,6 +384,8 @@ export default function HomeCompanionPage() {
       setGuardrails(data.guardrails);
       setActiveSessionId(data.activeSession.id);
       setMemories(data.profile.interestMemory);
+      setAgeBand(data.profile.ageBand ?? 'senior');
+      setMakerBadges(data.profile.badges ?? []);
       const inferredTopic = inferTopicIdFromBoard(data.feynmanBoard);
       setFeynmanBoard(data.feynmanBoard);
       setActiveTopicId(inferredTopic);
@@ -1275,6 +1298,9 @@ export default function HomeCompanionPage() {
               micMode={rtVoice.micMode}
               micActive={rtVoice.micActive}
               vadSpeaking={rtVoice.vadSpeaking}
+              aiSpeaking={rtVoice.aiSpeaking}
+              thinking={rtVoice.thinking}
+              rmsLevel={rtVoice.rmsLevel}
               timeline={rtVoice.timeline}
               jobs={rtVoice.jobs}
               lastNotice={rtVoice.lastNotice}
@@ -1286,6 +1312,7 @@ export default function HomeCompanionPage() {
                 onResumeControl={rtVoice.resumeControl}
                 onStartMic={rtVoice.startMic}
                 onStopMic={rtVoice.stopMic}
+                onCancelMic={rtVoice.cancelMic}
                 onSendUtterance={(text) => {
                   const nowStr = new Date().toTimeString().slice(0, 5);
                   const kidMsg: HomeChatMessage = {
@@ -1417,11 +1444,82 @@ export default function HomeCompanionPage() {
             </div>
           </section>
 
-          {/* 3 分钟直达趣学微挑战（点完直接飞入对应沉浸场景！） */}
-          <FloatingQuestBar
-            quests={currentQuests}
-            onRefresh={() => setQuestBatch((v) => v + 1)}
-          />
+          {/* V3-5 两档轻分龄偏好 + 可隐藏克制创客实绩印章（零货币、零换装、零榜单） */}
+          <section className="game-card p-3.5 sm:p-4 bg-white/95 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-extrabold text-slate-700 whitespace-nowrap">引导节奏：</span>
+              <div className="inline-flex p-0.5 rounded-full bg-slate-100 border border-slate-200">
+                {(
+                  [
+                    { id: 'senior', label: '8–12岁 标准' },
+                    { id: 'junior', label: '6–7岁 低龄启蒙' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={async () => {
+                      setAgeBand(opt.id);
+                      try {
+                        await api.updateProfileAgeBand(PROFILE_CODE, opt.id);
+                        showToast(
+                          opt.id === 'junior'
+                            ? '已切为低龄启蒙模式：更大引导字号与伴读提示，跨教室同步！'
+                            : '已切为标准挑战模式！'
+                        );
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className={`px-3 py-1 rounded-full font-extrabold transition whitespace-nowrap ${
+                      ageBand === opt.id
+                        ? 'bg-gradient-to-b from-orange-400 to-orange-500 text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-800'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {ageBand === 'junior' && (
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
+                  已放大引导字号 · 支持随时点读
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {showIncentives && makerBadges.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {makerBadges.slice(0, 3).map((b) => (
+                    <span
+                      key={b.id}
+                      title={`${b.subtitle}（${b.evidenceNote}）`}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-extrabold text-emerald-800"
+                    >
+                      <Sparkles className="w-3 h-3 text-emerald-600" />
+                      <span>{b.title}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowIncentives((v) => !v)}
+                className="text-[11px] font-bold text-slate-400 hover:text-slate-600 underline-offset-2 hover:underline whitespace-nowrap"
+              >
+                {showIncentives ? '隐藏微挑战与印章' : '显示微挑战与印章'}
+              </button>
+            </div>
+          </section>
+
+          {/* 3 分钟直达趣学微挑战（可随时隐藏，不影响核心创作） */}
+          {showIncentives && (
+            <FloatingQuestBar
+              quests={currentQuests}
+              onRefresh={() => setQuestBatch((v) => v + 1)}
+            />
+          )}
 
           {/* 远方的神秘冒险岛：即将解锁的居家生态模块 */}
           <FeatureWorldHub preset="home" />
@@ -1944,8 +2042,13 @@ export default function HomeCompanionPage() {
                     ))}
                   </div>
 
-                  {/* 4 学科跨区荧光标亮 + 动态 SVG 白板 */}
-                  <FeynmanAdventureStage topicId={activeTopicId} board={feynmanBoard} />
+                  {/* 4 学科跨区荧光标亮 + 动态 SVG 白板 + V3-3 轻矢量板书高亮层 */}
+                  <FeynmanAdventureStage
+                    topicId={activeTopicId}
+                    board={feynmanBoard}
+                    extraCues={rtVoice.latestBoardCues}
+                    cuesDisabled={limitReached}
+                  />
 
                   {/* 先扬后抑弹跳鼓励贴纸 */}
                   <PraiseSticker
@@ -2023,6 +2126,9 @@ export default function HomeCompanionPage() {
           micMode={rtVoice.micMode}
           micActive={rtVoice.micActive}
           vadSpeaking={rtVoice.vadSpeaking}
+          aiSpeaking={rtVoice.aiSpeaking}
+          thinking={rtVoice.thinking}
+          rmsLevel={rtVoice.rmsLevel}
           captureMode={rtVoice.negotiation?.effective.capture ?? 'single_turn_15s'}
           voiceDrawerOpen={voiceDrawerOpen}
           latestReply={latestVoiceReply}
@@ -2030,6 +2136,7 @@ export default function HomeCompanionPage() {
           onToggleDrawer={() => setVoiceDrawerOpen((v) => !v)}
           onStartMic={rtVoice.startMic}
           onStopMic={rtVoice.stopMic}
+          onCancelMic={rtVoice.cancelMic}
           onBargeIn={() => rtVoice.triggerBargeIn()}
           onDismissReply={() => setLatestVoiceReply(null)}
           onDismissNotice={rtVoice.clearNotice}
@@ -2052,6 +2159,9 @@ export default function HomeCompanionPage() {
                 <span className="text-sm font-black text-slate-800 truncate">
                   {activeJob.result.title} · 全屏畅玩模式
                 </span>
+                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-semibold text-slate-500 shrink-0">
+                  内容由 AI 生成 · 人类导演把关
+                </span>
               </div>
               <button
                 type="button"
@@ -2073,6 +2183,19 @@ export default function HomeCompanionPage() {
       )}
 
       <ToastBanner message={message} />
+      {/* V3-4 20-20-20 非强制护眼远眺提醒卡 */}
+      <EyeCareBreakModal
+        open={showEyeCareBreak}
+        onComplete={() => {
+          setShowEyeCareBreak(false);
+          activeForegroundSecRef.current = 0;
+          showToast('护眼远眺完成啦！眼睛亮晶晶，继续创作吧！');
+        }}
+        onSnooze={() => {
+          setShowEyeCareBreak(false);
+          activeForegroundSecRef.current = 600; // 10 分钟后再温和提醒
+        }}
+      />
     </div>
   );
 }

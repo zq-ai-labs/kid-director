@@ -11,7 +11,13 @@ import {
 import { buildLionRiddleSandboxHtml } from '../adapters/sandbox-templates.js';
 import type { ModelAdapter } from '../adapters/types.js';
 import type { KidDirectorDatabase } from '../db/database.js';
-import { createDefaultFeynmanBoard, createFeynmanBoardByTopic, processFeynmanTurn } from './feynman-engine.js';
+import {
+  createDefaultFeynmanBoard,
+  createFeynmanBoardByTopic,
+  processFeynmanTurn,
+  type FeynmanTurnOptions,
+  type FeynmanTurnOutcome,
+} from './feynman-engine.js';
 
 export class SecurityToolBlockedError extends Error {
   constructor(
@@ -81,7 +87,8 @@ export class HomeToolEngine {
   getBoard(profileId: string): FeynmanBoardState {
     let board = this.boardByProfile.get(profileId);
     if (!board) {
-      board = createDefaultFeynmanBoard();
+      const persisted = this.db.getPersistedFeynmanBoard(profileId);
+      board = persisted ?? createDefaultFeynmanBoard();
       this.boardByProfile.set(profileId, board);
     }
     return board;
@@ -89,12 +96,48 @@ export class HomeToolEngine {
 
   setBoard(profileId: string, board: FeynmanBoardState): void {
     this.boardByProfile.set(profileId, board);
+    this.db.savePersistedFeynmanBoard(profileId, board);
   }
 
   resetBoard(profileId: string, topicId?: string): FeynmanBoardState {
     const fresh = topicId ? createFeynmanBoardByTopic(topicId) : createDefaultFeynmanBoard();
     this.boardByProfile.set(profileId, fresh);
+    this.db.savePersistedFeynmanBoard(profileId, fresh);
     return fresh;
+  }
+
+  /**
+   * V3-2 四入口统一费曼裁决权威（REST / WS / tool-engine / rt-voice 共用）
+   * 支持 boardId + boardRev 乐观锁、turnId 幂等防重与 SQLite 持久化
+   */
+  advanceFeynmanTurn(
+    profileId: string,
+    utterance: string,
+    opts?: FeynmanTurnOptions
+  ): FeynmanTurnOutcome {
+    const current = this.getBoard(profileId);
+    const outcome = processFeynmanTurn(current, utterance, opts);
+    if (!outcome.replayed && !outcome.conflict) {
+      this.setBoard(profileId, outcome.board);
+    }
+    if (outcome.blockedCheat) {
+      this.db.logAudit({
+        profileId,
+        layer: 'HOME_FEYNMAN_ANTI_CHEAT',
+        action: 'blocked',
+        detail: `profile=${profileId} topic=${outcome.board.topicTitle} utterance=${utterance.slice(0, 120)}`,
+      });
+    }
+    if (outcome.board.solvedByChild) {
+      this.db.awardMakerBadgeIdempotent(profileId, {
+        id: 'feynman_lecturer',
+        title: '费曼小讲师',
+        subtitle: '不靠直接报答案，独立讲透思路通关白板挑战',
+        earnedAt: new Date().toISOString(),
+        evidenceNote: `独立攻克：${outcome.board.topicTitle}`,
+      });
+    }
+    return outcome;
   }
 
   getRecentJobs(profileId: string): HomeJobRecord[] {
@@ -118,6 +161,7 @@ export class HomeToolEngine {
     // 硬红线 1：严格白名单校验（物理杜绝 Shell / 文件写盘 / CLI 越权）
     if (!isHomeAllowedTool(params.toolName)) {
       this.db.logAudit({
+        profileId: params.profileId,
         layer: 'HOME_TOOL_WHITELIST',
         action: 'blocked',
         detail: `profile=${params.anonCode} 尝试调用非白名单危险工具: ${params.toolName}`,
@@ -143,6 +187,7 @@ export class HomeToolEngine {
     const l1 = checkL1InputGuardrail(params.prompt, params.templateCode ?? 'E');
     if (!l1.allowed && l1.layer === 'L1_SAFETY') {
       this.db.logAudit({
+        profileId: params.profileId,
         layer: 'HOME_L1_SAFETY',
         action: 'blocked',
         detail: `profile=${params.anonCode} prompt=${params.prompt.slice(0, 120)}`,
@@ -303,8 +348,7 @@ export class HomeToolEngine {
           summaryText: '作品已在受控儿童安全画风下渲染完成！',
         };
       } else if (job.toolName === 'feynman_quiz_board') {
-        const outcome = processFeynmanTurn(this.getBoard(params.profileId), job.prompt);
-        this.setBoard(params.profileId, outcome.board);
+        const outcome = this.advanceFeynmanTurn(params.profileId, job.prompt);
         costCents = 5;
         job.result = {
           title: outcome.board.topicTitle,
@@ -344,8 +388,9 @@ export class HomeToolEngine {
       job.progressLabel = '魔法作品已渲染就绪';
       job.updatedAt = new Date().toISOString();
 
+      // V3-2 单源计时：仅由前台可见心跳累计时长，工具完成只记真实费用（durationSec: 0 防虚高）
       this.db.recordHomeUsage(params.sessionId, {
-        durationSec: 60,
+        durationSec: 0,
         costCents,
         summaryNotes: `完成白名单工具 ${job.toolName} (${job.jobRef})`,
       });

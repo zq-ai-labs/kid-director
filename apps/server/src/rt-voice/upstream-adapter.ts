@@ -23,6 +23,7 @@ export interface RtUpstreamUsage {
 
 export interface RtUpstreamCallbacks {
   onStatus: (connected: boolean, detail: string) => void;
+  onUserTranscript?: (transcript: string) => void;
   onTextDelta: (delta: string) => void;
   onTextDone: (text: string, usage?: RtUpstreamUsage) => void;
   onAudioDeltaPcm24k: (pcm24kBytes: Uint8Array) => void;
@@ -48,9 +49,12 @@ export interface RtUpstreamEngine {
   updateSession(cfg: RtUpstreamSessionConfig): void;
   sendAudioPcm16k(pcm16k: Uint8Array): void;
   commitAudio(): void;
+  clearInputAudio(): void;
   sendUserText(text: string): void;
   submitToolQueuedAck(callId: string, payload: Record<string, unknown>, triggerReply: boolean): void;
   requestSpeakSummary(summary: string): void;
+  /** V3-2 费曼受限模式零泄答逐字受控播报（无工具、不自由改写，确保零音频泄答） */
+  speakVerbatim(sanitizedText: string): void;
   cancelResponse(): void;
   /** 删敏 / 换席 / 120 分钟寿命 / 经济水位强制销毁重建上游连接洗忆 */
   forceReconnectClean(reason: string, nextCfg: RtUpstreamSessionConfig): void;
@@ -103,12 +107,23 @@ function decodeToolName(encoded: string): string {
   return encoded.replace(/__/g, '.');
 }
 
-function estimateUsageCostCents(model: string, inputTokens: number, outputTokens: number, audioOutTokens: number): number {
+function estimateUsageCostCents(
+  model: string,
+  inputTokens: number,
+  outputTokens: number,
+  audioOutTokens: number,
+  audioInTokens = 0
+): number {
   const isOmni = model.includes('omni');
-  // 参考百炼目录价量级：文本入 ~1.5元/M，文本出 ~4.5元/M，音频出 ~12元/M（分=元*100）
+  // V3-2 校准百炼北京区目录价：qwen-audio-3.1-realtime-flash 音频入 ¥6/1M tokens（~12.5 tok/s），文本入 ¥1.5/1M，文本出 ¥4.5/1M，音频出 ¥12/1M
+  const textIn = Math.max(0, inputTokens - audioInTokens);
   const textOut = Math.max(0, outputTokens - audioOutTokens);
   const yuan =
-    (inputTokens * (isOmni ? 2.5 : 1.5) + textOut * 4.5 + audioOutTokens * 12) / 1_000_000;
+    (textIn * (isOmni ? 2.5 : 1.5) +
+      audioInTokens * (isOmni ? 8.0 : 6.0) +
+      textOut * 4.5 +
+      audioOutTokens * 12) /
+    1_000_000;
   return Math.max(0.05, Number((yuan * 100).toFixed(3)));
 }
 
@@ -239,6 +254,13 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
     this.sendJson({ type: 'response.create' });
   }
 
+  clearInputAudio(): void {
+    this.turnInvalidated = true;
+    this.pendingTurnTools = [];
+    if (!this.isConnected) return;
+    this.sendJson({ type: 'input_audio_buffer.clear' });
+  }
+
   sendUserText(text: string): void {
     if (!this.isConnected || !this.sessionUpdatedReady) {
       this.pendingUserTexts.push(text);
@@ -282,6 +304,11 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
 
   requestSpeakSummary(summary: string): void {
     if (!this.isConnected || this.lastCfg?.persona === 'P0') return;
+    // 费曼受限模式禁止自由转述，强制切换至逐字受控播报
+    if (this.lastCfg?.pinnedState.homeMode === 'feynman') {
+      this.speakVerbatim(sanitizeFeynmanResponse(summary));
+      return;
+    }
     this.sendJson({
       type: 'conversation.item.create',
       item: {
@@ -296,6 +323,19 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
       },
     });
     this.sendJson({ type: 'response.create' });
+  }
+
+  speakVerbatim(sanitizedText: string): void {
+    const clean = sanitizeFeynmanResponse(sanitizedText).trim();
+    if (!clean || !this.isConnected || this.lastCfg?.persona === 'P0') return;
+    this.sendJson({
+      type: 'response.create',
+      response: {
+        modalities: ['audio', 'text'],
+        tools: [],
+        instructions: `你是少儿朗读播音员。请严格逐字朗读下面括号内的中文句子，严禁自由发挥、严禁补充算式或公布任何题目答案：【${clean}】`,
+      },
+    });
   }
 
   cancelResponse(): void {
@@ -381,6 +421,14 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
       return;
     }
 
+    if (type === 'conversation.item.input_audio_transcription.completed') {
+      const transcript = typeof msg.transcript === 'string' ? msg.transcript.trim() : '';
+      if (transcript) {
+        this.callbacks.onUserTranscript?.(transcript);
+      }
+      return;
+    }
+
     if (type === 'response.audio.delta' && typeof msg.delta === 'string') {
       const bytes = Uint8Array.from(Buffer.from(msg.delta, 'base64'));
       this.callbacks.onAudioDeltaPcm24k(bytes);
@@ -421,6 +469,8 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
       const usageRaw = resp?.usage as Record<string, unknown> | undefined;
       const inputTokens = Number(usageRaw?.input_tokens ?? 0);
       const outputTokens = Number(usageRaw?.output_tokens ?? 0);
+      const inDetails = usageRaw?.input_tokens_details as Record<string, unknown> | undefined;
+      const audioInputTokens = Number(inDetails?.audio_tokens ?? 0);
       const outDetails = usageRaw?.output_tokens_details as Record<string, unknown> | undefined;
       const audioOutputTokens = Number(outDetails?.audio_tokens ?? 0);
       const usage: RtUpstreamUsage | undefined =
@@ -429,7 +479,13 @@ export class DashScopeRealtimeEngine implements RtUpstreamEngine {
               inputTokens,
               outputTokens,
               audioOutputTokens,
-              estimatedCostCents: estimateUsageCostCents(this.opts.model, inputTokens, outputTokens, audioOutputTokens),
+              estimatedCostCents: estimateUsageCostCents(
+                this.opts.model,
+                inputTokens,
+                outputTokens,
+                audioOutputTokens,
+                audioInputTokens
+              ),
             }
           : undefined;
 
@@ -528,6 +584,10 @@ export class CompatDualBrainEngine implements RtUpstreamEngine {
     // 客户端以 utterance.text 或按键提交触发推理
   }
 
+  clearInputAudio(): void {
+    this.abortedTurn = true;
+  }
+
   sendUserText(text: string): void {
     if (!this.connected || !this.cfg) return;
     this.abortedTurn = false;
@@ -541,6 +601,11 @@ export class CompatDualBrainEngine implements RtUpstreamEngine {
   requestSpeakSummary(summary: string): void {
     if (!this.connected || this.cfg?.persona === 'P0') return;
     this.callbacks.onTextDone(sanitizeFeynmanResponse(summary));
+  }
+
+  speakVerbatim(sanitizedText: string): void {
+    if (!this.connected || this.cfg?.persona === 'P0') return;
+    this.callbacks.onTextDone(sanitizeFeynmanResponse(sanitizedText));
   }
 
   cancelResponse(): void {

@@ -11,6 +11,7 @@ import {
   Download,
   Gamepad2,
   Home,
+  Lock,
   Maximize2,
   MessageCircleHeart,
   Plus,
@@ -23,9 +24,11 @@ import {
 } from 'lucide-react';
 import {
   getCourseTemplate,
+  type AgeBand,
   type GrowthArchiveItem,
   type GrowthArchiveView,
   type ParentGrowthSummaryResponse,
+  type ParentTrustSummary,
 } from '@kid-director/shared';
 import { api, resolveMediaUrl } from '@/lib/api';
 import { buildPortalUrl } from '@/lib/portals';
@@ -92,10 +95,18 @@ export default function ParentArchivePage() {
   const [compareLayout, setCompareLayout] = useState<'side' | 'curtain'>('side');
   const [sliderPos, setSliderPos] = useState(48);
   const [exporting, setExporting] = useState(false);
+  const [exportedPosterUrl, setExportedPosterUrl] = useState<string | null>(null);
   const [showKitModal, setShowKitModal] = useState(false);
   const [sandboxFullscreen, setSandboxFullscreen] = useState(false);
   const [aiSummary, setAiSummary] = useState<ParentGrowthSummaryResponse | null>(null);
   const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
+
+  // V3-6 分层家长私密信任面板（15 分钟 PIN 授权，不向公开画册和分享长图泄露账单/拦截计数）
+  const [trustPinInput, setTrustPinInput] = useState('');
+  const [trustUnlocking, setTrustUnlocking] = useState(false);
+  const [trustError, setTrustError] = useState<string | null>(null);
+  const [trustSummary, setTrustSummary] = useState<ParentTrustSummary | null>(null);
+  const [trustToken, setTrustToken] = useState<string | null>(null);
 
   // 家长兴趣记忆真实管理状态（支持单条删除、一键清空、新增与撤销）
   const [memoryBusy, setMemoryBusy] = useState(false);
@@ -511,15 +522,57 @@ export default function ParentArchivePage() {
       );
 
       const url = canvas.toDataURL('image/png');
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `KidDirector-${profile.anonCode}-成长画册.png`;
-      a.click();
-      showToast('已生成并下载无隐私匿名版朋友圈艺术长图！');
+      setExportedPosterUrl(url);
+      const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+      const isWeChatOrMobile = /MicroMessenger|iPhone|iPad|Android/i.test(ua);
+      if (!isWeChatOrMobile) {
+        try {
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `KidDirector-${profile.anonCode}-成长画册.png`;
+          a.click();
+          showToast('已生成并下载无隐私匿名版朋友圈艺术长图！');
+        } catch {
+          showToast('已生成高清长图，长按或点击弹窗即可保存！');
+        }
+      } else {
+        showToast('长图已就绪！在微信/手机上请长按下方画册图片保存到相册。');
+      }
     } catch {
       showToast('长图生成失败，请确认图片已加载完成');
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleUnlockTrustPanel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!archive || trustUnlocking) return;
+    setTrustUnlocking(true);
+    setTrustError(null);
+    try {
+      const verified = await api.verifyParentPin(archive.profile.anonCode, trustPinInput.trim());
+      setTrustToken(verified.parentToken);
+      const res = await api.getParentTrustSummary(archive.profile.anonCode, verified.parentToken);
+      setTrustSummary(res.trust);
+      setTrustPinInput('');
+      showToast('家长信任面板已解锁（15 分钟后自动上锁）');
+    } catch (err) {
+      setTrustError(err instanceof Error ? err.message : 'PIN 验证失败');
+    } finally {
+      setTrustUnlocking(false);
+    }
+  };
+
+  const handleSwitchParentAgeBand = async (next: AgeBand) => {
+    if (!archive) return;
+    try {
+      const res = await api.updateProfileAgeBand(archive.profile.anonCode, next);
+      setArchive((prev) => (prev ? { ...prev, profile: res.profile } : prev));
+      setTrustSummary((prev) => (prev ? { ...prev, ageBand: next } : prev));
+      showToast(next === 'junior' ? '已切换为 6–7 岁低龄启蒙模式' : '已切换为 8–12 岁标准挑战模式');
+    } catch {
+      showToast('更新引导模式失败，请稍后重试');
     }
   };
 
@@ -1121,11 +1174,226 @@ export default function ParentArchivePage() {
                 </div>
               )}
             </div>
+
+            {/* V3-5 克制创客实绩印章（公开画册只显正向实绩，零私密账单） */}
+            {(profile.badges?.length ?? 0) > 0 && (
+              <div className="game-card p-5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-slate-800 inline-flex items-center gap-1.5">
+                    <Award className="w-4 h-4 text-amber-500" />
+                    <span>创客实绩印章（真实行为授予）</span>
+                  </span>
+                  <span className="text-[11px] font-bold text-slate-400">
+                    {profile.ageBand === 'junior' ? '低龄启蒙' : '标准挑战'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {(profile.badges ?? []).map((b) => (
+                    <div
+                      key={b.id}
+                      className="px-3 py-1.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs"
+                    >
+                      <div className="font-extrabold text-amber-900">{b.title}</div>
+                      <div className="text-[11px] text-amber-800/80">{b.subtitle}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* V3-6 分层家长私密信任面板（15 分钟 PIN 解锁，公开画册与分享长图绝不暴露） */}
+            <div className="no-print game-card p-5 space-y-3 border-2 border-slate-200/80">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-black text-slate-800 inline-flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>家长私密信任面板</span>
+                </div>
+                {trustSummary ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTrustSummary(null);
+                      setTrustToken(null);
+                    }}
+                    className="text-[11px] font-bold text-slate-400 hover:text-slate-700"
+                  >
+                    立即上锁
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-bold text-slate-400">仅家长 PIN 可见</span>
+                )}
+              </div>
+
+              {!trustSummary ? (
+                <form onSubmit={handleUnlockTrustPanel} className="space-y-2">
+                  <p className="text-[11px] font-medium text-slate-500 leading-relaxed">
+                    查看今日前台使用时长、费用封顶及分类安全拦截汇总（默认隐藏，绝不写入公开分享长图）。
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={trustPinInput}
+                      onChange={(e) => setTrustPinInput(e.target.value.replace(/\D/g, ''))}
+                      placeholder="输入家长 PIN（默认 1234）"
+                      className="flex-1 h-9 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono focus:outline-none focus:bg-white focus:border-indigo-400"
+                    />
+                    <button
+                      type="submit"
+                      disabled={trustUnlocking || trustPinInput.length < 4}
+                      className="btn-game btn-game-ink h-9 px-3.5 rounded-xl text-xs font-extrabold disabled:opacity-45 shrink-0"
+                    >
+                      {trustUnlocking ? '校验中...' : '解锁查看'}
+                    </button>
+                  </div>
+                  {trustError && <div className="text-[11px] font-bold text-rose-600">{trustError}</div>}
+                </form>
+              ) : (
+                <div className="space-y-3 text-xs">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200/80">
+                      <div className="text-[11px] text-slate-500 font-bold">今日前台活跃估时</div>
+                      <div className="text-sm font-black text-slate-800 mt-0.5">
+                        {trustSummary.foregroundActiveMinutesToday} / {trustSummary.dailyLimitMinutes} 分钟
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200/80">
+                      <div className="text-[11px] text-slate-500 font-bold">今日用量与封顶</div>
+                      <div className="text-sm font-black text-slate-800 mt-0.5">
+                        ¥{(trustSummary.usedCostCentsToday / 100).toFixed(2)} / ¥
+                        {(trustSummary.dailyCostCapCents / 100).toFixed(2)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                    <div className="text-[11px] font-extrabold text-slate-700">分类安全守护汇总</div>
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px] font-medium text-slate-600">
+                      <div>
+                        费曼反偷懒拦截：
+                        <strong className="text-slate-800">
+                          {trustSummary.protectionStats.feynmanAntiCheatBlocked === null
+                            ? '未统计'
+                            : `${trustSummary.protectionStats.feynmanAntiCheatBlocked} 次`}
+                        </strong>
+                      </div>
+                      <div>
+                        内容安全拦截：
+                        <strong className="text-slate-800">
+                          {trustSummary.protectionStats.l1SafetyBlocked === null
+                            ? '未统计'
+                            : `${trustSummary.protectionStats.l1SafetyBlocked} 次`}
+                        </strong>
+                      </div>
+                      <div>
+                        人脸/越席拦截：
+                        <strong className="text-slate-800">
+                          {trustSummary.protectionStats.c1FaceOrSeatBlocked === null
+                            ? '未统计'
+                            : `${trustSummary.protectionStats.c1FaceOrSeatBlocked} 次`}
+                        </strong>
+                      </div>
+                      <div>
+                        危险工具拦截：
+                        <strong className="text-slate-800">
+                          {trustSummary.protectionStats.toolWhitelistBlocked === null
+                            ? '未统计'
+                            : `${trustSummary.protectionStats.toolWhitelistBlocked} 次`}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] font-bold text-slate-500">跨端轻分龄偏好：</span>
+                    <div className="inline-flex p-0.5 rounded-full bg-slate-100 border border-slate-200 text-[11px]">
+                      {(['senior', 'junior'] as const).map((b) => (
+                        <button
+                          key={b}
+                          type="button"
+                          onClick={() => void handleSwitchParentAgeBand(b)}
+                          className={`px-2.5 py-0.5 rounded-full font-extrabold ${
+                            trustSummary.ageBand === b
+                              ? 'bg-indigo-600 text-white'
+                              : 'text-slate-600 hover:text-slate-800'
+                          }`}
+                        >
+                          {b === 'junior' ? '低龄启蒙' : '标准挑战'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {trustToken && (
+                    <div className="text-[10px] text-slate-400">
+                      本次授权 15 分钟内有效，退出页面自动失效。
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </aside>
         </div>
       </main>
 
       <ToastBanner message={message} />
+
+      {/* V3-6 微信/手机端长按保存高清分享长图兜底预览浮层 */}
+      {exportedPosterUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="高清成长画册分享长图预览"
+          className="no-print fixed inset-0 z-[70] bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setExportedPosterUrl(null)}
+        >
+          <div
+            className="game-card max-w-md w-full max-h-[88vh] flex flex-col overflow-hidden anim-pop"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-sky-100 flex items-center justify-between gap-2 bg-gradient-to-r from-amber-50 via-white to-sky-50">
+              <div>
+                <div className="text-sm font-black text-slate-800">无隐私成长画册分享长图</div>
+                <div className="text-[11px] font-medium text-slate-500">
+                  微信/手机端请长按图片保存至相册，电脑端可点下方按钮保存
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExportedPosterUrl(null)}
+                aria-label="关闭长图预览"
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 bg-slate-50 flex justify-center">
+              <img
+                src={exportedPosterUrl}
+                alt="KidDirector 无隐私匿名成长长图"
+                className="w-full h-auto rounded-2xl shadow-md border border-slate-200"
+              />
+            </div>
+            <div className="px-4 py-3 border-t border-slate-100 bg-white flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setExportedPosterUrl(null)}
+                className="btn-game btn-game-white px-3.5 py-1.5 rounded-xl text-xs font-bold"
+              >
+                关闭
+              </button>
+              <a
+                href={exportedPosterUrl}
+                download={`KidDirector-${profile.anonCode}-成长画册.png`}
+                className="btn-game btn-game-orange px-4 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>下载高清 PNG</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 家长端互动小网页全屏试玩浮层 */}
       {sandboxFullscreen && latestHtmlVer?.htmlCode && (

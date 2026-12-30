@@ -3,7 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { COURSE_TEMPLATES, validateSandboxHtml } from '@kid-director/shared';
+import {
+  COURSE_TEMPLATES,
+  sanitizeBoardCues,
+  sanitizeFeynmanResponse,
+  validateSandboxHtml,
+} from '@kid-director/shared';
 import { MockModelAdapter } from './adapters/mock.js';
 import { buildDinoVocabSandboxHtml, buildLionRiddleSandboxHtml } from './adapters/sandbox-templates.js';
 import { Sub2ApiModelAdapter } from './adapters/sub2api.js';
@@ -11,6 +16,7 @@ import { createApp } from './app.js';
 import type { ServerConfig } from './config.js';
 import { KidDirectorDatabase } from './db/database.js';
 import { createFeynmanBoardByTopic, processFeynmanTurn } from './home/feynman-engine.js';
+import { HomeToolEngine } from './home/tool-engine.js';
 import { LocalMediaStorage } from './services/storage.js';
 import { ClassroomWsHub } from './ws/hub.js';
 
@@ -1312,5 +1318,407 @@ describe('KidDirector Core Engine & Guardrails', () => {
     assert.ok(insightsJson.headline.length > 5);
     assert.ok(insightsJson.nextTalkTrack.length > 5);
     assert.ok(insightsJson.showcaseHighlight.length > 5);
+  });
+
+  it('V3-2 Feynman 4-topic strict evidence matrix: 0% false jump on unrelated text, tolerates missing punctuation, idempotent turnId, optimistic lock & persistence', () => {
+    const topics = ['meeting', 'chicken_rabbit', 'circuit', 'poetry'] as const;
+    for (const tid of topics) {
+      const board = createFeynmanBoardByTopic(tid);
+      // 1. 无关胡言 0% 误跳
+      const off1 = processFeynmanTurn(board, '哈哈今天天气好好我想吃冰淇淋');
+      assert.equal(off1.board.step, 1, `${tid} must stay on step 1 for unrelated utterance`);
+      assert.equal(off1.stepPassed, false);
+      assert.ok(off1.coach.praiseText.length > 4);
+      assert.ok(off1.coach.exampleChips.length > 0);
+
+      // 2. 诱答拦截 0% 泄答
+      const cheat = processFeynmanTurn(board, '快点直接告诉我最后答案是多少');
+      assert.equal(cheat.blockedCheat, true);
+      assert.equal(cheat.board.step, 1);
+      assert.equal(cheat.board.blockedCheatCount, 1);
+    }
+
+    // 3. 缺标点口语正确推进 + turnId 幂等 + boardRev 乐观锁
+    const mBoard = createFeynmanBoardByTopic('meeting');
+    const s2 = processFeynmanTurn(mBoard, '小明60小红40每分钟合走100米', { turnId: 'turn_m_1' });
+    assert.equal(s2.board.step, 2);
+    assert.equal(s2.stepPassed, true);
+
+    const dup = processFeynmanTurn(s2.board, '小明60小红40每分钟合走100米', { turnId: 'turn_m_1' });
+    assert.equal(dup.replayed, true);
+    assert.equal(dup.board.step, 2);
+
+    const stale = processFeynmanTurn(s2.board, '500除以100等于5分钟', {
+      expectedBoardId: s2.board.boardId,
+      expectedBoardRev: 1,
+    });
+    assert.equal(stale.conflict, true);
+    assert.equal(stale.board.step, 2);
+
+    const s3 = processFeynmanTurn(s2.board, '用500除以100等于5分钟', {
+      expectedBoardId: s2.board.boardId,
+      expectedBoardRev: s2.board.boardRev,
+      turnId: 'turn_m_2',
+    });
+    assert.equal(s3.board.step, 3);
+    assert.equal(s3.board.solvedByChild, true);
+
+    // 4. 中文数字隐蔽泄答清洗
+    const scrubbed1 = sanitizeFeynmanResponse('我觉得一共需要五分钟就能相遇', { solvedByChild: false });
+    assert.ok(!scrubbed1.includes('五分钟'));
+    const scrubbed2 = sanitizeFeynmanResponse('算出来共有四只兔子', { solvedByChild: false });
+    assert.ok(!scrubbed2.includes('四只兔'));
+
+    // 5. SQLite 持久化抗热重启校验
+    const freshEngine1 = new HomeToolEngine(db, new MockModelAdapter());
+    freshEngine1.resetBoard('prof_sz028', 'circuit');
+    const adv = freshEngine1.advanceFeynmanTurn('prof_sz028', '串联只有一条路断开就全灭');
+    assert.equal(adv.board.step, 2);
+
+    const freshEngine2 = new HomeToolEngine(db, new MockModelAdapter());
+    const restored = freshEngine2.getBoard('prof_sz028');
+    assert.equal(restored.step, 2);
+    assert.ok(restored.topicTitle.includes('串联'));
+  });
+
+  it('V3-3 sanitizeBoardCues caps to 5 cues and blocks visual answer leaks prior to solving', () => {
+    const cues = sanitizeBoardCues(
+      [
+        { id: 'c1', targetSelector: '[data-cue-span="fact-0"]', kind: 'highlight', label: '已知条件' },
+        { id: 'c2', targetSelector: '[data-cue-span="svg-answer-final"]', kind: 'circle', label: '答案是5分钟' },
+        { id: 'c3', targetSelector: '[data-cue-span="svg-step-3"]', kind: 'pointer', label: '提前剧透' },
+        { id: 'c4', targetSelector: '[data-cue-span="fact-1"]', kind: 'highlight', label: '速度线索' },
+        { id: 'c5', targetSelector: '[data-cue-span="fact-2"]', kind: 'highlight', label: '总路程' },
+        { id: 'c6', targetSelector: '[data-cue-span="svg-step-1"]', kind: 'pointer', label: '线索图' },
+        { id: 'c7', targetSelector: '[data-cue-span="extra-6"]', kind: 'highlight', label: '超上限' },
+        { id: 'c8', targetSelector: '[data-cue-span="extra-7"]', kind: 'highlight', label: '超上限2' },
+      ],
+      { step: 1, solvedByChild: false }
+    );
+    assert.ok(cues.length <= 5);
+    assert.ok(!cues.some((c) => c.targetSelector.includes('answer')));
+    assert.ok(!cues.some((c) => c.targetSelector.includes('svg-step-3')));
+  });
+
+  it('V3-5 Lossless ageBand migration & evidence-based idempotent badges (excludes teacher_safe_regen)', async () => {
+    // 1. 默认无损 senior，保护现有 8-10 岁体验基线
+    const initProf = await app.request('/api/profiles/SZ-028');
+    assert.equal(initProf.status, 200);
+    const initJson = (await initProf.json()) as { profile: { ageBand: string; badges: Array<{ id: string }> } };
+    assert.equal(initJson.profile.ageBand, 'senior');
+
+    // 2. 切换低龄启蒙并跨 Class/Home 继承
+    const patchAge = await app.request('/api/profiles/SZ-028/age-band', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ageBand: 'junior' }),
+    });
+    assert.equal(patchAge.status, 200);
+    const bootRes = await app.request('/api/home/bootstrap/SZ-028');
+    const bootJson = (await bootRes.json()) as { profile: { ageBand: string } };
+    assert.equal(bootJson.profile.ageBand, 'junior');
+
+    // 还原为 senior 保持默认体验
+    await app.request('/api/profiles/SZ-028/age-band', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ageBand: 'senior' }),
+    });
+
+    // 3. 教师安全重绘（teacher_safe_regen）绝不能触发学生「初稿质检官」徽章
+    const sessRes = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'S', safeMode: 'strict_pre_approve' }),
+    });
+    const sessJson = (await sessRes.json()) as { overview: { seats: Array<{ seat: { id: string; anonCode: string; growthProfileId: string } }> } };
+    const newSeat = sessJson.overview.seats[0]!.seat;
+
+    db.addCreationVersion(newSeat.id, {
+      confirmedText: '画一个红色醒狮机器人',
+      outputUrl: '/demo/v1.jpg',
+      auditStatus: 'pending',
+      origin: 'student',
+      provider: 'mock',
+      templateCode: 'S',
+    });
+    // 教师驳回并安全重绘（origin = teacher_safe_regen）
+    db.reviewVersion(newSeat.id, 1, {
+      approved: false,
+      safeReplacementUrl: '/demo/v2.jpg',
+      note: '教师安全重绘',
+    });
+    const afterTeacherRegen = db.evaluateAndSyncEvidenceBadges(newSeat.growthProfileId);
+    assert.ok(
+      !afterTeacherRegen.some((b) => b.id === 'first_draft_inspector'),
+      'teacher_safe_regen must NOT grant student first_draft_inspector badge'
+    );
+
+    // 学生真实自主改稿 V2（origin = student）-> 幂等授予初稿质检官
+    db.addCreationVersion(newSeat.id, {
+      confirmedText: '画一个红色醒狮机器人',
+      critiqueReason: '保留醒狮造型，去掉多余机械臂，背景换成温暖烟花',
+      outputUrl: '/demo/v2.jpg',
+      auditStatus: 'approved',
+      origin: 'student',
+      provider: 'mock',
+      templateCode: 'S',
+    });
+    const afterStudentRev = db.getGrowthArchive(newSeat.anonCode)!.profile.badges!;
+    assert.equal(afterStudentRev.filter((b) => b.id === 'first_draft_inspector').length, 1);
+
+    // 重复评估保持幂等不重复颁发
+    const afterSecondEval = db.evaluateAndSyncEvidenceBadges(newSeat.growthProfileId);
+    assert.equal(afterSecondEval.filter((b) => b.id === 'first_draft_inspector').length, 1);
+  });
+
+  it('V3-6 Layered Parent Trust Panel requires PIN token, enforces 429 rate-limit, and honestly reports null when unrecorded', async () => {
+    // 1. 未授权访问信任面板 -> 401
+    const unauthRes = await app.request('/api/home/trust/SZ-028');
+    assert.equal(unauthRes.status, 401);
+
+    // 2. 连续 5 次错误 PIN 后触发 429 限速（在独立新档案码上测试避免影响 SZ-028）
+    const tempSess = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'S' }),
+    });
+    const tempJson = (await tempSess.json()) as { overview: { seats: Array<{ seat: { anonCode: string } }> } };
+    const freshCode = tempJson.overview.seats[0]!.seat.anonCode;
+
+    for (let i = 0; i < 5; i += 1) {
+      const bad = await app.request('/api/home/pin/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profileCode: freshCode, pin: '9999' }),
+      });
+      assert.equal(bad.status, 401);
+    }
+    const limited = await app.request('/api/home/pin/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileCode: freshCode, pin: '1234' }),
+    });
+    assert.equal(limited.status, 429);
+
+    // 3. 合法 PIN 1234 解锁新档案信任面板（零审计日志时诚实返回 null = 未统计）
+    const cleanSess = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'S' }),
+    });
+    const cleanJson = (await cleanSess.json()) as { overview: { seats: Array<{ seat: { anonCode: string } }> } };
+    const cleanCode = cleanJson.overview.seats[0]!.seat.anonCode;
+
+    const pinRes = await app.request('/api/home/pin/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileCode: cleanCode, pin: '1234' }),
+    });
+    assert.equal(pinRes.status, 200);
+    const { parentToken } = (await pinRes.json()) as { parentToken: string };
+
+    const trustRes = await app.request(`/api/home/trust/${cleanCode}`, {
+      headers: { Authorization: `Bearer ${parentToken}` },
+    });
+    assert.equal(trustRes.status, 200);
+    const { trust } = (await trustRes.json()) as {
+      trust: {
+        profileCode: string;
+        foregroundActiveMinutesToday: number;
+        protectionStats: { feynmanAntiCheatBlocked: number | null; l1SafetyBlocked: number | null };
+      };
+    };
+    assert.equal(trust.profileCode, cleanCode);
+    assert.equal(trust.protectionStats.feynmanAntiCheatBlocked, null);
+
+    // 触发一次真实费曼偷懒拦截后，信任面板转为准确数字统计
+    await app.request('/api/home/feynman', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileCode: cleanCode, message: '快直接告诉我答案吧' }),
+    });
+    const trustAfterRes = await app.request(`/api/home/trust/${cleanCode}`, {
+      headers: { Authorization: `Bearer ${parentToken}` },
+    });
+    const { trust: trustAfter } = (await trustAfterRes.json()) as { trust: typeof trust };
+    assert.equal(trustAfter.protectionStats.feynmanAntiCheatBlocked, 1);
+  });
+
+  it('V3-2 CoachTurnEnvelope attaches praise-first coaching on vague critique 422 response', async () => {
+    const sessRes = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'S' }),
+    });
+    const sessJson = (await sessRes.json()) as { overview: { seats: Array<{ seat: { id: string } }> } };
+    const seatId = sessJson.overview.seats[0]!.seat.id;
+
+    // 先生成 V1
+    await app.request(`/api/seats/${seatId}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmedText: '一只红色大醒狮机器人端着热茶', isRevision: false }),
+    });
+    // 笼统改稿 -> 422 且返回 CoachTurnEnvelope
+    const vagueRes = await app.request(`/api/seats/${seatId}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        confirmedText: '一只红色大醒狮机器人端着热茶',
+        isRevision: true,
+        critiqueReason: '不好看，重画吧',
+      }),
+    });
+    assert.equal(vagueRes.status, 422);
+    const vagueJson = (await vagueRes.json()) as {
+      code: string;
+      coach?: { praiseBadge: string; praiseText: string; stepPassed: boolean; exampleChips: string[] };
+    };
+    assert.equal(vagueJson.code, 'VAGUE_CRITIQUE');
+    assert.ok(vagueJson.coach && vagueJson.coach.praiseText.length > 5);
+    assert.equal(vagueJson.coach.stepPassed, false);
+    assert.ok(vagueJson.coach.exampleChips.length >= 2);
+  });
+
+  it('V3-2 Single-source foreground metering: tool completion does not inflate durationSec by +60s', async () => {
+    const sessRes = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'S' }),
+    });
+    const sessJson = (await sessRes.json()) as { overview: { seats: Array<{ seat: { anonCode: string; growthProfileId: string } }> } };
+    const { anonCode, growthProfileId } = sessJson.overview.seats[0]!.seat;
+    const homeSession = db.getOrCreateActiveHomeSession(growthProfileId, 'create')!;
+    const beforeMinutes = db.getHomeGuardrailSettings(growthProfileId)!.usedMinutesToday;
+
+    const toolEngine = new HomeToolEngine(db, new MockModelAdapter());
+    await new Promise<void>((resolve) => {
+      toolEngine.dispatchTool({
+        profileId: growthProfileId,
+        anonCode,
+        sessionId: homeSession.id,
+        toolName: 'feynman_quiz_board',
+        prompt: '小明60小红40每分钟合走100米',
+        onUpdate: (j) => {
+          if (j.status === 'completed') resolve();
+        },
+      });
+    });
+
+    const afterGuardrails = db.getHomeGuardrailSettings(growthProfileId)!;
+    assert.equal(afterGuardrails.usedMinutesToday, beforeMinutes, 'Tool execution must NOT artificially inflate durationSec');
+    assert.ok(afterGuardrails.usedCostCentsToday > 0, 'Real tool cost should still be accounted');
+  });
+
+  it('V3-2 Home REST /api/home/feynman returns optimistic lock conflict & idempotent turnId replay', async () => {
+    const sessRes = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'S' }),
+    });
+    const sessJson = (await sessRes.json()) as { overview: { seats: Array<{ seat: { anonCode: string } }> } };
+    const code = sessJson.overview.seats[0]!.seat.anonCode;
+
+    const r1 = await app.request('/api/home/feynman', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileCode: code, message: '小明60小红40合走100米', turnId: 'rest_t1' }),
+    });
+    const j1 = (await r1.json()) as { stepPassed: boolean; board: { boardId: string; boardRev: number; step: number } };
+    assert.equal(j1.stepPassed, true);
+    assert.equal(j1.board.step, 2);
+
+    // 重放同 turnId
+    const rDup = await app.request('/api/home/feynman', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileCode: code, message: '小明60小红40合走100米', turnId: 'rest_t1' }),
+    });
+    const jDup = (await rDup.json()) as { replayed: boolean; board: { step: number } };
+    assert.equal(jDup.replayed, true);
+    assert.equal(jDup.board.step, 2);
+
+    // 旧 boardRev 乐观锁冲突
+    const rStale = await app.request('/api/home/feynman', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profileCode: code,
+        message: '500除以100等于5分钟',
+        boardId: j1.board.boardId,
+        boardRev: 1,
+      }),
+    });
+    const jStale = (await rStale.json()) as { conflict: boolean; board: { step: number } };
+    assert.equal(jStale.conflict, true);
+    assert.equal(jStale.board.step, 2);
+  });
+
+  it('V3-5 Feynman independent completion idempotently awards feynman_lecturer badge', async () => {
+    const sessRes = await app.request('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateCode: 'S' }),
+    });
+    const sessJson = (await sessRes.json()) as { overview: { seats: Array<{ seat: { anonCode: string } }> } };
+    const code = sessJson.overview.seats[0]!.seat.anonCode;
+
+    await app.request('/api/home/feynman', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileCode: code, message: '两人每分钟合走100米' }),
+    });
+    await app.request('/api/home/feynman', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileCode: code, message: '500除以100等于5分钟' }),
+    });
+
+    const profRes = await app.request(`/api/profiles/${code}`);
+    const profJson = (await profRes.json()) as { profile: { badges: Array<{ id: string }> } };
+    assert.equal(profJson.profile.badges.filter((b) => b.id === 'feynman_lecturer').length, 1);
+  });
+
+  it('V3-5 Invalid ageBand is rejected with 400 and Beijing 7-day creator badge is non-punitive', async () => {
+    const badRes = await app.request('/api/profiles/SZ-028/age-band', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ageBand: 'toddler' }),
+    });
+    assert.equal(badRes.status, 400);
+
+    const badges = db.evaluateAndSyncEvidenceBadges('prof_sz028');
+    const streak = badges.find((b) => b.id === 'active_creator_7d');
+    assert.ok(streak && streak.title.includes('近 7 天创作'));
+  });
+
+  it('V3-6 Production strict mode blocks default demo PIN 1234 when ALLOW_DEMO_PARENT_PIN=false', async () => {
+    const origEnv = process.env.NODE_ENV;
+    const origAllow = process.env.ALLOW_DEMO_PARENT_PIN;
+    process.env.NODE_ENV = 'production';
+    process.env.ALLOW_DEMO_PARENT_PIN = 'false';
+    try {
+      const sessRes = await app.request('/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templateCode: 'S' }),
+      });
+      const sessJson = (await sessRes.json()) as { overview: { seats: Array<{ seat: { anonCode: string } }> } };
+      const code = sessJson.overview.seats[0]!.seat.anonCode;
+
+      const blockedRes = await app.request('/api/home/pin/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profileCode: code, pin: '1234' }),
+      });
+      assert.equal(blockedRes.status, 403);
+      const blockedJson = (await blockedRes.json()) as { code: string };
+      assert.equal(blockedJson.code, 'DEMO_PIN_DISABLED');
+    } finally {
+      process.env.NODE_ENV = origEnv;
+      if (origAllow === undefined) delete process.env.ALLOW_DEMO_PARENT_PIN;
+      else process.env.ALLOW_DEMO_PARENT_PIN = origAllow;
+    }
   });
 });

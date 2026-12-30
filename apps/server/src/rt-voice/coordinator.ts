@@ -9,8 +9,9 @@ import {
   checkL1InputGuardrail,
   createDefaultRtProfile,
   encodeRtAudioFrame,
-  evaluateFeynmanGuardrail,
+  matchVoiceControlIntent,
   resolveEffectiveProfile,
+  sanitizeFeynmanResponse,
   tierAtLeast,
   type ProductSource,
   type RtActionBatch,
@@ -87,6 +88,12 @@ interface InternalRtSession {
   l2FaultCount: Map<string, number>;
   /** 已处理的 tool callId 集合（防止打断后重复执行） */
   handledCallIds: Set<string>;
+  /** V3-1：已处理的 bargeInId 集合（单权威幂等递增 audioEpoch，杜绝双递增） */
+  handledBargeInIds: Set<string>;
+  /** V3-1：已提交与已取消的 captureSeq 追踪（百轮 PTT 零双提交 & 取消不污染下轮） */
+  lastCommittedCaptureSeq: number;
+  abortedCaptureSeqs: Set<number>;
+  lastCommittedAudioAtMs: number;
   /** 预留制成本账本 */
   budgetCapCents: number;
   budgetSpentCents: number;
@@ -271,6 +278,10 @@ export class RtVoiceCoordinator {
       captures: new Map(),
       l2FaultCount: new Map(),
       handledCallIds: new Set(),
+      handledBargeInIds: new Set(),
+      lastCommittedCaptureSeq: 0,
+      abortedCaptureSeqs: new Set(),
+      lastCommittedAudioAtMs: 0,
       budgetCapCents,
       budgetSpentCents: initialSpentCents,
       budgetReservedCents: 0,
@@ -571,7 +582,12 @@ export class RtVoiceCoordinator {
     session.lastActiveAtMs = Date.now();
     session.upstream.sendAudioPcm16k(payload);
     if (isLast) {
-      session.upstream.commitAudio();
+      // 防二进制尾帧与同轮 audio.commit 重复提交
+      const now = Date.now();
+      if (now - session.lastCommittedAudioAtMs >= 180) {
+        session.lastCommittedAudioAtMs = now;
+        session.upstream.commitAudio();
+      }
     }
   }
 
@@ -597,7 +613,7 @@ export class RtVoiceCoordinator {
         return;
 
       case 'barge_in':
-        this.handleBargeIn(session, msg.audioEpoch, msg.scope, msg.reason);
+        this.handleBargeIn(session, msg.audioEpoch, msg.scope, msg.reason, msg.bargeInId);
         return;
 
       case 'control.handoff':
@@ -638,11 +654,50 @@ export class RtVoiceCoordinator {
         return;
       }
 
-      case 'audio.commit':
-        if (msg.audioEpoch >= session.epochs.audioEpoch && session.negotiation.effective.tier !== 'I0') {
+      case 'audio.commit': {
+        if (msg.audioEpoch < session.epochs.audioEpoch || session.negotiation.effective.tier === 'I0') {
+          return;
+        }
+        if (msg.captureSeq !== undefined) {
+          if (session.abortedCaptureSeqs.has(msg.captureSeq)) return;
+          if (msg.captureSeq <= session.lastCommittedCaptureSeq) return;
+          session.lastCommittedCaptureSeq = msg.captureSeq;
+          session.upstream.commitAudio();
+          return;
+        }
+        const now = Date.now();
+        if (now - session.lastCommittedAudioAtMs >= 180) {
+          session.lastCommittedAudioAtMs = now;
           session.upstream.commitAudio();
         }
         return;
+      }
+
+      case 'audio.abort': {
+        if (msg.captureSeq !== undefined) {
+          session.abortedCaptureSeqs.add(msg.captureSeq);
+          if (session.abortedCaptureSeqs.size > 120) {
+            const first = session.abortedCaptureSeqs.values().next().value;
+            if (first !== undefined) session.abortedCaptureSeqs.delete(first);
+          }
+        }
+        session.upstream.clearInputAudio();
+        session.upstream.cancelResponse();
+        session.epochs.audioEpoch += 1;
+        session.vadFrozen = false;
+        session.pendingSideEffects = [];
+        session.sink?.sendControl({
+          type: 'audio.stop',
+          audioEpoch: session.epochs.audioEpoch,
+          reason: msg.reason || 'audio_abort',
+        });
+        session.sink?.sendControl({
+          type: 'epochs.updated',
+          epochs: { ...session.epochs },
+          reason: 'audio_abort',
+        });
+        return;
+      }
     }
   }
 
@@ -655,6 +710,7 @@ export class RtVoiceCoordinator {
     imageDataUrl?: string;
     qualityScore?: number;
     faceDetectedLocal?: boolean;
+    allowFaintOverride?: boolean;
     targetSeatId?: string;
   }): RtCaptureResponse {
     const session = this.requireSession(params.sessionId);
@@ -665,7 +721,20 @@ export class RtVoiceCoordinator {
     if (existing) return existing;
 
     if (!session.negotiation.effective.camera.includes('C1') || session.negotiation.effective.tier === 'I0') {
-      throw new RtVoiceError(403, 'C1_DISABLED_BY_POLICY', '当前七维策略未启用 C1 拍照采集能力');
+      throw new RtVoiceError(403, 'C1_DISABLED_BY_POLICY', '当前策略未启用 C1 拍照采集能力');
+    }
+
+    // V3-4 越席强校验：有绑定席位时绝不允许越权写入他组席位草图
+    if (params.targetSeatId && session.seatId && params.targetSeatId !== session.seatId) {
+      this.db.logAudit({
+        sessionId: session.classSessionId,
+        seatId: session.seatId,
+        profileId: session.profileId,
+        layer: 'RT_VOICE_C1_SEAT_GUARD',
+        action: 'blocked',
+        detail: `session=${session.sessionId} 越席草图写入拦截 target=${params.targetSeatId} expected=${session.seatId}`,
+      });
+      throw new RtVoiceError(403, 'CROSS_SEAT_CAPTURE_DENIED', '仅可保存当前本人创作席位的纸面草图');
     }
 
     // 少儿硬熔断：端侧检出人脸/人体直接本地拦截拒传（禁用打码带人上云）
@@ -673,6 +742,7 @@ export class RtVoiceCoordinator {
       this.db.logAudit({
         sessionId: session.classSessionId,
         seatId: session.seatId,
+        profileId: session.profileId,
         layer: 'RT_VOICE_C1_FACE_GUARD',
         action: 'blocked',
         detail: `session=${session.sessionId} 端侧检测到儿童人脸，已按少儿硬合规拒绝接收照片`,
@@ -690,12 +760,20 @@ export class RtVoiceCoordinator {
       return rejected;
     }
 
-    const qualityScore = params.qualityScore ?? 0.9;
-    if (qualityScore < 0.35) {
+    // V3-4 取消 qualityScore ?? 0.9 缺省放行漏洞；支持合法淡线二次确认阀（仅 0.22..0.35，绝不放行空白纸 <0.22）
+    const qualityScore =
+      typeof params.qualityScore === 'number' && Number.isFinite(params.qualityScore)
+        ? params.qualityScore
+        : 0;
+    const minThreshold = params.allowFaintOverride ? 0.22 : 0.35;
+    if (qualityScore < minThreshold) {
       const lowQ: RtCaptureResponse = {
         captureId,
         status: 'rejected_low_quality',
-        summary: '画面有点模糊或偏暗，请把纸面草图放稳再拍一张吧。',
+        summary:
+          qualityScore < 0.22
+            ? '画面像空白纸或过于模糊/偏暗，请对准已画好的纸面草图线条再拍一张吧。'
+            : '铅笔线条有点淡，请凑近再拍或勾选「线条较淡，确认使用」。',
         suggestedFields: {},
         qualityScore,
         faceCheckPassed: true,
@@ -1161,6 +1239,10 @@ export class RtVoiceCoordinator {
           reason: detail,
         });
       },
+      onUserTranscript: (transcript) => {
+        if (!this.sessions.has(session.sessionId)) return;
+        this.interceptVoiceControlIntent(session, transcript, 'default');
+      },
       onTextDelta: (delta) => {
         if (!this.sessions.has(session.sessionId)) return;
         if (session.negotiation.effective.tier === 'I0') return;
@@ -1289,11 +1371,27 @@ export class RtVoiceCoordinator {
     session.vadFrozen = false;
   }
 
-  private handleBargeIn(session: InternalRtSession, clientAudioEpoch: number, scope?: string, reason?: string): void {
-    session.epochs.audioEpoch = Math.max(session.epochs.audioEpoch + 1, clientAudioEpoch + 1);
+  private handleBargeIn(
+    session: InternalRtSession,
+    _clientAudioEpoch: number,
+    scope?: string,
+    reason?: string,
+    bargeInId?: string
+  ): void {
+    // V3-1 单一权威递增：凭 bargeInId 幂等去重，绝不与客户端双递增 audioEpoch
+    if (bargeInId) {
+      if (session.handledBargeInIds.has(bargeInId)) return;
+      session.handledBargeInIds.add(bargeInId);
+      if (session.handledBargeInIds.size > 200) {
+        const first = session.handledBargeInIds.values().next().value;
+        if (first !== undefined) session.handledBargeInIds.delete(first);
+      }
+    }
+
+    session.epochs.audioEpoch += 1;
     session.vadFrozen = true;
     session.pendingSideEffects = [];
-    if (scope) {
+    if (scope && reason !== 'voice_control_pause_speech') {
       session.scopeGenerations.set(scope, (session.scopeGenerations.get(scope) ?? 1) + 1);
     }
     session.upstream.cancelResponse();
@@ -1307,6 +1405,79 @@ export class RtVoiceCoordinator {
       epochs: { ...session.epochs },
       reason: 'barge_in',
     });
+  }
+
+  /**
+   * V3-1 三级语音控制词双通路拦截（utterance.text + 百炼转写回调共用）
+   * - cancel_turn: 撤句清缓冲，不污染下轮
+   * - pause_speech: 仅停播与临时板书，绝不误杀后台异步慢任务（如 generate_sandbox_webapp）
+   * - handoff: 立即让权 HandOff
+   */
+  private interceptVoiceControlIntent(session: InternalRtSession, rawText: string, scope: string): boolean {
+    const intent = matchVoiceControlIntent(rawText);
+    if (!intent) return false;
+
+    if (intent.level === 'cancel_turn') {
+      session.upstream.clearInputAudio();
+      session.upstream.cancelResponse();
+      session.epochs.audioEpoch += 1;
+      session.pendingSideEffects = [];
+      session.sink?.sendControl({
+        type: 'audio.stop',
+        audioEpoch: session.epochs.audioEpoch,
+        reason: 'voice_control_cancel_turn',
+      });
+      session.sink?.sendControl({
+        type: 'epochs.updated',
+        epochs: { ...session.epochs },
+        reason: 'voice_control_cancel_turn',
+      });
+      session.sink?.sendControl({
+        type: 'assistant.text',
+        turnId: makeId('turn'),
+        text: '好哒，刚才这句已经取消啦，没有发出去，你想好了随时重说哦！',
+        final: true,
+        persona: session.negotiation.effective.persona,
+        audioEpoch: session.epochs.audioEpoch,
+        scope,
+        generation: session.scopeGenerations.get(scope) ?? 1,
+        tag: '已取消本句',
+      });
+      return true;
+    }
+
+    if (intent.level === 'pause_speech') {
+      // 仅停播当前语音与临时高亮板书，严禁取消 session.jobs 中正在执行的后台慢任务
+      session.upstream.cancelResponse();
+      session.epochs.audioEpoch += 1;
+      session.sink?.sendControl({
+        type: 'audio.stop',
+        audioEpoch: session.epochs.audioEpoch,
+        reason: 'voice_control_pause_speech',
+      });
+      session.sink?.sendControl({
+        type: 'epochs.updated',
+        epochs: { ...session.epochs },
+        reason: 'voice_control_pause_speech',
+      });
+      session.sink?.sendControl({ type: 'guide.clear', reason: 'voice_control_pause_speech' });
+      return true;
+    }
+
+    // Level 3: handoff
+    this.handleControlHandOff(session, session.controlRev + 1, 'voice_control', session.editRev);
+    session.sink?.sendControl({
+      type: 'assistant.text',
+      turnId: makeId('turn'),
+      text: '好哒，画面交给你自己来操作啦！需要我帮忙时随时再点我。',
+      final: true,
+      persona: session.negotiation.effective.persona,
+      audioEpoch: session.epochs.audioEpoch,
+      scope,
+      generation: session.scopeGenerations.get(scope) ?? 1,
+      tag: '已交还控制权',
+    });
+    return true;
   }
 
   private handleControlHandOff(
@@ -1359,6 +1530,11 @@ export class RtVoiceCoordinator {
       return;
     }
 
+    // V3-1 三级语音控制词拦截（撤句 / 仅停播不杀后台任务 / 立即让权）
+    if (this.interceptVoiceControlIntent(session, text, scope)) {
+      return;
+    }
+
     // 预留制预算硬检查
     const preBudget = this.getSessionBudget(session);
     if (preBudget.tier === 'halt_100') {
@@ -1377,6 +1553,7 @@ export class RtVoiceCoordinator {
       this.db.logAudit({
         sessionId: session.classSessionId,
         seatId: session.seatId,
+        profileId: session.profileId,
         layer: 'RT_VOICE_L1_SAFETY',
         action: 'blocked',
         detail: `session=${session.sessionId} text=${text.slice(0, 120)}`,
@@ -1390,24 +1567,40 @@ export class RtVoiceCoordinator {
       return;
     }
 
-    // 费曼反偷懒硬拦截（居家费曼模式绝不直接报答案）
-    if (session.pinnedState.homeMode === 'feynman') {
-      const feynman = evaluateFeynmanGuardrail(text);
-      if (feynman.isShortcutAsk) {
-        session.turnSeq += 1;
-        session.sink?.sendControl({
-          type: 'assistant.text',
-          turnId: `turn_${session.turnSeq}`,
-          text: feynman.mentorReply,
-          final: true,
-          persona: session.negotiation.effective.persona,
-          audioEpoch: session.epochs.audioEpoch,
-          scope,
-          generation: session.scopeGenerations.get(scope) ?? 1,
-          tag: '费曼小老师守护 · 绝不直接报答案',
-        });
-        return;
+    // V3-2 费曼受限模式统一权威 & 真·零泄答受控播报（除非是显式切模式/切题导航，一律经单一费曼引擎裁决，绝不直通上游流式自由作答）
+    const isFeynmanNavCommand =
+      /(切到|切换|回到|换到).*(创意|画画|造网页|鸡兔|串联|并联|电路|春风|古诗|行程|相遇)/.test(text) ||
+      /^(切鸡兔同笼|切行程相遇|切串联并联|切古诗)$/.test(text);
+    if (session.pinnedState.homeMode === 'feynman' && !isFeynmanNavCommand) {
+      const outcome = this.homeToolEngine.advanceFeynmanTurn(session.profileId, text, {
+        turnId: operationId,
+      });
+      const safeText = sanitizeFeynmanResponse(outcome.replyText, {
+        solvedByChild: outcome.board.solvedByChild,
+      });
+      session.turnSeq += 1;
+      session.sink?.sendControl({
+        type: 'assistant.text',
+        turnId: `turn_${session.turnSeq}`,
+        text: safeText,
+        final: true,
+        persona: session.negotiation.effective.persona,
+        audioEpoch: session.epochs.audioEpoch,
+        scope,
+        generation: session.scopeGenerations.get(scope) ?? 1,
+        tag: outcome.tag,
+        boardCues: outcome.board.boardCues,
+        coach: outcome.coach,
+      });
+      // 仅经无工具逐字播报通道发声（绝不走自由流式转述防泄答）
+      if (
+        session.negotiation.effective.persona !== 'P0' &&
+        session.upstream.kind === 'dashscope-realtime' &&
+        session.upstream.isConnected
+      ) {
+        session.upstream.speakVerbatim(safeText);
       }
+      return;
     }
 
     // 若之前因 VAD 短暂停顿挂起了副作用，只有用户明确说“继续”才放行，否则清空挂起
@@ -1601,7 +1794,11 @@ export class RtVoiceCoordinator {
               maxEntries: RT_TIMELINE_MAX_ENTRIES,
             });
             if (homeJob.result?.summaryText && session.negotiation.effective.persona !== 'P0' && !session.vadSpeaking) {
-              session.upstream.requestSpeakSummary(homeJob.result.summaryText);
+              if (params.toolName === 'feynman_quiz_board' || session.pinnedState.homeMode === 'feynman') {
+                session.upstream.speakVerbatim(homeJob.result.summaryText);
+              } else {
+                session.upstream.requestSpeakSummary(homeJob.result.summaryText);
+              }
             }
           }
         },

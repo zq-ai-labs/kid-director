@@ -4,6 +4,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   checkL1InputGuardrail,
+  sanitizeFeynmanResponse,
   type HomeChatMessage,
   type HomeClientWsMessage,
   type HomeCompanionMode,
@@ -12,7 +13,6 @@ import {
 import type { ModelAdapter } from '../adapters/types.js';
 import type { ServerConfig } from '../config.js';
 import type { KidDirectorDatabase } from '../db/database.js';
-import { processFeynmanTurn } from './feynman-engine.js';
 import { extractPositiveInterest, retrieveRelevantMemories } from './memory.js';
 import { QwenOmniRealtimeBridge } from './realtime-bridge.js';
 import { HomeQuotaExceededError, HomeToolEngine, SecurityToolBlockedError } from './tool-engine.js';
@@ -137,7 +137,7 @@ export class HomeRealtimeGateway {
           onTextDone: (text) => {
             this.send(ws, {
               type: 'home:message',
-              message: makeMsg({ who: 'ai', tag: 'Qwen Omni Realtime', text }),
+              message: makeMsg({ who: 'ai', tag: '闪电猫实时伴学', text }),
             });
           },
           onAudioDelta: (pcm16Base64) => {
@@ -233,7 +233,8 @@ export class HomeRealtimeGateway {
     }
 
     if (msg.type === 'home:heartbeat') {
-      const safeDelta = Math.max(0, Math.min(120, Math.round(msg.deltaSec || 0)));
+      // V3-2 单源前台心跳租约：每步严格封顶 20s
+      const safeDelta = Math.max(0, Math.min(20, Math.round(msg.deltaSec || 0)));
       if (safeDelta > 0) {
         this.db.recordHomeUsage(conn.sessionId, { durationSec: safeDelta });
       }
@@ -344,6 +345,7 @@ export class HomeRealtimeGateway {
       const l1 = checkL1InputGuardrail(text, 'E');
       if (!l1.allowed && l1.layer === 'L1_SAFETY') {
         this.db.logAudit({
+          profileId: conn.profileId,
           layer: 'HOME_L1_SAFETY',
           action: 'blocked',
           detail: `profile=${conn.anonCode} utterance=${text.slice(0, 120)}`,
@@ -373,20 +375,20 @@ export class HomeRealtimeGateway {
         this.db.updateProfileMemory(conn.profileId, [...currentMem, newInterest]);
       }
 
-      // 费曼模式：先走硬规则反偷懒白板推理引擎，再由真实 LLM（若配置）润色启发追问
+      // V3-2 费曼模式：走唯一权威 advanceFeynmanTurn + 零泄答二次审校，仅记费用不虚增时长
       if (msg.mode === 'feynman') {
-        const outcome = processFeynmanTurn(this.toolEngine.getBoard(conn.profileId), text);
-        this.toolEngine.setBoard(conn.profileId, outcome.board);
-        this.db.recordHomeUsage(conn.sessionId, { durationSec: 20, costCents: 3, mode: 'feynman' });
+        const outcome = this.toolEngine.advanceFeynmanTurn(conn.profileId, text);
+        this.db.recordHomeUsage(conn.sessionId, { durationSec: 0, costCents: 3, mode: 'feynman' });
 
         this.send(conn.ws, {
           type: 'home:feynman_board',
           board: outcome.board,
           blockedCheat: outcome.blockedCheat,
+          coach: outcome.coach,
         });
 
         const generateReply = this.adapter?.generateCompanionReply?.bind(this.adapter);
-        if (!outcome.blockedCheat && generateReply) {
+        if (!outcome.blockedCheat && outcome.stepPassed && generateReply) {
           void generateReply({
               mode: 'feynman',
               userMessage: text,
@@ -402,8 +404,11 @@ export class HomeRealtimeGateway {
                 message: makeMsg({
                   who: 'ai',
                   tag: llmRes.tag,
-                  text: llmRes.replyText,
+                  text: sanitizeFeynmanResponse(llmRes.replyText, {
+                    solvedByChild: outcome.board.solvedByChild,
+                  }),
                   matchedMemories: matchedMemories.length > 0 ? matchedMemories : undefined,
+                  coach: outcome.coach,
                 }),
               });
             })
@@ -415,6 +420,7 @@ export class HomeRealtimeGateway {
                   tag: outcome.tag,
                   text: outcome.replyText,
                   matchedMemories: matchedMemories.length > 0 ? matchedMemories : undefined,
+                  coach: outcome.coach,
                 }),
               });
             })
@@ -431,6 +437,7 @@ export class HomeRealtimeGateway {
             tag: outcome.tag,
             text: outcome.replyText,
             matchedMemories: matchedMemories.length > 0 ? matchedMemories : undefined,
+            coach: outcome.coach,
           }),
         });
         this.pushUpdatedGuardrails(conn);
@@ -443,7 +450,7 @@ export class HomeRealtimeGateway {
           conn.bridge.sendSketchFrame(msg.sketchFrameDataUrl);
         }
         conn.bridge.sendUserText(text);
-        this.db.recordHomeUsage(conn.sessionId, { durationSec: 20, costCents: 6, mode: 'create' });
+        this.db.recordHomeUsage(conn.sessionId, { durationSec: 0, costCents: 6, mode: 'create' });
         this.pushUpdatedGuardrails(conn);
         return;
       }
@@ -464,7 +471,7 @@ export class HomeRealtimeGateway {
 
       const memPrefix =
         matchedMemories.length > 0 ? `我记得你之前「${matchedMemories[0]}」哦！` : '';
-      this.db.recordHomeUsage(conn.sessionId, { durationSec: 15, costCents: 2, mode: 'create' });
+      this.db.recordHomeUsage(conn.sessionId, { durationSec: 0, costCents: 2, mode: 'create' });
 
       const generateCreateReply = this.adapter?.generateCompanionReply?.bind(this.adapter);
       if (generateCreateReply) {
@@ -506,7 +513,7 @@ export class HomeRealtimeGateway {
         type: 'home:message',
         message: makeMsg({
           who: 'ai',
-          tag: 'Qwen Omni 伴学导师',
+          tag: '闪电猫伴学导师',
           text: `${memPrefix}这个脑洞超棒！动手前总导演定一条规则吧：如果玩家猜错或卡壳了，我们是给一条小线索，还是换一种提示方式？定好我就让后台沙箱立刻开造！`,
           matchedMemories: matchedMemories.length > 0 ? matchedMemories : undefined,
         }),

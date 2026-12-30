@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   RT_VOICE_SUBPROTOCOL,
+  type BoardActionCue,
   type ProductSource,
   type RtActionBatch,
   type RtActionReceipt,
@@ -25,6 +26,7 @@ import type { ActiveGuideHighlight } from '@/components/GuideOverlay';
 import { getApiBase } from '@/lib/api';
 import { RtAudioEngine, detectMicCapability, type MicCapabilityMode } from './audio-engine';
 import { attachIntentHandOffListeners } from './control-manager';
+import { acquireMicChannel, releaseMicChannel } from './mic-mutex';
 
 export type RtCapabilityExecutor = (
   step: RtActionStep
@@ -78,7 +80,11 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
   const [micMode, setMicMode] = useState<MicCapabilityMode>('unsupported');
   const [micActive, setMicActive] = useState(false);
   const [vadSpeaking, setVadSpeaking] = useState(false);
+  const [aiSpeaking, setAiSpeaking] = useState(false);
+  const [thinking, setThinking] = useState(false);
+  const [rmsLevel, setRmsLevel] = useState(0);
   const [activeGuide, setActiveGuide] = useState<ActiveGuideHighlight | null>(null);
+  const [latestBoardCues, setLatestBoardCues] = useState<BoardActionCue[]>([]);
   const [timeline, setTimeline] = useState<RtTimelineEntry[]>([]);
   const [lastNotice, setLastNotice] = useState<string | null>(null);
   const [jobs, setJobs] = useState<RtAsyncJobState[]>([]);
@@ -234,8 +240,14 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
               editRev: optsRef.current.editRev,
             });
           },
-          onBargeInTriggered: (audioEpoch, playedMs) => {
-            sendControl({ type: 'barge_in', audioEpoch, playedMs, reason: 'local_vad_barge_in' });
+          onBargeInTriggered: (audioEpoch, playedMs, bargeInId) => {
+            setThinking(false);
+            sendControl({ type: 'barge_in', audioEpoch, playedMs, bargeInId, reason: 'local_vad_barge_in' });
+          },
+          onRmsLevel: (rms) => setRmsLevel(rms),
+          onPlayingChange: (playing) => {
+            setAiSpeaking(playing);
+            if (playing) setThinking(false);
           },
           onError: (msg) => setLastNotice(msg),
         });
@@ -276,6 +288,7 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
                 audioRef.current?.stopCapture(false);
                 audioRef.current?.stopPlaybackImmediately();
                 setMicActive(false);
+                setLatestBoardCues([]);
               }
               if (msg.negotiation.denied.length > 0) {
                 setLastNotice(msg.negotiation.denied[0].reason);
@@ -292,8 +305,15 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
             case 'audio.stop':
               audioRef.current?.setAudioEpoch(msg.audioEpoch);
               audioRef.current?.stopPlaybackImmediately();
+              setAiSpeaking(false);
+              setThinking(false);
+              setLatestBoardCues([]);
               break;
             case 'assistant.text':
+              if (msg.final) setThinking(false);
+              if (Array.isArray(msg.boardCues) && msg.boardCues.length > 0) {
+                setLatestBoardCues(msg.boardCues);
+              }
               optsRef.current.onAssistantText?.({
                 text: msg.text,
                 final: msg.final,
@@ -317,6 +337,7 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
               break;
             case 'guide.clear':
               setActiveGuide(null);
+              setLatestBoardCues([]);
               break;
             case 'job.update':
               setJobs((prev) => {
@@ -336,13 +357,16 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
             case 'privacy.purged':
               setTimeline([]);
               setActiveGuide(null);
+              setLatestBoardCues([]);
               setLastNotice('已触发隐私删敏/换席，上游实时上下文已强制重建洗忆');
               break;
             case 'guardrail.blocked':
+              setThinking(false);
               setLastNotice(msg.message);
               optsRef.current.onGuardrailBlocked?.(msg.code, msg.message);
               break;
             case 'error':
+              setThinking(false);
               setLastNotice(msg.message);
               break;
           }
@@ -354,6 +378,10 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
       ws.onclose = () => {
         setConnected(false);
         setMicActive(false);
+        setAiSpeaking(false);
+        setThinking(false);
+        setRmsLevel(0);
+        releaseMicChannel('rt-voice');
         audioRef.current?.stopCapture(false);
       };
     } finally {
@@ -368,6 +396,7 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
     }
     return () => {
       const sid = sessionIdRef.current;
+      releaseMicChannel('rt-voice');
       wsRef.current?.close();
       wsRef.current = null;
       audioRef.current?.dispose();
@@ -491,37 +520,91 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
     [buildSnapshot, sendControl]
   );
 
+  const stopMic = useCallback(
+    (commitTurn = true) => {
+      const seq = audioRef.current?.currentCaptureSeq ?? 0;
+      const epoch = audioRef.current?.currentAudioEpoch ?? epochs?.audioEpoch ?? 1;
+      // V3-1 消除双提交：由单一 audio.commit (含 captureSeq) 提交，不在 binary 尾帧重复提交
+      audioRef.current?.stopCapture(false);
+      releaseMicChannel('rt-voice');
+      setMicActive(false);
+      setRmsLevel(0);
+      if (commitTurn && seq > 0) {
+        setThinking(true);
+        sendControl({ type: 'audio.commit', audioEpoch: epoch, captureSeq: seq });
+      }
+    },
+    [epochs?.audioEpoch, sendControl]
+  );
+
+  /** V3-1 按模式诚实取消：PTT 发 audio.abort 清百炼输入缓冲，server_vad 立即静音并取消本轮（绝不误杀后台慢任务） */
+  const cancelMic = useCallback(() => {
+    const seq = audioRef.current?.currentCaptureSeq ?? 0;
+    const epoch = audioRef.current?.currentAudioEpoch ?? epochs?.audioEpoch ?? 1;
+    audioRef.current?.stopCapture(false);
+    audioRef.current?.markDiscardCurrentEpoch();
+    releaseMicChannel('rt-voice');
+    setMicActive(false);
+    setAiSpeaking(false);
+    setThinking(false);
+    setRmsLevel(0);
+    sendControl({
+      type: 'audio.abort',
+      audioEpoch: epoch,
+      captureSeq: seq || undefined,
+      reason: 'user_cancel_capture',
+    });
+  }, [epochs?.audioEpoch, sendControl]);
+
   const startMic = useCallback(async () => {
     if (!audioRef.current) return { ok: false, reason: '音频引擎尚未就绪' };
     if (negotiation?.effective.tier === 'I0') {
-      const msg = '当前档位为 I0（停用），请先开启 I1–I3 档位';
+      const msg = '当前档位为暂停助手，请先在设置中恢复后使用';
       setLastNotice(msg);
       return { ok: false, reason: msg };
     }
+    // V3-1 全局双麦互斥：抢占麦克风前先强制释放其它录音通道
+    acquireMicChannel('rt-voice', () => {
+      audioRef.current?.stopCapture(false);
+      setMicActive(false);
+      setRmsLevel(0);
+    });
     const result = await audioRef.current.startCapture();
     setMicMode(result.mode);
     setMicActive(result.ok);
-    if (!result.ok && result.reason) {
-      setLastNotice(result.reason);
+    if (!result.ok) {
+      releaseMicChannel('rt-voice');
+      if (result.reason) setLastNotice(result.reason);
     }
     return result;
   }, [negotiation?.effective.tier]);
 
-  const stopMic = useCallback(
-    (commitTurn = true) => {
-      audioRef.current?.stopCapture(commitTurn);
-      setMicActive(false);
-      if (commitTurn && audioRef.current) {
-        sendControl({ type: 'audio.commit', audioEpoch: audioRef.current.currentAudioEpoch });
+  // 退后台或窗口失焦时自动释放麦克风（覆盖 pointercancel / 失焦 / 退后台）
+  useEffect(() => {
+    if (!micActive) return;
+    const forceReleaseOnLeave = () => {
+      if (document.visibilityState === 'hidden') {
+        cancelMic();
       }
-    },
-    [sendControl]
-  );
+    };
+    const onBlur = () => {
+      if (negotiation?.effective.capture === 'ptt') {
+        cancelMic();
+      }
+    };
+    document.addEventListener('visibilitychange', forceReleaseOnLeave);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      document.removeEventListener('visibilitychange', forceReleaseOnLeave);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [micActive, negotiation?.effective.capture, cancelMic]);
 
   const sendUtterance = useCallback(
     (text: string, scope = 'default') => {
       const clean = text.trim();
       if (!clean) return;
+      setThinking(true);
       sendControl({
         type: 'utterance.text',
         text: clean,
@@ -534,11 +617,14 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
 
   const triggerBargeIn = useCallback(
     (scope?: string) => {
-      const epoch = (audioRef.current?.currentAudioEpoch ?? epochs?.audioEpoch ?? 1) + 1;
+      // V3-1 单一权威：本地仅静默丢当前旧帧，由服务端凭 bargeInId 幂等递增一次 audioEpoch
+      const epoch = audioRef.current?.currentAudioEpoch ?? epochs?.audioEpoch ?? 1;
       const playedMs = audioRef.current?.estimatePlayedMs() ?? 0;
-      audioRef.current?.setAudioEpoch(epoch);
-      audioRef.current?.stopPlaybackImmediately();
-      sendControl({ type: 'barge_in', audioEpoch: epoch, playedMs, scope, reason: 'manual_barge_in' });
+      const bargeInId = `bi_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      audioRef.current?.markDiscardCurrentEpoch();
+      setAiSpeaking(false);
+      setThinking(false);
+      sendControl({ type: 'barge_in', audioEpoch: epoch, playedMs, bargeInId, scope, reason: 'manual_barge_in' });
     },
     [epochs?.audioEpoch, sendControl]
   );
@@ -555,6 +641,7 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
       imageDataUrl?: string;
       qualityScore: number;
       faceDetectedLocal: boolean;
+      allowFaintOverride?: boolean;
       targetSeatId?: string;
     }): Promise<RtCaptureResponse | null> => {
       const sid = sessionIdRef.current;
@@ -601,7 +688,13 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
     micMode,
     micActive,
     vadSpeaking,
+    aiSpeaking,
+    thinking,
+    rmsLevel,
+    activeJob: jobs.find((j) => j.status === 'queued' || j.status === 'running') ?? null,
     activeGuide,
+    latestBoardCues,
+    clearBoardCues: () => setLatestBoardCues([]),
     clearGuide: () => setActiveGuide(null),
     notifyGuideStepVerified,
     timeline,
@@ -613,6 +706,7 @@ export function useRtVoice(opts: UseRtVoiceOptions) {
     resumeControl,
     startMic,
     stopMic,
+    cancelMic,
     sendUtterance,
     triggerBargeIn,
     recallTimeline,

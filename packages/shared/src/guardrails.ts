@@ -1,3 +1,4 @@
+import type { BoardActionCue, CoachTurnEnvelope, FeynmanBoardState } from './home.js';
 import type { HomeAllowedTool, PeerQuestionCode, PeerReactionCode, TemplateCode } from './types.js';
 import { getCourseTemplate, PEER_QUESTION_META, PEER_REACTION_META } from './templates.js';
 
@@ -21,16 +22,134 @@ export function isHomeAllowedTool(name: string): name is HomeAllowedTool {
   return (HOME_ALLOWED_TOOLS as readonly string[]).includes(name);
 }
 
-/** 防止费曼模式输出意外直接泄答案的最后一道兜底清洗 */
-export function sanitizeFeynmanResponse(text: string): string {
-  const directAnswerPattern = /(正确答案是|答案就是|答案是|最终结果是|直接算出来是)\s*[\dA-Za-z一二三四五六七八九十]+/g;
-  if (directAnswerPattern.test(text)) {
-    return text.replace(
+/** 防止费曼模式输出意外直接泄答案的最后一道兜底清洗（覆盖阿拉伯数字与中文数字答案泄露） */
+export function sanitizeFeynmanResponse(
+  text: string,
+  opts?: { solvedByChild?: boolean }
+): string {
+  const directAnswerPattern =
+    /(正确答案是|答案就是|答案是|最终结果是|直接算出来是|一共需要|算出来等于|最终答案[为是]|结果就是)\s*[\dA-Za-z一二两三四五六七八九十百千万点.]+[分秒只条米个辆盏元]?/g;
+  let next = text;
+  if (directAnswerPattern.test(next)) {
+    next = next.replace(
       directAnswerPattern,
-      '这一步的关键结论留给你自己来揭晓（我提示你先核对题目里的两个速度数字）'
+      '这一步的关键结论留给你自己来揭晓（先顺着白板里的已知线索一步步算出来吧）'
     );
   }
-  return text;
+  if (!opts?.solvedByChild) {
+    const sneakyNumericLeak =
+      /(?:就是|等于|共有|一共有|需要|得出|算出)\s*(?:5\s*分钟|五分钟|4\s*只兔|四只兔|6\s*只鸡|六只鸡|3\s*只兔|三只兔|用并联电路|选并联)/g;
+    if (sneakyNumericLeak.test(next)) {
+      next = next.replace(sneakyNumericLeak, '留给你自己推出来哦');
+    }
+  }
+  return next;
+}
+
+/**
+ * V3-3 视觉层零泄答校验器：
+ * - 单轮最多放行 5 条板书线索
+ * - 孩子未通关前禁止高亮答案区/最终比例/正确电路结论
+ * - 所有标签文本均强制经过 sanitizeFeynmanResponse 清洗
+ */
+export function sanitizeBoardCues(
+  cues: BoardActionCue[] | undefined,
+  board: Pick<FeynmanBoardState, 'step' | 'solvedByChild'>
+): BoardActionCue[] {
+  if (!Array.isArray(cues) || cues.length === 0) return [];
+  const safe: BoardActionCue[] = [];
+  for (const cue of cues) {
+    if (safe.length >= 5) break;
+    if (!cue || !cue.id || !cue.targetSelector) continue;
+    const sel = cue.targetSelector;
+    // 未独立通关前，禁止视觉层高亮答案节点
+    if (!board.solvedByChild && /answer|solution|final-result|parallel-solution|rabbit-count/i.test(sel)) {
+      continue;
+    }
+    // 第 1 步尚未拆出速度和前，禁止视觉层提前点亮相遇比例点
+    if (board.step < 2 && /meeting-point|step-3|svg-step-3/i.test(sel)) {
+      continue;
+    }
+    safe.push({
+      ...cue,
+      label: cue.label ? sanitizeFeynmanResponse(cue.label, { solvedByChild: board.solvedByChild }) : undefined,
+      durationMs: cue.durationMs ?? 280,
+    });
+  }
+  return safe;
+}
+
+export type VoiceControlIntentLevel = 'cancel_turn' | 'pause_speech' | 'handoff';
+
+export interface VoiceControlIntent {
+  level: VoiceControlIntentLevel;
+  matchedPhrase: string;
+}
+
+const CREATIVE_CONTROL_EXEMPT_PATTERNS: RegExp[] = [
+  /停止(动画|转动|下雨|下雪|播放音乐|背景音乐|闪烁|奔跑|旋转)/,
+  /停下来(看|休息|喝茶|赏月)/,
+  /退出(比赛|迷宫|游戏|森林|城堡|舞台|星球|冒险)/,
+  /清空(背景|画布上的|天空|障碍)/,
+  /取消(阴影|边框|特效|滤镜|噪点|背景)/,
+  /重说(故事|一遍故事|剧情|台词)/,
+  /我自己(画一个|做一个|设计|发明|写一个)/,
+  /(把|将).{1,12}(改成|换成|去掉|删掉|加上)/,
+  /别(画|加|放|用).{1,8}(黑|暗|多|乱|怪)/,
+];
+
+const WAKE_AND_FILLER_REGEX =
+  /(闪电猫|小布|小导演|小老师|助手|AI|老师|喂|哎|唉|那个|请|帮我|快点|快|先|好不好|可以吗|吧|呀|啦|呢|啊|哦)/gi;
+
+const CANCEL_TURN_REGEX =
+  /^(取消|取消这句|取消发送|不要发|别发了|重说|重新说|算了重说|重来|撤回|撤回这句)$/;
+const PAUSE_SPEECH_REGEX =
+  /^(停|停一下|停一停|别说了|别讲了|先别说|先别讲|停播|停止播报|暂停播报|暂停说话|安静一下|嘘|闭嘴)$/;
+const HANDOFF_CONTROL_REGEX =
+  /^(退出|退出语音|退出伴学|我自己来|不用你帮|不用你帮了|安静画画|我自己画|我自己做|交给我|暂停助手)$/;
+
+/**
+ * V3-1 三级语音控制词拦截器（上行文字 + 百炼转写双通路共用）
+ * - 剥离标点、重复唤醒称呼（如“退出，小布退出”）
+ * - 严格豁免“停止动画/退出比赛/清空背景”等正常儿童创作指令
+ * - Level 1 (cancel_turn): 撤句清缓冲，不污染下一轮
+ * - Level 2 (pause_speech): 仅停播与临时板书，绝不误杀后台异步创作慢任务
+ * - Level 3 (handoff): 立即让权 HandOff
+ */
+export function matchVoiceControlIntent(rawInput: string): VoiceControlIntent | null {
+  const raw = rawInput.trim();
+  if (!raw || raw.length > 36) return null;
+
+  // 正常创作表达严格豁免
+  if (CREATIVE_CONTROL_EXEMPT_PATTERNS.some((re) => re.test(raw))) {
+    return null;
+  }
+
+  // 按标点拆段检查去重（覆盖“退出，小布退出”“停一下！别说了！”）
+  const cleanedSegments = raw
+    .split(/[，。！？、,.!?;；~～…\s]+/)
+    .map((seg) => seg.replace(WAKE_AND_FILLER_REGEX, '').trim())
+    .filter(Boolean);
+
+  if (cleanedSegments.length === 0) return null;
+
+  const uniqueSegments = [...new Set(cleanedSegments)];
+  const candidates = [uniqueSegments.join(''), ...uniqueSegments];
+
+  for (const cand of candidates) {
+    if (!cand || cand.length > 10) continue;
+    if (CANCEL_TURN_REGEX.test(cand)) {
+      return { level: 'cancel_turn', matchedPhrase: cand };
+    }
+    if (PAUSE_SPEECH_REGEX.test(cand)) {
+      return { level: 'pause_speech', matchedPhrase: cand };
+    }
+    if (HANDOFF_CONTROL_REGEX.test(cand)) {
+      return { level: 'handoff', matchedPhrase: cand };
+    }
+  }
+
+  return null;
 }
 
 const VAGUE_PATTERNS = [
@@ -130,6 +249,7 @@ export interface CritiqueCheckResult {
   isSpecific: boolean;
   coachPrompt?: string;
   checklist?: string[];
+  coach?: CoachTurnEnvelope;
 }
 
 const CONCRETE_EDIT_ANCHORS = [
@@ -179,14 +299,38 @@ export function evaluateCritiqueSpecificity(rawInput: string): CritiqueCheckResu
   const hasConcreteAnchor = CONCRETE_EDIT_ANCHORS.some((a) => text.includes(a));
   const hitVague = containsVague && (text.length < 22 || !hasConcreteAnchor);
   if (text.length < 6 || hitVague) {
+    const coachPrompt =
+      '“改好看点”太笼统，AI 会乱猜哦！试试像真正的小导演一样说清楚 3 件事：要【保留】什么主体、把【哪里】的错误去掉、把背景或细节【替换】成什么？';
+    const checklist = ['保留：画面中哪部分做得不错', '位置：具体哪处画错了或太奇怪', '替换：想改成什么颜色、道具或场景'];
     return {
       isSpecific: false,
-      coachPrompt:
-        '“改好看点”太笼统，AI 会乱猜哦！试试像真正的小导演一样说清楚 3 件事：要【保留】什么主体、把【哪里】的错误去掉、把背景或细节【替换】成什么？',
-      checklist: ['保留：画面中哪部分做得不错', '位置：具体哪处画错了或太奇怪', '替换：想改成什么颜色、道具或场景'],
+      coachPrompt,
+      checklist,
+      coach: {
+        praiseBadge: '小导演质检中',
+        praiseText: '你已经敏锐发现了画面还有提升空间，这正是专业导演的第一步！',
+        microHint: coachPrompt,
+        exampleChips: [
+          '保留主角造型，去掉多余手臂',
+          '保留小动物表情，把昏暗背景换成暖色烟花',
+          '保留主体构图，把胸口乱码换成清晰纹样',
+        ],
+        goalLabel: '说清「保留 + 位置 + 替换」三要素',
+        stepPassed: false,
+      },
     };
   }
-  return { isSpecific: true };
+  return {
+    isSpecific: true,
+    coach: {
+      praiseBadge: '精准导演指令',
+      praiseText: '这条修改指令有位置有方向，AI 立刻就能听懂你的意思！',
+      microHint: '点击生成后，记得对比前后变化验收是否真的改到位哦。',
+      exampleChips: [],
+      goalLabel: '已通过导演具体性校验',
+      stepPassed: true,
+    },
+  };
 }
 
 /**
