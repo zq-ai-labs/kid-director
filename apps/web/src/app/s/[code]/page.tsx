@@ -486,6 +486,24 @@ export default function StudentWorkspacePage() {
     onGuardrailBlocked: (_c, msg) => showToast(msg),
   });
 
+  // V3-5 按当前席位匿名档案同步跨端两档轻分龄偏好（必须位于早退分支之前遵守 React Hooks 规则）
+  const activeAnonCode = activeSeatDetail?.seat.anonCode;
+  useEffect(() => {
+    if (!activeAnonCode) return;
+    let cancelled = false;
+    void api
+      .getGrowthArchive(activeAnonCode)
+      .then((arc) => {
+        if (!cancelled && arc.profile.ageBand) {
+          setAgeBand(arc.profile.ageBand);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAnonCode]);
+
   if (loading) {
     return (
       <div className="min-h-screen game-world-studio flex items-center justify-center p-6">
@@ -864,23 +882,6 @@ export default function StudentWorkspacePage() {
       setSavingConstraint(false);
     }
   };
-
-  useEffect(() => {
-    const anonCode = seat.anonCode;
-    if (!anonCode) return;
-    let cancelled = false;
-    void api
-      .getGrowthArchive(anonCode)
-      .then((arc) => {
-        if (!cancelled && arc.profile.ageBand) {
-          setAgeBand(arc.profile.ageBand);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [seat.anonCode]);
 
   const handleToggleAgeBand = async (next: AgeBand) => {
     setAgeBand(next);
